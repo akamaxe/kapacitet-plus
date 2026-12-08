@@ -25,7 +25,7 @@ import numpy as np
 from ..cache import memo
 from ..config import A, settings
 from ..timeindex import local_standard, year_index
-from .netmodel import NetModel
+from .netmodel import NetModel, planning_loading_limit, planning_rise_limit
 from .scenario import Scenario, customers, existing_pv_kw, year_profiles
 
 log = logging.getLogger(__name__)
@@ -64,19 +64,20 @@ def min_daytime_load() -> np.ndarray:
 
 
 def static_ok(model: NetModel, res, p: np.ndarray, base_vm: np.ndarray | None = None) -> np.ndarray:
-    """(H,) bool: the columns of a static summer snapshot that pass. The model's export-side limits
-    always; and the DSO's where its method sets them (task 2.5): a loading limit on the cables and
-    the transformer below 100 % (static_max_loading_pct), and a voltage rise at the customers'
-    connection points over `base_vm`, the same snapshot with nobody added (static_v_rise_limit_pct)."""
+    """(H,) bool: the columns of a static summer snapshot that pass. The model's export-side limits,
+    which hold the DSO's loading limit where its criteria set one (netmodel.planning_loading_limit);
+    and, where it limits the rise its connections cause (static_v_rise_limit_pct), a voltage rise at
+    the customers' connection points over `base_vm`, the same snapshot with nobody added. The hourly
+    study holds the same two criteria on every hour (`export_breaking_hours`)."""
     ok = ~model.violations(res, p).export_side
-    limit = float(A("static_max_loading_pct"))
-    if limit < 100.0:
+    limit = planning_loading_limit()       # again here: a model built before the criteria were set
+    if limit < model.thermal:
         ok &= (np.nan_to_num(res.line_loading, nan=np.inf).max(axis=0) <= limit + 1e-6)
         ok &= (np.nan_to_num(np.asarray(res.trafo_loading, dtype=float), nan=np.inf) <= limit + 1e-6)
-    rise = float(A("static_v_rise_limit_pct"))
+    rise = planning_rise_limit()
     if rise > 0 and base_vm is not None:
         vm = np.abs(res.v[model.cust_bus_row])
-        ok &= np.nan_to_num((vm - base_vm[:, None]).max(axis=0), nan=np.inf) <= rise / 100.0 + 1e-9
+        ok &= np.nan_to_num((vm - base_vm[:, None]).max(axis=0), nan=np.inf) <= rise + 1e-9
     return ok
 
 
@@ -229,20 +230,33 @@ def static_adopters(model: NetModel, order: np.ndarray, hp_mask: np.ndarray, ev_
 
 # ------------------------------------------------------------------------------ time-series view
 
+def export_breaking_hours(model: NetModel, pv_mask: np.ndarray, hp_mask: np.ndarray, ev_mask: np.ndarray,
+                          year: int) -> np.ndarray:
+    """The hours of one weather year in which the deployment breaks what the hourly study holds: an
+    export-side limit of the model (the voltage band, and the loading limit, the DSO's own where its
+    criteria set one), or, where the DSO limits the rise its connections cause, a customer's voltage
+    more than that above the same hour with nobody added (the existing PV stays in both).
+
+    A linear screen names the candidate hours; only those are solved with the nonlinear flow. The
+    criteria are the static study's too (`static_ok`), so the two studies differ in what they look
+    at, an assumed snapshot or every hour of the record, and in nothing else (finding P4 of the
+    review of 8-12-2026)."""
+    arr = Scenario(year=year, pv=pv_mask, hp=hp_mask, ev=ev_mask).arrays()
+    p, q = arr["p_net"].astype(float), arr["q"].astype(float)
+    hours = model.export_critical_hours(p, q)
+    if planning_rise_limit() > 0.0 and hasattr(model, "rise_critical_hours"):
+        base = Scenario(year=year, pv=np.zeros(len(pv_mask), dtype=bool), hp=hp_mask, ev=ev_mask).arrays()
+        hours = np.union1d(hours, model.rise_critical_hours(p, q, base["p_net"].astype(float),
+                                                            base["q"].astype(float))).astype(int)
+    return hours
+
+
 def uncontrolled_ok(model: NetModel, pv_mask: np.ndarray, hp_mask: np.ndarray, ev_mask: np.ndarray,
                     years, screen_v: float = 0.012, screen_pct: float = 6.0) -> bool:
-    """True when the deployment has no export-side violation in any hour of `years`.
-
-    A linear screen flags candidate hours; only those are solved with the nonlinear power flow.
-    The screen margins are validated against full nonlinear runs (see validation page).
-    """
-    for y in years:
-        scn = Scenario(year=y, pv=pv_mask, hp=hp_mask, ev=ev_mask)
-        arr = scn.arrays()
-        p, q = arr["p_net"].astype(float), arr["q"].astype(float)
-        if len(model.export_critical_hours(p, q)):
-            return False
-    return True
+    """True when the deployment breaks nothing the hourly study holds in any hour of `years`
+    (`export_breaking_hours`). The screen margins are validated against full nonlinear runs (see
+    validation page)."""
+    return not any(len(export_breaking_hours(model, pv_mask, hp_mask, ev_mask, y)) for y in years)
 
 
 def ts_adopters(model: NetModel, order: np.ndarray, hp_mask: np.ndarray, ev_mask: np.ndarray, years,
@@ -283,14 +297,9 @@ def ts_adopters(model: NetModel, order: np.ndarray, hp_mask: np.ndarray, ev_mask
 
 def export_violation_hours(model: NetModel, pv_mask: np.ndarray, hp_mask: np.ndarray, ev_mask: np.ndarray,
                            years) -> dict[int, int]:
-    """Hours of each year of `years` in which the deployment breaks an export-side limit (the linear
-    screen names the candidates, the nonlinear flow confirms them): what a static figure above the
-    hourly one costs, said in hours."""
-    out = {}
-    for y in years:
-        arr = Scenario(year=y, pv=pv_mask, hp=hp_mask, ev=ev_mask).arrays()
-        out[int(y)] = int(len(model.export_critical_hours(arr["p_net"].astype(float), arr["q"].astype(float))))
-    return out
+    """Hours of each year of `years` in which the deployment breaks what the hourly study holds
+    (`export_breaking_hours`): what a static figure above the hourly one costs, said in hours."""
+    return {int(y): int(len(export_breaking_hours(model, pv_mask, hp_mask, ev_mask, y))) for y in years}
 
 
 # ------------------------------------------------------------------- consumption, hour by hour

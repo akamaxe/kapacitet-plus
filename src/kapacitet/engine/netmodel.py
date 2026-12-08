@@ -159,6 +159,24 @@ def outside_voltage_bounds(v_hi: np.ndarray, v_lo: np.ndarray, v_min: float, v_m
     return (v_lo.min(axis=0) < v_min + import_screen_v) | (v_hi.max(axis=0) > v_max - export_screen_v)
 
 
+def planning_loading_limit() -> float:
+    """The highest loading (%) of a cable or the transformer that every study holds: the rating's
+    own limit (thermal_limit_pct), or the DSO's where its criteria keep a margin on the ratings
+    (static_max_loading_pct, from its method profile or its study).
+
+    The DSO's limit used to bind its static study alone, so the comparison mixed two things: looking
+    hour by hour, and applying a laxer criterion. It is one criterion now (finding P4 of the review of
+    8-12-2026), on the export and the import side alike."""
+    return min(float(A("thermal_limit_pct")), float(A("static_max_loading_pct")))
+
+
+def planning_rise_limit() -> float:
+    """The largest voltage rise (pu) new generation may cause at a connection point, over the same
+    state without it; 0 when the DSO sets none (static_v_rise_limit_pct) and the voltage band alone
+    decides."""
+    return max(float(A("static_v_rise_limit_pct")), 0.0) / 100.0
+
+
 class NotRadialError(ValueError):
     """The network has a loop: a section that closes a ring or runs in parallel with another."""
 
@@ -195,7 +213,7 @@ class NetModel:
         self.vm_slack = A("mv_voltage_pu") if vm_slack is None else vm_slack
         self.v_max = A("v_max_pu") - A("v_margin_pu")
         self.v_min = A("v_min_pu") + A("v_margin_pu")
-        self.thermal = A("thermal_limit_pct")
+        self.thermal = planning_loading_limit()
 
         # Bus rows (pandapower order) used for voltage limits: customer connection points.
         bus_pos = pd.Series(np.arange(len(self.net.bus)), index=self.net.bus.index)
@@ -237,6 +255,12 @@ class NetModel:
         self.line_s_max_kw = np.sqrt(3) * self.line_vn_kv * line_imax * 1000.0 * self.thermal / 100.0
         self.trafo_s_max_kw = self.pf.trafo_sn_mva * 1000.0 * self.thermal / 100.0
         self.dist_m = self.cust["dist_m"].to_numpy()
+
+    @property
+    def rise_limit(self) -> float:
+        """The DSO's limit on the voltage rise new generation causes (pu), 0 without one; read when
+        asked, as it belongs to no precomputed quantity of the model."""
+        return planning_rise_limit()
 
     def _screen_bounds(self, p: np.ndarray, q: np.ndarray, vm_slack
                        ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
@@ -291,6 +315,46 @@ class NetModel:
         """Hours with an export-side violation, found by screening + nonlinear confirmation."""
         return self._confirm(p_kw, q_kvar, self.screen_export(p_kw, q_kvar, vm_slack=vm_slack), vm_slack,
                              "export_side")
+
+    def rise(self, p_kw: np.ndarray, q_kvar: np.ndarray, base_p_kw: np.ndarray, base_q_kvar: np.ndarray,
+             vm_slack=None) -> np.ndarray:
+        """(H,) the largest rise of a customer's voltage (pu) between two states of the same hours,
+        both solved with the nonlinear flow: `p_kw`/`q_kvar` over `base_p_kw`/`base_q_kvar`. An hour
+        without an answer in either state is +inf, which every limit fails."""
+        a = self.solve(p_kw, q_kvar, vm_slack, flows=False)
+        b = self.solve(base_p_kw, base_q_kvar, vm_slack, flows=False)
+        d = (np.abs(a.v[self.check_rows]) - np.abs(b.v[self.check_rows])).max(axis=0)
+        return np.where(unsolved(a) | unsolved(b) | ~np.isfinite(d), np.inf, d)
+
+    def rise_critical_hours(self, p_kw: np.ndarray, q_kvar: np.ndarray, base_p_kw: np.ndarray,
+                            base_q_kvar: np.ndarray, limit_pu: float | None = None, vm_slack=None,
+                            screen_v: float = EXPORT_SCREEN_V) -> np.ndarray:
+        """Hours in which the state (p, q) raises a customer's voltage more than `limit_pu` (by
+        default the model's `rise_limit`) above the same hour of the base state: the DSO's criterion
+        on the rise its connections cause, on the hourly record. Empty when there is no limit.
+
+        A linear screen names the candidates: the rise of what the state adds to the base (more
+        generation, less load, reactive power of either sign taken as raising), over the hour's lower
+        voltage bound, within `screen_v` of the limit; and every hour the linear bounds cannot place
+        inside the voltage limits or whose input is not finite. Only those are solved, in both
+        states."""
+        limit = self.rise_limit if limit_pu is None else float(limit_pu)
+        p, q = np.asarray(p_kw, dtype=float), np.asarray(q_kvar, dtype=float)
+        if limit <= 0.0:
+            return np.zeros(0, dtype=int)
+        p0, q0 = np.asarray(base_p_kw, dtype=float), np.asarray(base_q_kvar, dtype=float)
+        vs, v_hi, v_lo, k = self._screen_bounds(p, q, vm_slack)
+        added = self.dv_dp @ np.abs(p - p0) + np.abs(self.dv_dq) @ np.abs(q - q0)
+        cand = (added * k[None, :]).max(axis=0) > limit - screen_v
+        cand |= outside_voltage_bounds(v_hi, v_lo, self.v_min, self.v_max, IMPORT_SCREEN_V, EXPORT_SCREEN_V)
+        cand |= self._not_finite(p, q, vs) | self._not_finite(p0, q0, vs)
+        hours = np.flatnonzero(cand)
+        if not len(hours):
+            return hours
+        require_finite(p, q, vm_slack)
+        require_finite(p0, q0, vm_slack)
+        rise = self.rise(p[:, hours], q[:, hours], p0[:, hours], q0[:, hours], at_hours(vm_slack, hours))
+        return hours[rise > limit + 1e-9]
 
     def screen_import(self, p_kw: np.ndarray, q_kvar: np.ndarray, screen_v: float = IMPORT_SCREEN_V,
                       screen_frac: float = SCREEN_FRAC, vm_slack=None) -> np.ndarray:

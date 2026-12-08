@@ -142,7 +142,10 @@ def verified_count(model: NetModel, n: int, states_of, side: str) -> tuple[int, 
     (count, its verification, how many steps it took)."""
     stepped = 0
     while True:
-        check = verify(model, states_of(n), side)
+        # generation is also held to the DSO's limit on the rise it causes, where there is one: over
+        # the same hours with nobody added (the count 0 of the same states)
+        base = states_of(0) if side == "export" and model.rise_limit > 0.0 else None
+        check = verify(model, states_of(n), side, base)
         if not check["full_year_violations"] or n == 0:
             return n, check, stepped
         log.warning("%s count %d breaks a limit in %d hours on the full check; one fewer", side, n,
@@ -151,16 +154,29 @@ def verified_count(model: NetModel, n: int, states_of, side: str) -> tuple[int, 
         stepped += 1
 
 
-def verify(model: NetModel, states, side: str) -> dict:
+def verify(model: NetModel, states, side: str, base_states=None) -> dict:
     """Every hour of every year solved with the nonlinear flow: the violating hours on `side` (an
-    hour without an answer counts) and the hours that did not converge."""
-    bad = nonconv = hours = 0
+    hour without an answer counts) and the hours that did not converge. With `base_states` (the same
+    years with nobody added) an hour that raises a customer's voltage more than the DSO's limit above
+    its base state counts too (`rise_violations` says how many of the violating hours do)."""
+    bad = nonconv = hours = risen = 0
+    limit = model.rise_limit if base_states is not None else 0.0
+    bases = iter(base_states) if limit > 0.0 else None
     for _y, p, q in states:
         v = model.violations(model.solve(p, q), p)
-        bad += int((v.export_side if side == "export" else v.import_side).sum())
+        broken = np.asarray(v.export_side if side == "export" else v.import_side, dtype=bool)
+        if bases is not None:
+            _yb, p0, q0 = next(bases)
+            over = model.rise(p, q, p0, q0) > limit + 1e-9
+            risen += int(over.sum())
+            broken = broken | over
+        bad += int(broken.sum())
         nonconv += int(v.nonconverged.sum())
         hours += p.shape[1]
-    return {"full_year_violations": bad, "nonconverged_hours": nonconv, "hours_checked": hours}
+    out = {"full_year_violations": bad, "nonconverged_hours": nonconv, "hours_checked": hours}
+    if bases is not None:
+        out["rise_violations"] = risen
+    return out
 
 
 # ---------------------------------------------------------------- generation

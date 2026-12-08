@@ -1053,21 +1053,23 @@ note = ""
 value = 0.0
 unit = "%"
 tag = "team-assumption"
-label = "Largest voltage rise at a connection point in the static summer snapshot, over the same snapshot with nobody added (0: the voltage band alone)"
-label_sv = "Största spänningshöjning i en anslutningspunkt i den statiska ögonblicksbilden för sommaren, jämfört med samma ögonblicksbild utan tillägg (0: bara spänningsbandet)"
-source = "Off by default: the static study checks the voltage band; a DSO that limits the rise its connections cause sets it in its method profile"
+label = "Largest voltage rise new generation may cause at a connection point, over the same state with nobody added (0: the voltage band alone)"
+label_sv = "Största spänningshöjning som ny produktion får orsaka i en anslutningspunkt, jämfört med samma tillstånd utan tillägg (0: bara spänningsbandet)"
+source = "Off by default: the studies check the voltage band; a DSO that limits the rise its connections cause sets it in its method profile"
 url = ""
-note = ""
+note = "Held by both studies: by the static study on its summer snapshot, and by the hourly study on every hour of the record, against the same hour with nobody added."
+note_sv = "Gäller i båda studierna: i den statiska studien för sommarens ögonblicksbild, och i timstudien för varje timme i tidsserien, jämfört med samma timme utan tillägg."
 
 [static_max_loading_pct]
 value = 100.0
 unit = "%"
 tag = "team-assumption"
-label = "Highest loading of a cable or the transformer in the static summer snapshot"
-label_sv = "Högsta belastning på en kabel eller transformatorn i den statiska ögonblicksbilden för sommaren"
+label = "Highest loading of a cable or the transformer that the DSO plans for"
+label_sv = "Högsta belastning på en kabel eller transformatorn som nätbolaget planerar för"
 source = "100 % by default, the rating; a DSO that keeps a margin on its ratings sets a lower figure in its method profile"
 url = ""
-note = ""
+note = "Held by both studies and by every check of a request: the lower of this and thermal_limit_pct is the loading limit of the network model."
+note_sv = "Gäller i båda studierna och i varje kontroll av en ansökan: det lägre av detta och thermal_limit_pct är nätmodellens belastningsgräns."
 
 # ---------------------------------------------------------------- sensitivity factors (1 = base case)
 [static_min_load_factor]

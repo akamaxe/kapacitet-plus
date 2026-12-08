@@ -23,7 +23,8 @@ from ..cache import memo
 from ..config import A
 from ..grid.builder import load_net, load_tables
 from ..paths import processed
-from .netmodel import Violations, at_hours, outside_voltage_bounds, screen_bounds, slack_per_hour, unsolved
+from .netmodel import (Violations, at_hours, outside_voltage_bounds, planning_loading_limit, screen_bounds,
+                       slack_per_hour, unsolved)
 from .phases import THREE_PHASE, phase_of
 from .powerflow import require_finite
 from .powerflow3ph import A_OP, PF3Result, PowerFlow3Ph
@@ -72,7 +73,7 @@ class NetModel3Ph:
         self.vm_slack = A("mv_voltage_pu") if vm_slack is None else vm_slack
         self.v_max = A("v_max_pu") - A("v_margin_pu")
         self.v_min = A("v_min_pu") + A("v_margin_pu")
-        self.thermal = A("thermal_limit_pct")
+        self.thermal = planning_loading_limit()
         self.unbalance_limit = A("vuf_limit_pct")      # negative over positive sequence
 
         # Voltage is checked on all three phases of every customer bus.

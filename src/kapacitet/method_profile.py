@@ -9,9 +9,14 @@ DSO's, reproduced, beside the hourly study:
                        none (no_load), or the DSO's fixed figure per customer (fixed_per_customer)
     min_load_factor    with min_daytime_summer, a scaling of that lowest load
     fixed_load_kw      with fixed_per_customer, the figure (it has no default)
-    v_rise_limit_pct   the largest voltage rise at a connection point over the same snapshot with
-                       nobody added (none: the voltage band alone)
+    v_rise_limit_pct   the largest voltage rise new generation may cause at a connection point, over
+                       the same state with nobody added (none: the voltage band alone)
     max_loading_pct    the highest loading of a cable or the transformer (100: the rating)
+
+The first four describe the summer snapshot, which only the static study assumes. The last two are
+the DSO's criteria, and both studies hold them: the static study on its snapshot and the hourly
+study on every hour of the record (finding P4 of the review of 8-12-2026; they used to bind the
+static study alone, which made the hourly study look better than the DSO's own criteria allow).
     source             who set the profile, and when: a profile that changes anything needs one
 
 The default profile changes nothing: it is today's static study. A project keeps its profile in
