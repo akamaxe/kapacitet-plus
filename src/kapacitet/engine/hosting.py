@@ -247,8 +247,17 @@ def uncontrolled_ok(model: NetModel, pv_mask: np.ndarray, hp_mask: np.ndarray, e
 
 def ts_adopters(model: NetModel, order: np.ndarray, hp_mask: np.ndarray, ev_mask: np.ndarray, years,
                 lo: int) -> int:
-    """Largest m (≥ lo, at most len(order)) such that the first m adopters run the whole record
-    without violation."""
+    """Largest m, at most len(order), such that the first m adopters run the whole record without
+    an export-side violation.
+
+    `lo` is where the search starts: the static study's count, which is the lower one whenever the
+    static method is the stricter of the two. It is a starting point and never a floor. A static
+    method that asks less than the record does (a solar factor below 1, a generous fixed load) can
+    admit a deployment that breaks a limit in some hours; the search then goes down from it, so the
+    answer is below `lo` and still holds in every hour (finding P1 of the review of 8-12-2026: with
+    a floor, the static figure was published as the hourly one, with its violating hours). The
+    result is 0 when nothing fits, which includes a grid whose existing PV alone breaks a limit:
+    `export_violation_hours` of the empty deployment tells the two apart."""
     C = model.C
 
     def ok(m: int) -> bool:
@@ -256,9 +265,13 @@ def ts_adopters(model: NetModel, order: np.ndarray, hp_mask: np.ndarray, ev_mask
         mask[order[:m]] = True
         return uncontrolled_ok(model, mask, hp_mask, ev_mask, years)
 
-    if not ok(lo):
-        return lo
-    hi = len(order) + 1
+    lo = max(0, min(int(lo), len(order)))
+    if ok(lo):
+        hi = len(order) + 1
+    elif lo == 0 or not ok(0):
+        return 0
+    else:
+        lo, hi = 0, lo
     while hi - lo > 1:
         mid = (lo + hi) // 2
         if ok(mid):
@@ -266,6 +279,18 @@ def ts_adopters(model: NetModel, order: np.ndarray, hp_mask: np.ndarray, ev_mask
         else:
             hi = mid
     return lo
+
+
+def export_violation_hours(model: NetModel, pv_mask: np.ndarray, hp_mask: np.ndarray, ev_mask: np.ndarray,
+                           years) -> dict[int, int]:
+    """Hours of each year of `years` in which the deployment breaks an export-side limit (the linear
+    screen names the candidates, the nonlinear flow confirms them): what a static figure above the
+    hourly one costs, said in hours."""
+    out = {}
+    for y in years:
+        arr = Scenario(year=y, pv=pv_mask, hp=hp_mask, ev=ev_mask).arrays()
+        out[int(y)] = int(len(model.export_critical_hours(arr["p_net"].astype(float), arr["q"].astype(float))))
+    return out
 
 
 # ------------------------------------------------------------------- consumption, hour by hour

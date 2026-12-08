@@ -58,6 +58,14 @@ def pv_mask(order: np.ndarray, k: int, C: int) -> np.ndarray:
     return m
 
 
+def firm_of(row: dict) -> int:
+    """The houses of one order's row (hosting_summary.json) that an envelope study treats as firm:
+    the static study's, or the hourly study's where the static method admits more than every hour
+    carries (finding P1 of the review of 8-12-2026). A row from before that has no `firm_adopters`,
+    and its static count never exceeded the hourly one."""
+    return int(row.get("firm_adopters", row["static"]["adopters"]))
+
+
 def largest_true(pred, lo: int, hi: int) -> int:
     """Largest k in [lo, hi] with pred(k) True, assuming pred(lo) and monotone."""
     if pred(hi):
@@ -211,14 +219,20 @@ def analyze_order(args: tuple) -> dict:
     cap = doe.customer_caps()
     kwp = customers()["kwp"].to_numpy()
     t0 = time.perf_counter()
-    ms = hosting.static_adopters(m, order, hp, ev)
+    ms = max(hosting.static_adopters(m, order, hp, ev), 0)
     mts = hosting.ts_adopters(m, order, hp, ev, years, lo=ms)
 
     def kw(k):
         return {"adopters": int(k), "kw_ac": float(cap[order[:k]].sum()), "kwp": float(kwp[order[:k]].sum())}
 
+    row = {"order": o, "static": kw(ms), "timeseries": kw(mts)}
+    if mts < ms:
+        # the static method admits more than the record carries (finding P1): said in hours, never
+        # published as the hourly figure
+        row["static_violation_hours"] = hosting.export_violation_hours(m, pv_mask(order, ms, C), hp, ev, years)
     if not envelopes:
-        return {"order": o, "static": kw(ms), "timeseries": kw(mts), "seconds": time.perf_counter() - t0}
+        return {**row, "seconds": time.perf_counter() - t0}
+    ms = min(ms, mts)        # the envelopes' firm houses are the ones every hour carries
     yf = largest_true(lambda k: curtailment(order, ms, k, years, hp, ev, method="fixed")["z_pct"] <= z_star, ms, C)
     runs: dict[int, dict] = {}
 
@@ -235,7 +249,7 @@ def analyze_order(args: tuple) -> dict:
     doe.require_verified(z_at_yd["full_year_violations"], f"order {o}, {yd} adopters (aggregate budget)")
     doe.require_verified(z_at_ydi["full_year_violations"], f"order {o}, {yd_i} adopters (per-installation budget)")
 
-    return {"order": o, "static": kw(ms), "timeseries": kw(mts), "fixed_cap": kw(yf), "doe": kw(yd),
+    return {**row, "firm_adopters": int(ms), "fixed_cap": kw(yf), "doe": kw(yd),
             "doe_installation": kw(yd_i),
             "z_doe_pct": z_at_yd["z_pct"], "z_fixed_pct": z_at_yf["z_pct"], "kappa": z_at_yf["kappa"],
             "z_doe_customer_max_pct": z_at_yd["z_customer_max_pct"],
@@ -343,7 +357,7 @@ def compute_all(quick: bool = False, workers: int = 6, parts=PARTS) -> None:
     yd = np.array([r["doe"]["kw_ac"] for r in per_order])
     best = per_order[int(np.argsort(yd)[len(yd) // 2])]
     o = best["order"]
-    ms, mts, k = best["static"]["adopters"], best["timeseries"]["adopters"], best["doe"]["adopters"]
+    ms, mts, k = firm_of(best), best["timeseries"]["adopters"], best["doe"]["adopters"]
     showcase(o, ms, mts, k, years, quick)
     log.info("showcase done (%.0f s)", time.perf_counter() - t0)
 

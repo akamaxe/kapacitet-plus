@@ -5,7 +5,10 @@ own answer: how many houses of an adoption order connect, firm, with no limit ex
 of any weather year. This module takes the order whose hourly capacity is the median, as the
 showcase takes the envelopes' median, and writes what the screens read of its deployment:
 
-- which houses the static study connects and which the hourly study adds;
+- which houses the static study connects and which the hourly study adds; and, where the static
+  method admits more than every hour carries (a solar factor below 1 in the DSO's profile), the
+  houses it admits that the hourly study does not (`static_only_cids`) and the hours of the record
+  in which that deployment breaks a limit (`static_violation_hours_record`);
 - the reference year on the map, the same houses with no control (`state_hourly`, the contract of
   engine/stateblob.py), and its verification: the hours above a limit (none, by the search's own
   construction), the highest voltage and the highest loadings; and the static study's houses of the
@@ -39,7 +42,8 @@ def pick(summary: dict) -> dict | None:
     kw = [float(r["timeseries"]["kw_ac"]) for r in per]
     r = per[sorted(range(len(per)), key=kw.__getitem__)[len(per) // 2]]
     return {"order": int(r["order"]), "static": int(r["static"]["adopters"]),
-            "timeseries": int(r["timeseries"]["adopters"])}
+            "timeseries": int(r["timeseries"]["adopters"]),
+            "static_violation_hours": r.get("static_violation_hours")}
 
 
 def _counts(v, hours: np.ndarray | None = None) -> dict[str, int]:
@@ -110,6 +114,10 @@ def compute(summary: dict) -> tuple[dict, tuple]:
         "year": y, "order": sel["order"], "customers": C, "years": list(years),
         "static_adopters": ms, "timeseries_adopters": mts,
         "static_cids": cids[order[:ms]].tolist(), "hourly_cids": cids[order[ms:mts]].tolist(),
+        # the static method admits these and some hour of the record does not carry them
+        "static_only_cids": cids[order[mts:ms]].tolist(),
+        "static_violation_hours_record": (sum(sel["static_violation_hours"].values())
+                                          if sel.get("static_violation_hours") else 0),
         "static_kw_ac": float(caps[order[:ms]].sum()), "timeseries_kw_ac": float(caps[order[:mts]].sum()),
         "verification": {
             "hours": len(year_index(y)),

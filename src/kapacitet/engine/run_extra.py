@@ -93,12 +93,13 @@ def _tornado_case(args) -> dict:
         hp, ev = background_masks(m.C)
         order = adoption_order(o, m.C)
         cap = doe.customer_caps()
-        ms = hosting.static_adopters(m, order, hp, ev)
+        ms = max(hosting.static_adopters(m, order, hp, ev), 0)
         mts = hosting.ts_adopters(m, order, hp, ev, years, lo=ms)
         row = {"key": key, "label": label, "level": level, "static_kw": float(cap[order[:ms]].sum()),
                "timeseries_kw": float(cap[order[:mts]].sum()), "static_adopters": ms, "timeseries_adopters": mts}
         if envelopes:
-            yd = _largest_true(lambda k: _z_doe(m, order, ms, k, years, hp, ev) <= z_star, mts, m.C)
+            firm = min(ms, mts)      # where the static method admits more than the record carries
+            yd = _largest_true(lambda k: _z_doe(m, order, firm, k, years, hp, ev) <= z_star, mts, m.C)
             row.update(doe_kw=float(cap[order[:yd]].sum()), doe_adopters=yd)
         return row
     finally:
@@ -324,7 +325,7 @@ def foresight(years, z_star: float, window_days: int | None = None, workers: int
     from concurrent.futures import ProcessPoolExecutor
 
     from . import forecast
-    from .run import _init_worker, background_masks, spread
+    from .run import _init_worker, background_masks, firm_of, spread
     window = forecast.WINDOW_DAYS if window_days is None else window_days
     summary = json.loads(processed("results", "hosting_summary.json").read_text(encoding="utf-8"))
     cap_total = summary["total_cap_kw"]
@@ -332,7 +333,7 @@ def foresight(years, z_star: float, window_days: int | None = None, workers: int
     # a summary from before the per-installation basis has no doe_installation: its aggregate
     # count is still a ceiling for the installation search, only a looser one
     installation = lambda r: r.get("doe_installation", r["doe"])
-    jobs = [(r["order"], r["static"]["adopters"], r["timeseries"]["adopters"],
+    jobs = [(r["order"], firm_of(r), r["timeseries"]["adopters"],
              r["doe"]["adopters"], installation(r)["adopters"], tuple(years), z_star, window)
             for r in summary["per_order"]]
     with ProcessPoolExecutor(max_workers=workers, initializer=_init_worker) as ex:
@@ -524,7 +525,7 @@ def intraday(years, z_star: float, window_days: int | None = None, workers: int 
     from . import intraday as intra
     from .delivery import resolution as delivery_resolution
     from .delivery import terms as delivery_terms
-    from .run import _init_worker, background_masks, spread
+    from .run import _init_worker, background_masks, firm_of, spread
     from .run import model as get_model
     window = forecast.WINDOW_DAYS if window_days is None else window_days
     gates, lag = intra.gates_and_lag()
@@ -559,7 +560,7 @@ def intraday(years, z_star: float, window_days: int | None = None, workers: int 
             da = fs_by.get(r["order"])
             lo = da["adopters"] if da else mts
             lo_i = da["installation"]["adopters"] if da and "installation" in da else mts
-            jobs.append((r["order"], r["static"]["adopters"], mts, r["doe"]["adopters"], installation(r)["adopters"],
+            jobs.append((r["order"], firm_of(r), mts, r["doe"]["adopters"], installation(r)["adopters"],
                          lo, lo_i, tuple(years), z_star, window, scheme))
     with ProcessPoolExecutor(max_workers=workers, initializer=_init_worker) as ex:
         all_rows = list(ex.map(_intraday_case, jobs))
