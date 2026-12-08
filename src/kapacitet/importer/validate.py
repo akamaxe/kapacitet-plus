@@ -80,6 +80,28 @@ MESSAGES = {
                            "length_m: the contract's lengths are metres"),
     "cable_length_long": "sections longer than {m} m, which is unusual at low voltage and often means metres and feet are mixed",
     "transformer_rating": "sn_mva is {value}, which is not a distribution transformer",
+    "transformer_voltage_units": ("vn_hv_kv is {hv} and vn_lv_kv is {lv}, which read like volts: the contract's "
+                                  "voltages are kilovolts ({hv_kv} and {lv_kv})"),
+    "transformer_voltage_range": ("vn_hv_kv is {hv} and vn_lv_kv is {lv}: a secondary substation steps a medium "
+                                  "voltage of 1 to 60 kV down to a low voltage of 0.2 to 1 kV"),
+    "lv_nominal_range": ("lv_nominal_kv is {nominal} and the transformer's rated low-voltage side is {rated} kV: the "
+                         "network's nominal voltage is within 10 % of it"),
+    "lv_rated_above_nominal": ("the transformer is rated {rated} kV on a {nominal} kV network: the voltage limits "
+                               "are on {nominal} kV, and at no load the low-voltage side stands {pct} % above it"),
+    "lv_rated_below_nominal": ("the transformer is rated {rated} kV on a {nominal} kV network: the voltage limits "
+                               "are on {nominal} kV, and at no load the low-voltage side stands {pct} % below it"),
+    "tap_range": ("the tap changer runs from tap_min {lo} to tap_max {hi} with its neutral at {neutral}, in steps "
+                  "of {step} %: the neutral lies within the range, and a step is above 0 and at most 5 %"),
+    "tap_out_of_range": ("tap_pos is {pos}, outside the changer's range of {lo} to {hi} (neutral {neutral}). If "
+                         "the positions are numbered another way, 1 to 5 for example, give tap_neutral, tap_min "
+                         "and tap_max"),
+    "tap_not_whole": "tap_pos is {pos}, which is not a whole position",
+    "tap_above_neutral": ("tap position {pos} is {steps} steps of {step} % above neutral, read as more turns on "
+                          "the medium-voltage winding: the low-voltage side stands {pct} % lower. Check that the "
+                          "numbering runs this way"),
+    "tap_below_neutral": ("tap position {pos} is {steps} steps of {step} % below neutral, read as fewer turns on "
+                          "the medium-voltage winding: the low-voltage side stands {pct} % higher. Check that the "
+                          "numbering runs this way"),
     "vector_group": "not given, Dyn assumed",
     "orphan_customer": "customers whose bus is not in buses.csv",
     "fuse_rating": "customers with a fuse that is not a standard size, for example {fuse} A",
@@ -518,6 +540,95 @@ def _check_electrical_data(data: dict[str, pd.DataFrame], report: Report, defaul
             report.add(ERROR, "transformer rating", "transformer_rating", value=str(row["sn_mva"]))
         if "vector_group" not in trafo or pd.isna(row.get("vector_group")):
             report.add(NOTE, "vector group", "vector_group")
+        _check_transformer_voltages(row, report)
+        _check_tap(row, report)
+
+
+# A secondary substation: a medium voltage of 1 to 60 kV down to a low voltage of 0.2 to 1 kV.
+HV_RANGE_KV = (1.0, 60.0)
+LV_RANGE_KV = (0.2, 1.0)
+# A low-voltage side rated 0.38 to 0.44 kV feeds a 400 V network (a Swedish unit is often 0.42 kV).
+LV_400_RATED_KV = (0.38, 0.44)
+TAP_DEFAULTS = {"tap_neutral": 0, "tap_step_percent": 2.5}
+TAP_STEPS_EACH_WAY = 2
+
+
+def _number(row, name: str) -> float | None:
+    """A cell of the transformer's row as a number; None where the column is absent, blank or text."""
+    if name not in row.index:
+        return None
+    value = pd.to_numeric(pd.Series([row[name]]), errors="coerce").iloc[0]
+    return None if pd.isna(value) else float(value)
+
+
+def lv_nominal_kv(row) -> float | None:
+    """The nominal voltage (kV) of the low-voltage network a transformer row feeds: its own
+    `lv_nominal_kv`; else 0.4 for a unit rated 0.38 to 0.44 kV; else the rated voltage. None when
+    the rated voltage is not a number.
+
+    The two differ on purpose. A transformer rated 0.42 kV on a 400 V network stands 5 % above
+    nominal at no load, and the limits of ±10 % are on 400 V (360 to 440 V). Taking the rated
+    voltage as the base put them on 420 V (378 to 462 V) and gave away the very margin the solar
+    capacity is measured against (finding P2 of the review of 8-12-2026)."""
+    given = _number(row, "lv_nominal_kv")
+    if given is not None:
+        return given
+    rated = _number(row, "vn_lv_kv")
+    if rated is None:
+        return None
+    return 0.4 if LV_400_RATED_KV[0] <= rated <= LV_400_RATED_KV[1] else rated
+
+
+def tap_changer(row) -> dict:
+    """The transformer row's tap changer as pandapower takes it: tap_pos, tap_neutral, tap_min,
+    tap_max (whole positions) and tap_step_percent, with the contract's fallbacks for what the row
+    leaves out (neutral 0, two steps of 2.5 % each way, the changer at neutral)."""
+    neutral = _number(row, "tap_neutral")
+    neutral = TAP_DEFAULTS["tap_neutral"] if neutral is None else neutral
+    lo, hi = _number(row, "tap_min"), _number(row, "tap_max")
+    step = _number(row, "tap_step_percent")
+    pos = _number(row, "tap_pos")
+    return {"tap_pos": neutral if pos is None else pos, "tap_neutral": neutral,
+            "tap_min": neutral - TAP_STEPS_EACH_WAY if lo is None else lo,
+            "tap_max": neutral + TAP_STEPS_EACH_WAY if hi is None else hi,
+            "tap_step_percent": TAP_DEFAULTS["tap_step_percent"] if step is None else step}
+
+
+def _check_transformer_voltages(row, report: Report) -> None:
+    hv, lv = _number(row, "vn_hv_kv"), _number(row, "vn_lv_kv")
+    if hv is None or lv is None:
+        return                              # blank or text: said by _check_values
+    if hv >= 1000.0 or lv >= 100.0:
+        report.add(ERROR, "transformer voltage", "transformer_voltage_units", hv=f"{hv:g}", lv=f"{lv:g}",
+                   hv_kv=f"{hv / 1000.0:g}", lv_kv=f"{lv / 1000.0:g}")
+        return
+    if not (HV_RANGE_KV[0] <= hv <= HV_RANGE_KV[1] and LV_RANGE_KV[0] <= lv <= LV_RANGE_KV[1]):
+        report.add(ERROR, "transformer voltage", "transformer_voltage_range", hv=f"{hv:g}", lv=f"{lv:g}")
+        return
+    nominal = lv_nominal_kv(row)
+    if abs(nominal / lv - 1.0) > 0.10:
+        report.add(ERROR, "transformer voltage", "lv_nominal_range", nominal=f"{nominal:g}", rated=f"{lv:g}")
+    elif abs(nominal - lv) > 1e-9:
+        pct = 100.0 * (lv / nominal - 1.0)
+        report.add(NOTE, "transformer voltage", "lv_rated_above_nominal" if pct > 0 else "lv_rated_below_nominal",
+                   rated=f"{lv:g}", nominal=f"{nominal:g}", pct=f"{abs(pct):.1f}")
+
+
+def _check_tap(row, report: Report) -> None:
+    tap = tap_changer(row)
+    pos, neutral, lo, hi, step = (tap[k] for k in ("tap_pos", "tap_neutral", "tap_min", "tap_max", "tap_step_percent"))
+    shown = {"lo": f"{lo:g}", "hi": f"{hi:g}", "neutral": f"{neutral:g}"}
+    if not (lo <= neutral <= hi and 0.0 < step <= 5.0 and all(float(v).is_integer() for v in (lo, hi, neutral))):
+        report.add(ERROR, "tap changer", "tap_range", step=f"{step:g}", **shown)
+        return
+    if not float(pos).is_integer():
+        report.add(ERROR, "tap changer", "tap_not_whole", pos=f"{pos:g}")
+    elif not lo <= pos <= hi:
+        report.add(ERROR, "tap changer", "tap_out_of_range", pos=f"{pos:g}", **shown)
+    elif pos != neutral:
+        steps = pos - neutral
+        report.add(NOTE, "tap changer", "tap_above_neutral" if steps > 0 else "tap_below_neutral", pos=f"{pos:g}",
+                   steps=f"{abs(steps):g}", step=f"{step:g}", pct=f"{abs(steps) * step:g}")
 
 
 def _check_customers(data: dict[str, pd.DataFrame], report: Report, phase_cost_pct: float | None) -> None:

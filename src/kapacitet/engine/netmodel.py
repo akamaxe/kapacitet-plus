@@ -231,7 +231,10 @@ class NetModel:
                 x = parent_bus[x]
         self.phi = phi
         line_imax = self.pf.line_imax_ka
-        self.line_s_max_kw = np.sqrt(3) * 0.4 * line_imax * 1000.0 * self.thermal / 100.0
+        # each cable's rating in kW at the nominal voltage of its own bus (the network's, which is
+        # not always 0.4 kV; a figure written by hand here was finding P2 of the review of 8-12-2026)
+        self.line_vn_kv = self.net.bus.loc[self.net.line["from_bus"], "vn_kv"].to_numpy(dtype=float)
+        self.line_s_max_kw = np.sqrt(3) * self.line_vn_kv * line_imax * 1000.0 * self.thermal / 100.0
         self.trafo_s_max_kw = self.pf.trafo_sn_mva * 1000.0 * self.thermal / 100.0
         self.dist_m = self.cust["dist_m"].to_numpy()
 

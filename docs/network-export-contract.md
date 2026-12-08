@@ -3,7 +3,7 @@
 
 # Network export contract
 
-Four CSV files in one directory, with a header row, and two optional ones, `equipment.csv` and `cable_types.csv`, which are checked and used when they are there. Comma separated, or semicolon separated with a decimal comma as Excel writes it in Sweden; UTF-8, or Windows-1252 as older versions of Excel save it, which the report then notes. Lengths are metres; coordinates are WGS84 degrees, or SWEREF 99 TM metres for every bus, which are converted and the report says so.
+Four CSV files in one directory, with a header row, and two optional ones, `equipment.csv` and `cable_types.csv`, which are checked and used when they are there. Comma separated, or semicolon separated with a decimal comma as Excel writes it in Sweden; UTF-8, or Windows-1252 as older versions of Excel save it, which the report then notes. Lengths are metres and voltages kilovolts; coordinates are WGS84 degrees, or SWEREF 99 TM metres for every bus, which are converted and the report says so.
 Run `python -m kapacitet check <directory>` to get a data-quality report before sending anything.
 
 ## `buses.csv`
@@ -43,12 +43,17 @@ The secondary substation transformer, one row.
 | --- | --- | --- | --- | --- |
 | `lv_bus` | - | yes | bus_id of the low-voltage busbar. | - |
 | `sn_mva` | MVA | yes | Rated apparent power. | - |
-| `vn_hv_kv` | kV | yes | Rated medium-voltage side voltage. | - |
-| `vn_lv_kv` | kV | yes | Rated low-voltage side voltage. | - |
+| `vn_hv_kv` | kV | yes | Rated medium-voltage side voltage, in kilovolts (10.5, not 10500). | - |
+| `vn_lv_kv` | kV | yes | Rated low-voltage side voltage, in kilovolts (0.42 or 0.4, not 420). It sets the transformer's ratio; the voltage limits are on `lv_nominal_kv`. | - |
+| `lv_nominal_kv` | kV | no | Nominal voltage of the low-voltage network: the base of the voltage limits and of every per-unit figure. | 0.4 for a transformer rated 0.38 to 0.44 kV on its low-voltage side (a 0.42 kV secondary feeds a 400 V network and stands 5 % above it at no load); otherwise the rated voltage itself |
 | `vk_percent` | % | no | Short-circuit voltage. | 4.0 |
 | `vkr_percent` | % | no | Resistive part of the short-circuit voltage. | 1.325 |
 | `vector_group` | - | no | Winding connection, for example Dyn. | Dyn, which is what a Swedish distribution transformer is |
-| `tap_pos` | - | no | Off-load tap position. | 0 |
+| `tap_pos` | - | no | Off-load tap position, counted from `tap_neutral`. The changer is on the medium-voltage winding: each step above neutral adds `tap_step_percent` of turns there, which lowers the low-voltage side by as much. | the neutral position |
+| `tap_neutral` | - | no | The position at which the ratio is the rated one. | 0 |
+| `tap_min` | - | no | Lowest position of the changer. | two steps below neutral |
+| `tap_max` | - | no | Highest position of the changer. | two steps above neutral |
+| `tap_step_percent` | % | no | Change of the ratio per step. | 2.5 |
 
 ## `customers.csv`
 

@@ -157,7 +157,9 @@ class NetModel3Ph:
         self.phi_phase = np.stack([phi * share[ph] for ph in range(3)])      # (3, L, C)
 
         imax = self.pf.line_imax_ka
-        three_phase_kva = np.sqrt(3) * 0.4 * imax * 1000.0 * self.thermal / 100.0
+        # at the nominal voltage of each cable's own bus, as netmodel.NetModel rates them
+        line_vn_kv = self.net.bus.loc[self.net.line["from_bus"], "vn_kv"].to_numpy(dtype=float)
+        three_phase_kva = np.sqrt(3) * line_vn_kv * imax * 1000.0 * self.thermal / 100.0
         self.line_s_max_kw = three_phase_kva
         self.line_s_max_phase_kw = three_phase_kva / 3.0
         self.trafo_s_max_kw = self.pf.trafo_sn_mva * 1000.0 * self.thermal / 100.0

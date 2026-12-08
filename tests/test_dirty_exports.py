@@ -99,6 +99,27 @@ def second_meters(t):
     t["customers"].extend({**row, "customer_id": row["customer_id"] + "-B"} for row in list(t["customers"][:20]))
 
 
+# the five transformer rows of the review of 8-12-2026 (finding P2): four of them passed without a word
+def rated_042(t):
+    t["transformer"][0]["vn_lv_kv"] = "0.42"
+
+
+def tap_three_of_five(t):
+    t["transformer"][0]["tap_pos"] = "3"
+
+
+def tap_nine(t):
+    t["transformer"][0]["tap_pos"] = "9"
+
+
+def volts(t):
+    t["transformer"][0].update(vn_hv_kv=str(float(t["transformer"][0]["vn_hv_kv"]) * 1000), vn_lv_kv="400")
+
+
+def kva(t):
+    t["transformer"][0]["sn_mva"] = "400"
+
+
 # name: (what is wrong, how to change the tables, how they are written, usable, codes it must name)
 VARIANTS = {
     "v00_base": ("the clean export", None, {}, True, set()),
@@ -117,6 +138,13 @@ VARIANTS = {
     "v09_sv_headers": ("lines.csv with Swedish column names", swedish_headers, {}, False, {"missing_column"}),
     "v10_orphan": ("a customer on a bus that does not exist", orphan, {}, False, {"orphan_customer"}),
     "v11_two_meters": ("a second meter on the same service point", second_meters, {}, True, set()),
+    "v12_rated_042": ("a transformer rated 0.42 kV on its low-voltage side", rated_042, {}, True,
+                      {"lv_rated_above_nominal"}),
+    "v13_tap_3_of_5": ("the tap written as 3, as on a changer numbered 1 to 5", tap_three_of_five, {}, False,
+                       {"tap_out_of_range"}),
+    "v14_tap_9": ("the tap at 9, a ratio 22.5 % off", tap_nine, {}, False, {"tap_out_of_range"}),
+    "v15_volts": ("the transformer's voltages in volts", volts, {}, False, {"transformer_voltage_units"}),
+    "v16_kva": ("the transformer's rating in kVA", kva, {}, False, {"transformer_rating"}),
 }
 
 
@@ -202,6 +230,75 @@ def test_a_blank_fuse_is_an_error_with_an_example_and_never_reaches_the_build(ba
     assert blank.params["example"] == base["customers"][0]["customer_id"]
     with pytest.raises(ImportError_):
         import_directory(folder, save_to_disk=False)
+
+
+def test_a_042_kv_transformer_stands_five_percent_above_a_400_v_network(base, tmp_path):
+    """Finding P2 of the review of 8-12-2026. The network's nominal voltage, not the transformer's
+    rated one, is the base of its buses: the limits of ±10 % are on 400 V, and the 0.42 kV secondary
+    stands 5 % above it at no load. With 420 V as the base, the solar capacity came out too high."""
+    from kapacitet.importer.build import build_from_export
+
+    data = read_export(variant(base, "v12_rated_042", tmp_path))
+    note = next(f for f in validate(data).findings if f.code == "lv_rated_above_nominal")
+    assert note.severity == "note" and note.params == {"rated": "0.42", "nominal": "0.4", "pct": "5.0"}
+    network, applied = build_from_export(data)
+    net = network.net
+    lv = net.bus.index[1:]
+    assert (net.bus.loc[lv, "vn_kv"] == 0.4).all() and float(net.trafo["vn_lv_kv"].iloc[0]) == 0.42
+    assert any("0.42 kV on a 0.4 kV network" in key for key in applied)
+    import pandapower as pp
+
+    pp.runpp(net)
+    assert net.res_bus.loc[lv, "vm_pu"].min() == pytest.approx(1.05, abs=2e-3)
+    # the same network with a 0.4 kV unit stands at nominal
+    plain, _ = build_from_export(read_export(variant(base, "v00_base", tmp_path)))
+    pp.runpp(plain.net)
+    assert plain.net.res_bus["vm_pu"].iloc[1:].min() == pytest.approx(1.0, abs=2e-3)
+    # and a network of another voltage keeps the rated one, unless the row says otherwise
+    from kapacitet.importer.validate import lv_nominal_kv
+    import pandas as pd
+
+    assert lv_nominal_kv(pd.Series({"vn_lv_kv": 0.69})) == 0.69
+    assert lv_nominal_kv(pd.Series({"vn_lv_kv": 0.42, "lv_nominal_kv": 0.415})) == 0.415
+    assert lv_nominal_kv(pd.Series({"vn_lv_kv": "x"})) is None
+
+
+def test_a_changer_numbered_one_to_five_is_read_once_its_numbering_is_given(base, tmp_path):
+    from kapacitet.importer.build import build_from_export
+
+    tables = copy.deepcopy(base)
+    tables["transformer"][0].update(tap_pos="4", tap_neutral="3", tap_min="1", tap_max="5")
+    write(tmp_path / "numbered", tables)
+    data = read_export(tmp_path / "numbered")
+    report = validate(data)
+    assert report.usable, report.text()
+    note = next(f for f in report.findings if f.code == "tap_above_neutral")
+    assert note.params == {"pos": "4", "steps": "1", "step": "2.5", "pct": "2.5"}
+    net = build_from_export(data)[0].net
+    row = net.trafo.iloc[0]
+    assert (row["tap_pos"], row["tap_neutral"], row["tap_min"], row["tap_max"]) == (4, 3, 1, 5)
+    # one step above neutral: more turns on the MV winding, the low-voltage side 2.5 % lower
+    import pandapower as pp
+
+    pp.runpp(net)
+    assert net.res_bus["vm_pu"].iloc[1] == pytest.approx(1.0 / 1.025, abs=2e-3)
+    # out of its own range, an odd range and half a position are errors that name the figure
+    for change, code in (({"tap_pos": "6", "tap_neutral": "3", "tap_min": "1", "tap_max": "5"}, "tap_out_of_range"),
+                         ({"tap_neutral": "3", "tap_min": "4", "tap_max": "5"}, "tap_range"),
+                         ({"tap_step_percent": "25"}, "tap_range"), ({"tap_pos": "0.5"}, "tap_not_whole")):
+        tables = copy.deepcopy(base)
+        tables["transformer"][0].update(change)
+        write(tmp_path / code, tables)
+        assert code in {f.code for f in validate(read_export(tmp_path / code)).errors}, change
+
+
+def test_a_voltage_outside_a_secondary_substation_is_an_error(base, tmp_path):
+    for change, code in (({"vn_hv_kv": "0.4"}, "transformer_voltage_range"),
+                         ({"vn_lv_kv": "0.42", "lv_nominal_kv": "0.23"}, "lv_nominal_range")):
+        tables = copy.deepcopy(base)
+        tables["transformer"][0].update(change)
+        write(tmp_path / code, tables)
+        assert code in {f.code for f in validate(read_export(tmp_path / code)).errors}, change
 
 
 def test_text_in_a_number_column_is_named_not_a_traceback(base, tmp_path):

@@ -50,7 +50,7 @@ def import_directory(directory: str | Path, save_to_disk: bool = True,
 
 
 def build_from_export(data: dict[str, pd.DataFrame]) -> tuple[Network, dict]:
-    from .validate import degrees_from_sweref
+    from .validate import degrees_from_sweref, lv_nominal_kv, tap_changer
 
     # SWEREF 99 TM metres for every bus are converted to degrees, as the check said they would be
     buses_in, converted, _ = degrees_from_sweref(data["buses"].copy())
@@ -71,6 +71,12 @@ def build_from_export(data: dict[str, pd.DataFrame]) -> tuple[Network, dict]:
     net = pp.create_empty_network()
     vn_lv = float(trafo_in["vn_lv_kv"])
     vn_hv = float(trafo_in["vn_hv_kv"])
+    # the low-voltage network's own nominal voltage is the base of its buses, and so of the voltage
+    # limits; the transformer keeps its rated one, which sets its ratio (a 0.42 kV unit on 400 V)
+    vn_net = float(lv_nominal_kv(trafo_in))
+    tap = tap_changer(trafo_in)
+    if abs(vn_net - vn_lv) > 1e-9:
+        note(f"transformer rated {vn_lv:g} kV on a {vn_net:g} kV network: limits on {vn_net:g} kV", 1)
     pp.create_bus(net, vn_kv=vn_hv, name="MV")
     pp.create_ext_grid(net, 0, vm_pu=1.0, s_sc_max_mva=A("mv_short_circuit_mva"),
                        rx_max=0.1, x0x_max=1.0, r0x0_max=0.1,
@@ -79,15 +85,16 @@ def build_from_export(data: dict[str, pd.DataFrame]) -> tuple[Network, dict]:
     by_id = buses_in.set_index(buses_in["bus_id"].astype(str))
     for b in ids:
         row = by_id.loc[b]
-        pp.create_bus(net, vn_kv=vn_lv, name=str(row.get("name") or b), type="n")
+        pp.create_bus(net, vn_kv=vn_net, name=str(row.get("name") or b), type="n")
     pp.create_transformer_from_parameters(
         net, 0, index[lv_id], sn_mva=float(trafo_in["sn_mva"]), vn_hv_kv=vn_hv, vn_lv_kv=vn_lv,
         vk_percent=_get(trafo_in, "vk_percent", 4.0, note, "transformer vk assumed"),
         vkr_percent=_get(trafo_in, "vkr_percent", 1.325, note, "transformer vkr assumed"),
         pfe_kw=0.95, i0_percent=0.2375, shift_degree=150, name="T1",
-        tap_side="hv", tap_neutral=0, tap_min=-2, tap_max=2, tap_step_percent=2.5,
+        tap_side="hv", tap_neutral=int(tap["tap_neutral"]), tap_min=int(tap["tap_min"]),
+        tap_max=int(tap["tap_max"]), tap_step_percent=float(tap["tap_step_percent"]),
         tap_changer_type="Ratio",                  # pandapower 3 applies no tap without one
-        tap_pos=int(trafo_in.get("tap_pos") or 0))
+        tap_pos=int(tap["tap_pos"]))
 
     assumed_cables: dict[str, int] = {}
     from .cables import translation

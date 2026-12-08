@@ -92,14 +92,30 @@ TRANSFORMER = Table(
     [
         Column("lv_bus", "-", "bus_id of the low-voltage busbar."),
         Column("sn_mva", "MVA", "Rated apparent power."),
-        Column("vn_hv_kv", "kV", "Rated medium-voltage side voltage."),
-        Column("vn_lv_kv", "kV", "Rated low-voltage side voltage."),
+        Column("vn_hv_kv", "kV", "Rated medium-voltage side voltage, in kilovolts (10.5, not 10500)."),
+        Column("vn_lv_kv", "kV", "Rated low-voltage side voltage, in kilovolts (0.42 or 0.4, not 420). It "
+                                 "sets the transformer's ratio; the voltage limits are on `lv_nominal_kv`."),
+        Column("lv_nominal_kv", "kV", "Nominal voltage of the low-voltage network: the base of the voltage "
+                                      "limits and of every per-unit figure.", required=False,
+               fallback="0.4 for a transformer rated 0.38 to 0.44 kV on its low-voltage side (a 0.42 kV "
+                        "secondary feeds a 400 V network and stands 5 % above it at no load); otherwise the "
+                        "rated voltage itself"),
         Column("vk_percent", "%", "Short-circuit voltage.", required=False, fallback="4.0"),
         Column("vkr_percent", "%", "Resistive part of the short-circuit voltage.",
                required=False, fallback="1.325"),
         Column("vector_group", "-", "Winding connection, for example Dyn.", required=False,
                fallback="Dyn, which is what a Swedish distribution transformer is"),
-        Column("tap_pos", "-", "Off-load tap position.", required=False, fallback="0", count=True),
+        Column("tap_pos", "-", "Off-load tap position, counted from `tap_neutral`. The changer is on the "
+                               "medium-voltage winding: each step above neutral adds `tap_step_percent` of "
+                               "turns there, which lowers the low-voltage side by as much.",
+               required=False, fallback="the neutral position", count=True),
+        Column("tap_neutral", "-", "The position at which the ratio is the rated one.", required=False,
+               fallback="0", count=True),
+        Column("tap_min", "-", "Lowest position of the changer.", required=False,
+               fallback="two steps below neutral", count=True),
+        Column("tap_max", "-", "Highest position of the changer.", required=False,
+               fallback="two steps above neutral", count=True),
+        Column("tap_step_percent", "%", "Change of the ratio per step.", required=False, fallback="2.5"),
     ],
 )
 
@@ -185,8 +201,8 @@ def as_markdown() -> str:
            "Four CSV files in one directory, with a header row, and two optional ones, `equipment.csv` and "
            "`cable_types.csv`, which are checked and used when they are there. Comma separated, or semicolon separated with a "
            "decimal comma as Excel writes it in Sweden; UTF-8, or Windows-1252 as older versions of Excel "
-           "save it, which the report then notes. Lengths are metres; coordinates are WGS84 degrees, or "
-           "SWEREF 99 TM metres for every bus, which are converted and the report says so.",
+           "save it, which the report then notes. Lengths are metres and voltages kilovolts; coordinates are "
+           "WGS84 degrees, or SWEREF 99 TM metres for every bus, which are converted and the report says so.",
            "Run `python -m kapacitet check <directory>` to get a data-quality report before "
            "sending anything.", ""]
     for table in ALL_TABLES:
