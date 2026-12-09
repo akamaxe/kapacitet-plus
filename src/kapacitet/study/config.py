@@ -166,12 +166,19 @@ class Disclosure(_Section):
     # DSO's own disclosure analysis; round_kw = 0 turns the rounding off.
     round_kw: float = Field(10.0, ge=0.0)
     round_below_customers: int = Field(20, ge=0)
+    # Every published figure is rounded down to a multiple of precision_kw, whatever the cell's size:
+    # the figures rest on synthetic or fitted load, a planning band and hourly means, and "238.673333
+    # kW" claims an exactness they do not have (finding P11 of the review of 8-12-2026). The team's
+    # default; 0 turns it off.
+    precision_kw: float = Field(5.0, ge=0.0)
 
     def step_kw(self, customers: int | None) -> float | None:
-        """The step a cell of `customers` customers is rounded down to, or None when it is not."""
-        if self.round_kw <= 0 or customers is None or int(customers) >= self.round_below_customers:
-            return None
-        return float(self.round_kw)
+        """The step a cell of `customers` customers is rounded down to, or None when it is not: the
+        precision every figure is published at, or the coarser step of a small cell."""
+        steps = [float(self.precision_kw)] if self.precision_kw > 0 else []
+        if self.round_kw > 0 and customers is not None and int(customers) < self.round_below_customers:
+            steps.append(float(self.round_kw))
+        return max(steps) if steps else None
 
 
 class Validation(_Section):
@@ -480,6 +487,8 @@ def template(name: str = "", site: dict | None = None) -> str:
         "round_kw = 10.0                 # the figures of a cell with fewer than round_below_customers",
         "round_below_customers = 20      # customers are rounded down to a multiple of round_kw (0: off).",
         "                                # The team's default: set both with your own disclosure analysis",
+        "precision_kw = 5.0              # every published figure is rounded down to a multiple of this,",
+        "                                # as the computation is no more exact than that (0: off)",
         "",
         "[validation]",
         "# Your own acceptance criteria for a station's model against its measurements (`study",

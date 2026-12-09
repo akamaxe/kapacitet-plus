@@ -282,7 +282,8 @@ def cells(study: Study, q: str, rows: list[dict], fixes: dict, result: dict, sta
             # the same deployments checked with the unbalanced model, where the check publishes a figure
             for side in ("generation", "consumption"):
                 row[f"three_phase_{side}_kw"] = disclosure.lowest([_three_phase(m, side) for m in members])
-        # a small cell's figures are rounded down, so that two publications say less about one household
+        # every figure is rounded down to the precision the computation has, and a small cell's to a
+        # coarser step, so that two publications say less about one household
         step = study.config.disclosure.step_kw(c["customers"])
         row["rounded_to_kw"] = step
         for key in KW_COLUMNS:
@@ -409,6 +410,9 @@ def criteria_values(study: Study, q: str, rows: list[dict], result: dict, fixes:
                        + (f" (rutor om {cfg.disclosure.grid_m} meter, dubblade, därefter område och hela studien)"
                           if lvl != "zone" else " (till hela studien)")
                        + ". En sammanslagen cell visar det lägsta värdet bland sina stationer, aldrig en summa.")
+    if cfg.disclosure.precision_kw > 0:
+        disclosure_text += (f" Varje värde avrundas nedåt till närmaste {sv(cfg.disclosure.precision_kw)} kW "
+                            "(kolumnen rounded_to_kw): beräkningen är inte noggrannare än så.")
     if cfg.disclosure.round_kw > 0 and cfg.disclosure.round_below_customers > 0:
         disclosure_text += (f" I en cell med färre än {cfg.disclosure.round_below_customers} kunder avrundas varje "
                             f"värde nedåt till närmaste {sv(cfg.disclosure.round_kw)} kW (kolumnen rounded_to_kw), "
@@ -595,6 +599,7 @@ def publish(study: Study, q: str) -> dict:
                      "valid": state["signed"], "changed_since": state["changed"]} if signoff else None),
         "disclosure": {"level": result["level"], "min_customers": result["min_customers"], "grid_m": result["grid_m"],
                        "round_kw": cfg.disclosure.round_kw, "round_below_customers": cfg.disclosure.round_below_customers,
+                       "precision_kw": cfg.disclosure.precision_kw,
                        "cells": len([c for c in result["cells"].values() if not c["suppressed"]]),
                        "suppressed_cells": len([c for c in result["cells"].values() if c["suppressed"]]),
                        "stations_hidden": sum(1 for s in result["stations"].values() if s["hidden_by"])},

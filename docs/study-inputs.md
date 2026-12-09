@@ -92,7 +92,9 @@ figures of a cell with fewer than `round_below_customers` customers (20) are rou
 multiple of `round_kw` (10 kW), and the row says so (`rounded_to_kw`): a figure of 0 there means
 less than one step, not that nothing fits. Both values are this
 project's defaults, not a rule: set them with your own disclosure analysis (`round_kw = 0` turns
-the rounding off). Rounding makes the difference between two runs coarser; it does not remove it
+the rounding off). Apart from that, every published figure is rounded down to a multiple of
+`precision_kw` (5 kW), whatever the cell's size, as the computation is no more exact than that
+(`precision_kw = 0` turns it off). Rounding makes the difference between two runs coarser; it does not remove it
 ([publication.md](publication.md)).
 
 Whether a station's model is good enough is yours to say, in `[validation]`: `voltage_p95_pu` (the

@@ -67,6 +67,11 @@ def _template(tmp_path_factory):
     from kapacitet.study.demo import create
 
     s = create(tmp_path_factory.mktemp("embed-template") / "demo")
+    # the page's own formatting is what these tests read: without the publication's precision
+    # ([disclosure] precision_kw) a figure keeps its decimal, and the page has one to format
+    text = s.toml.read_text(encoding="utf-8")
+    assert "precision_kw = 5.0" in text
+    s.toml.write_text(text.replace("precision_kw = 5.0", "precision_kw = 0.0", 1), encoding="utf-8")
     for sid in FIGURES:
         computed(s, sid)
     return s.root

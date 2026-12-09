@@ -105,7 +105,8 @@ def test_a_correction_is_an_overlay_that_can_only_lower_a_figure(study):
     # the computed value is still in the parquet and in the publication beside the correction
     pub = publish(study, Q2)
     caps = {r["cell_id"]: r for r in rows_of(pub["folder"] / "capacity.machine.csv")}
-    assert caps["S1"]["generation_kw"] == "120" and caps["S1"]["corrected_generation_kw"] == "100.5"
+    # the publication rounds every figure down to its precision (5 kW), the DSO's correction too
+    assert caps["S1"]["generation_kw"] == "120" and caps["S1"]["corrected_generation_kw"] == "100"
 
 
 # ---------------------------------------------------------------- publish, sign
@@ -254,11 +255,12 @@ def test_the_three_phase_columns_appear_only_with_a_checked_figure(tmp_path):
     collect.collect(s, Q2)
     pub = publish(s, Q2)
     caps = {r["cell_id"]: r for r in rows_of(pub["folder"] / "capacity.machine.csv")}
-    assert caps["S1"]["three_phase_generation_kw"] == "95.5" and caps["S1"]["three_phase_consumption_kw"] == "80"
+    # 95.5 kW checked, published rounded down to the precision of 5 kW
+    assert caps["S1"]["three_phase_generation_kw"] == "95" and caps["S1"]["three_phase_consumption_kw"] == "80"
     assert caps["S1"]["generation_kw"] == "120"                # the balanced figure stays in its own column
     assert caps["S4"]["three_phase_generation_kw"] == "" and caps["S4"]["three_phase_consumption_kw"] == ""
     swedish = {r["cell_id"]: r for r in rows_of(pub["folder"] / "capacity.csv")}
-    assert swedish["S1"]["three_phase_generation_kw"] == "95,5"
+    assert swedish["S1"]["three_phase_generation_kw"] == "95"
     text = (pub["folder"] / "grunder_for_berakning.md").read_text(encoding="utf-8")
     assert "## Trefaskontroll" in text and "three_phase_generation_kw" in text and "symmetrisk modell" in text
     assert "1 av 2 publicerade stationer har ett trefasvärde, varav 1 är lägre" in text and "minst 80 procent" in text
@@ -377,16 +379,22 @@ def test_a_small_cells_figures_are_rounded_down_and_the_dso_sets_the_step(tmp_pa
     rows = {r["cell_id"]: r for r in rows_of(out["folder"] / "capacity.machine.csv")}
     assert (float(rows["A"]["generation_kw"]), float(rows["A"]["consumption_kw"])) == (120.0, 80.0)
     assert float(rows["A"]["rounded_to_kw"]) == 10.0
-    assert (float(rows["B"]["generation_kw"]), float(rows["B"]["consumption_kw"])) == (127.4, 83.9)
-    assert not rows["B"]["rounded_to_kw"]
+    # a larger cell: the precision every figure is published at, as the computation is no more exact
+    assert (float(rows["B"]["generation_kw"]), float(rows["B"]["consumption_kw"])) == (125.0, 80.0)
+    assert float(rows["B"]["rounded_to_kw"]) == 5.0
     text = (out["folder"] / "grunder_for_berakning.md").read_text(encoding="utf-8")
     assert "färre än 20 kunder avrundas varje värde nedåt till närmaste 10 kW" in text and "rounded_to_kw" in text
+    assert "Varje värde avrundas nedåt till närmaste 5 kW" in text
     manifest = json.loads((out["folder"] / "manifest.json").read_text(encoding="utf-8"))
     assert (manifest["disclosure"]["round_kw"], manifest["disclosure"]["round_below_customers"]) == (10.0, 20)
+    assert manifest["disclosure"]["precision_kw"] == 5.0
     # the DSO's own step, and none at all
     rows = _table(_with(s, "round_kw = 10.0", "round_kw = 25.0"))
     assert (float(rows["A"]["generation_kw"]), float(rows["A"]["consumption_kw"])) == (125.0, 75.0)
-    off = _with(s, "round_kw = 25.0", "round_kw = 0.0")
+    small_off = _with(s, "round_kw = 25.0", "round_kw = 0.0")
+    rows = _table(small_off)
+    assert float(rows["A"]["generation_kw"]) == 125.0 and float(rows["A"]["rounded_to_kw"]) == 5.0
+    off = _with(small_off, "precision_kw = 5.0", "precision_kw = 0.0")
     rows = _table(off)
     assert float(rows["A"]["generation_kw"]) == 127.4 and not rows["A"]["rounded_to_kw"]
     assert "avrundas" not in (off.runs / Q2 / "publication" / "grunder_for_berakning.md").read_text(encoding="utf-8")

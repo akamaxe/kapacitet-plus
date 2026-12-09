@@ -257,6 +257,9 @@ GeoJSON, beräkningsgrunderna, valideringsrapporten, manifestet och kartan för 
 `disclosure_report.csv`, som säger vilken nätstation som ligger i vilken cell, stannar bredvid
 mappen och publiceras aldrig.
 
+**Avrundning.** Varje publicerat värde avrundas nedåt till närmaste 5 kW (`[disclosure] precision_kw`):
+beräkningen är inte noggrannare än så, och ett värde med decimaler lovar mer än den håller.
+
 **Små celler.** I en cell med färre än 20 kunder avrundas varje värde nedåt till närmaste 10 kW
 (`[disclosure] round_kw` och `round_below_customers` i `study.toml`). Det gör skillnaden mellan två
 publiceringar grövre, men tar inte bort den: sjunker värdet i en liten cell har något anslutits där.

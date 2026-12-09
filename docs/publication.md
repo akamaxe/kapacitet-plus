@@ -22,9 +22,11 @@ the signature, which is where the DSO takes the text as its own.
 
 ## What a publication can still give away
 
-A cell holds at least `min_customers` customers, and a small cell's figures are rounded down
-(`[disclosure] round_kw`, `round_below_customers`; the row's `rounded_to_kw` says to what). Neither
-hides a change. Publications are public and follow one another, so anyone can subtract one from
+Every published figure is rounded down to a multiple of `[disclosure] precision_kw` (5 kW): the
+computation rests on synthetic or fitted load, a planning band and hourly means, and is no more
+exact than that. A cell holds at least `min_customers` customers, and a small cell's figures are
+rounded down further (`round_kw`, `round_below_customers`; the row's `rounded_to_kw` says to what).
+Neither hides a change. Publications are public and follow one another, so anyone can subtract one from
 the next: when a cell's figure drops, something was connected there since the last run, and in a
 cell of a few houses the neighbours may know which. Rounding makes that difference coarser (a
 connection smaller than the step often leaves the figure where it was), and merging cells makes it
