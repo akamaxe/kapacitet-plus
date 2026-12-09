@@ -45,29 +45,102 @@ def client():
         yield c
 
 
-def test_the_headline_table_matches_the_hosting_summary(results):
-    m = results("hosting_summary")["measures"]
-    fs = results("foresight")
+def _row(d: dict, spread: bool) -> list[float]:
+    """A measure as a table row states it: the median, its P10-P90 when the row gives it, the houses."""
+    want = [rounded(d["kw_ac"]["median"])]
+    if spread:
+        want += [rounded(d["kw_ac"]["p10"]), rounded(d["kw_ac"]["p90"])]
+    return want + [rounded(d["adopters"]["median"])]
+
+
+def test_the_headline_table_is_the_capacity_over_the_mv_band(results):
+    """The reference figures: the static and the hourly study, each the lower of the MV band's two
+    ends (hosting_summary.measures), and which end binds."""
+    hs = results("hosting_summary")
+    m = hs["measures"]
     rows = {
         r"Static study, worst case \| \*\*(\d+) kW AC\*\* \(P10.P90 (\d+).(\d+)\) \| (\d+)": m["static"],
+        r"no control \(every hour of 11 years within limits\) \| (\d+) kW \((\d+).(\d+)\) \| (\d+)": m["timeseries"],
+    }
+    for pattern, d in rows.items():
+        assert [int(g) for g in find(pattern)] == _row(d, True), pattern
+    lo, hi, n = find(r"the two ends of the planning band of the MV voltage, (\d\.\d+) and (\d\.\d+) pu; on\s+"
+                     r"this network the high end binds in all (\d+) orders")
+    assert [num(lo), num(hi)] == hs["mv_band_pu"]
+    assert hs["binding_orders"][f"{hs['mv_band_pu'][1]:.2f}"] == int(n) == hs["n_orders"]
+
+
+def test_the_gain_is_a_range_with_its_condition(results):
+    """V1 of the review of 8-12-2026: the hourly study's gain as the median and the range over the
+    adoption orders, and what is left of it against a static method that allows for coincidence."""
+    rows = results("hosting_summary")["per_order"]
+    pct = sorted((o["timeseries"]["kw_ac"] / o["static"]["kw_ac"] - 1) * 100 for o in rows)
+    mid = len(pct) // 2
+    median = pct[mid] if len(pct) % 2 else (pct[mid - 1] + pct[mid]) / 2
+    med, lo, hi, n = find(r"connects \*\*(\d+) % more solar\*\* than the static study in the median adoption order,\s+"
+                          r"and from (\d+) % to (\d+) % across the (\d+) orders")
+    assert [int(med), int(lo), int(hi), int(n)] == [rounded(median), rounded(pct[0]), rounded(pct[-1]), len(pct)]
+    t = results("tornado")
+
+    def gain(case: dict) -> float:
+        return rounded((case["timeseries_kw"] / case["static_kw"] - 1) * 100)
+
+    by = {c["level"]: c for c in t["cases"] if c["key"] == "static_pv"}
+    base, at09, at08 = find(r"the gain is (\d+) %, and it falls to (\d+) % with solar at 0\.9 × its rating in\s+"
+                            r"the static study and to (\d+) % at 0\.8")
+    assert [int(base), int(at09), int(at08)] == [gain(t["base"]), gain(by["×0.9"]), gain(by["×0.8"])]
+    peak = results("validation")["pv_peak"]
+    assert int(find(r"solar peaks at (\d+) % of the\s+fleet's AC rating")[0]) == rounded(peak["fleet_peak_share"] * 100)
+
+
+def test_the_chargers_are_said_per_charging_rule(results):
+    c = results("consumption")
+    by = {s["key"]: s["adopters"] for s in c["ev_charging"]["scenarios"]}
+    assert int(find(r"every new charger at 11 kW in every hour \| (\d+) \|")[0]) == by["static_convention"]["median"]
+    for label, key in ((r"each car starts when it is plugged in", "on_arrival"),
+                       (r"every car starts at 01:00", "night_start"),
+                       (r"each car starts between 23:00 and 03:00", "night_spread")):
+        med, lo, hi = find(rf"{label} \| (\d+(?:\.\d)?) \((?:P10.P90 )?(\d+\.\d).(\d+\.\d)\)")
+        a = by[key]
+        assert [num(med), num(lo), num(hi)] == [rounded(a["median"], 1), rounded(a["p10"], 1), rounded(a["p90"], 1)], key
+    night = c["ev_charging"]["night_load"]
+    sim, real = find(r"draw (\d+) % of their mean load at\s+night where the area's measured profile draws (\d+) %")
+    assert [int(sim), int(real)] == [rounded(night["simulated_share_of_mean"] * 100), rounded(night["measured_share_of_mean"] * 100)]
+    hp = c["devices"]["hp"]["adopters"]
+    assert [int(g) for g in find(r"heat\s+demand: (\d+) \(P10.P90 (\d+).(\d+)\)")] == [hp["median"], hp["p10"], hp["p90"]]
+    assert c["mv_pu"] == results("hosting_summary")["mv_band_pu"][0]            # "at the low end of the MV band"
+
+
+def test_the_envelope_table_stands_at_the_nominal_mv_voltage(results):
+    """The envelope studies are computed at 1.00 pu: their table sets them against the static and
+    the hourly study at that voltage (hosting_summary.nominal), never against the band's figures."""
+    hs = results("hosting_summary")
+    m, nominal = hs["measures"], hs["nominal"]["measures"]
+    fs = results("foresight")
+    rows = {
+        r"Static study, worst case, at 1\.00 pu \| (\d+) kW \((\d+).(\d+)\) \| (\d+)": nominal["static"],
         r"fixed export cap at 3 % curtailment \| (\d+) kW \| (\d+)": m["fixed_cap"],
-        r"no control \(every hour of 11 years within limits\) \| (\d+) kW \| (\d+)": m["timeseries"],
+        r"Real hours, no control, at 1\.00 pu \| (\d+) kW \((\d+).(\d+)\) \| (\d+)": nominal["timeseries"],
         r"3 % per installation \| (\d+) kW \((\d+).(\d+)\) \| (\d+)": m["doe_installation"],
         r"3 % aggregate\*\* \| \*\*(\d+) kW\*\* \((\d+).(\d+)\) \| (\d+)": m["doe"],
     }
     for pattern, d in rows.items():
         got = [int(g) for g in find(pattern)]
-        want = [rounded(d["kw_ac"]["median"])]
-        if len(got) == 4:
-            want += [rounded(d["kw_ac"]["p10"]), rounded(d["kw_ac"]["p90"])]
-        want.append(rounded(d["adopters"]["median"]))
-        assert got == want, pattern
+        assert got == _row(d, len(got) == 4), pattern
+    assert hs["nominal"]["mv_pu"] == 1.0
     clim = fs["kw_ac_stats"]["climatological"]
     got = [int(g) for g in find(r"issued the day before, no forecast, 3 % aggregate \| (\d+) kW \((\d+).(\d+)\) \| (\d+)")]
     assert got == [rounded(clim["median"]), rounded(clim["p10"]), rounded(clim["p90"]),
                    rounded(fs["median_adopters"]["climatological"])]
-    ratio = m["doe"]["kw_ac"]["median"] / m["static"]["kw_ac"]["median"]
+    ratio = m["doe"]["kw_ac"]["median"] / nominal["static"]["kw_ac"]["median"]
     assert num(find(r"\*\*(\d\.\d)×\*\* the static")[0]) == rounded(ratio, 1)
+    day, hourly, top = find(r"the day before, is \*\*(\d+) kW\*\*, less than the \*\*(\d+) kW\*\* the hourly\s+"
+                            r"study connects with no control at all\. With perfect foresight the same grid carries up to\s+"
+                            r"\*\*(\d+) kW\*\*")
+    assert [int(day), int(hourly), int(top)] == [rounded(clim["median"]), rounded(nominal["timeseries"]["kw_ac"]["median"]),
+                                                 rounded(m["doe"]["kw_ac"]["median"])]
+    sc = results("showcase")
+    assert int(find(r"the same (\d+) systems would push the")[0]) == sc["adopters"]
 
 
 def test_uncontrolled_and_the_mv_band(results):
@@ -196,5 +269,5 @@ def test_the_shadow_season(client):
     assert (int(n), int(total)) == (day["within_level"], day["agreements"])
     assert (num(med), num(worst)) == (rounded(day["median_year_share_pct"], 1), rounded(day["worst_year_share_pct"], 1))
     assert day["violation_hours"] == 0
-    n2, worst2 = find(r"With perfect foresight (\d+) of 43 would be, worst (\d\.\d) %")
-    assert (int(n2), num(worst2)) == (fore["within_level"], rounded(fore["worst_year_share_pct"], 1))
+    n2, total2, worst2 = find(r"With perfect foresight (\d+) of (\d+) would be, worst (\d\.\d) %")
+    assert (int(n2), int(total2), num(worst2)) == (fore["within_level"], fore["agreements"], rounded(fore["worst_year_share_pct"], 1))

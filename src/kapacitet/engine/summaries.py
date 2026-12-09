@@ -180,7 +180,9 @@ def reinforcement(tornado: dict, over: dict, cost: dict[str, float]) -> dict:
     big = next((c for c in tornado["cases"] if c["key"] == "trafo" and c["level"].startswith("0.63")), None)
     if big is None:
         raise NoReinforcementCase("no_reinforcement_case", "no 0.63 MVA transformer case in the sensitivity")
-    base = tornado["base"]
+    # the envelopes are computed at the nominal MV voltage, so they are set against the static and the
+    # hourly study at that voltage, not against the capacity over the MV band (finding P5)
+    big, base = at_nominal(big), at_nominal(tornado["base"])
     # a deferral needs something to defer: envelopes that connect more than the hourly study, on a
     # network whose transformer is what a bigger unit would relieve
     if _no_more(base, "doe", base, "timeseries"):
@@ -208,8 +210,18 @@ def reinforcement(tornado: dict, over: dict, cost: dict[str, float]) -> dict:
                                  "with_station": [per_year(t_lo + station), per_year(t_hi + station)]},
         "order": tornado.get("order"), "order_over": over.get("order"),
         "basis": {"envelopes": over.get("envelope_basis", "foresight"), "budget": "aggregate",
-                  "z_star_pct": over.get("z_star_pct")},
+                  "z_star_pct": over.get("z_star_pct"), "mv_pu": base.get("mv_pu")},
     }
+
+
+def at_nominal(case: dict) -> dict:
+    """A case of the sensitivity as the envelope studies see it: the static and the hourly study at
+    the nominal MV voltage the envelopes are computed at (the case's `nominal` block), beside its
+    envelope figure. A case without the block, from before the capacity was taken over the MV band
+    or from a run without envelopes, is its own."""
+    nominal = case.get("nominal") or {}
+    keys = ("static_kw", "timeseries_kw", "static_adopters", "timeseries_adopters", "mv_pu")
+    return {**case, **{k: nominal[k] for k in keys if k in nominal}}
 
 
 # Ei's real rates a deferral is priced at: the one in force and the two Ei has put forward for

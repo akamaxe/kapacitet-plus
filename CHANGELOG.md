@@ -96,6 +96,12 @@ Changes before 12 November 2026 are only in that history.
 
 ### Changed
 
+- **The reference network's figures, recomputed on 9 December 2026.** Over the MV band the static
+  study connects 291 kW and the hourly study 414 kW (42 % more in the median adoption order, 21 % to
+  123 % across the 20); at 1.00 pu, where the envelope studies stand, 413 and 554 kW, with 707 kW
+  for the envelopes with perfect foresight and 516 kW issued the day before. New 11 kW chargers: 2
+  by the static convention, 20 charging on arrival, 32 all starting at 01:00, 82.5 spread over the
+  night. The README states each with its basis, and the data release is the new computation.
 - **A study's table fits the window.** A figure and the limit that binds it share a cell, the
   consumption capacity is also said in the devices it was computed with (chargers), the list of
   names beside the table is gone, and the name stays in view where the window is still too narrow.
@@ -327,6 +333,9 @@ Changes before 12 November 2026 are only in that history.
 
 ### Fixed
 
+- The comparison with a bigger transformer set the envelopes, computed at 1.00 pu, against the
+  static and the hourly study over the MV band: it now reads both studies at the envelopes' own
+  voltage (`summaries.at_nominal`), on the screen and in `/reinforcement` and `/business`.
 - A long status in a house's data sheet pushed into its label ("Connectior").
 - **A static figure was published as the hourly one.** The hourly search never went below the static
   study's count. With a static method less strict than the record (a solar factor of 0.6), the

@@ -73,3 +73,21 @@ def test_the_api_says_why_there_is_no_comparison(tmp_path, monkeypatch):
     with TestClient(main.app) as c:
         r = c.get("/api/v1/reinforcement")
     assert r.status_code == 404 and r.json()["detail"]["code"] == "no_reinforcement_case"
+
+
+def test_the_envelopes_are_set_against_the_two_studies_at_their_own_mv_voltage():
+    """The capacity of a project is the lower of the MV band's two ends, and the envelopes are
+    computed at the nominal voltage: the comparison with a bigger transformer reads each case's
+    `nominal` block, so it never sets an envelope figure of 1.00 pu against a static figure of
+    1.06 pu (the screen said a 0.63 MVA unit carried 394 kW statically where, at the envelopes'
+    own voltage, it carries 653 kW)."""
+    base = {"static_kw": 343.0, "timeseries_kw": 460.0, "doe_kw": 708.0,
+            "nominal": {"mv_pu": 1.0, "static_kw": 410.0, "timeseries_kw": 556.0}}
+    bigger = {"static_kw": 394.0, "timeseries_kw": 528.0, "doe_kw": 988.0,
+              "nominal": {"mv_pu": 1.0, "static_kw": 653.0, "timeseries_kw": 830.0}}
+    made = summaries.reinforcement(_tornado(["0.63 MVA"], base=base, bigger=bigger), OVER, COST)
+    assert made["today"] == {"static_kw": 410.0, "timeseries_kw": 556.0, "doe_kw": 708.0}
+    assert (made["bigger"]["static_kw"], made["bigger"]["timeseries_kw"], made["bigger"]["doe_kw"]) == (653.0, 830.0, 988.0)
+    assert made["basis"]["mv_pu"] == 1.0
+    # a case without the block (a run without envelopes, or an older file) is its own
+    assert summaries.at_nominal({"static_kw": 1.0, "doe_kw": 3.0}) == {"static_kw": 1.0, "doe_kw": 3.0}
