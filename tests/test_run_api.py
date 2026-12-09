@@ -90,6 +90,11 @@ def test_the_stages_read_from_the_log_are_the_engines_own_lines():
     both = mod.stages_of(["capacity", "envelopes"])
     assert both[:5] == ["nodal_hc", "orders", "showcase", "curve", "risk"] and both[-1] == "operation"
     assert len(both) == len(set(both)) == 16
+    # every stage of either part, once, and in the order the engine's own source runs them
+    assert set(mod.BOTH) == set(mod.STAGES["capacity"]) | set(mod.STAGES["envelopes"])
+    extra = [label for label in mod.BOTH if label not in ("nodal HC", "orders", "showcase", "curve", "risk")]
+    at = [source.index(f'"{label} done (') for label in extra]
+    assert at == sorted(at), "the extra stages are listed in another order than engine/run.py runs them"
 
 
 def test_a_run_is_the_command_in_its_own_process_and_says_how_far_it_is(client, run):

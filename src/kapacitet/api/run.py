@@ -108,14 +108,15 @@ def parts_now() -> list[str]:
     return ["capacity"] + (["envelopes"] if "envelopes" in engine.parts_on_disk() else [])
 
 
+# both parts together, in the order engine/run.py runs them (compute_all, then compute_extra)
+BOTH = ("nodal HC", "orders", "showcase", "curve", "risk", "hourly deployment", "request baselines", "2030 scenarios",
+        "tornado", "MV band", "foresight", "intraday replica", "over-installation", "consumption capacity", "phase cost",
+        "operation")
+
+
 def stages_of(parts: list[str]) -> list[str]:
-    """The stages of a run of `parts`, as keys, in the order the engine runs them. With the
-    envelopes, the showcase and its curve come between the orders and the extra stages."""
-    cap = [slug(s) for s in STAGES["capacity"]]
-    if "envelopes" not in parts:
-        return cap
-    env = [slug(s) for s in STAGES["envelopes"]]
-    return cap[:2] + env[:3] + cap[2:] + env[3:]
+    """The stages of a run of `parts`, as keys, in the order the engine runs them."""
+    return [slug(s) for s in (BOTH if "envelopes" in parts else STAGES["capacity"])]
 
 
 def command(parts: list[str], quick: bool) -> list[str]:
