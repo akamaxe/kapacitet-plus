@@ -8,6 +8,13 @@ Changes before 12 November 2026 are only in that history.
 
 ### Added
 
+- **Today's grid as the situation a request meets.** Where a network comes with its equipment
+  records, the requests stage also computes the grid as it is today (`existing`: the solar on
+  record, and nobody added), at each end of the MV band. The request form opens on it (*As connected
+  today*), a request names it (`baseline: "existing"`), the queue builds on it, and an application
+  from the portal or the inbox meets it in place of the planning situation
+  (`api/main.published_situation`). A network without records, like the reference one, keeps the
+  planning situation alone.
 - **Study > Run.** A change of the DSO's method ended at a command to type. The capacity of the
   project in use is now computed again from the app (`POST /api/v1/run`: `kapacitet compute` in a
   process of its own, with the envelope studies where the project has them), with the stage it is

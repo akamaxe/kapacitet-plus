@@ -351,8 +351,11 @@ def process(app: dict, engine=None, make_record=None, evaluate=None) -> dict:
             return append({"app": app["id"], "event": "review",
                            "reasons": [rules._reason("queue", detail="already_approved")]})
         if why is not None:                 # the queue moved, or started elsewhere: evaluate again
-            baseline = "queue" if qu.approved(q) else (q["baseline"] or settings.inbox_baseline)
-            # the envelope scenario is a grid situation only where the envelopes are on
+            # the queue's own grid once it has approvals; before that, the published situation an
+            # application meets (today's grid where it is on record: main.published_situation)
+            from . import main as api
+
+            baseline = "queue" if qu.approved(q) else (q["baseline"] or api.published_situation(settings.inbox_baseline))
             if baseline == "doe" and not features.on("envelopes"):
                 baseline = "static"
             request = {**rec["request"], "baseline": baseline}

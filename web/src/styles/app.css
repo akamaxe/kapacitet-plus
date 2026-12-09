@@ -1392,7 +1392,7 @@ main:focus { outline: none; }
 .house-key.nonfirm { border-color: var(--warning-fill); background: var(--warning-fill); }
 /* where the envelopes are off: the houses the static study connects, in pencil, and those the hourly
    study adds, in the green of the hourly figure (lib/houses.ts) */
-.house-key.static { border-color: var(--neutral-series); background: var(--neutral-series); }
+.house-key.static, .house-key.existing { border-color: var(--neutral-series); background: var(--neutral-series); }
 .house-key.hourly { border-color: var(--good-fill); background: var(--good-fill); }
 .house-key.static_only { border-color: var(--warning-fill); background: var(--warning-fill); }
 .house-status { display: inline-flex; align-items: center; gap: var(--space-2); }

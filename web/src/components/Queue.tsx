@@ -17,7 +17,7 @@ import type { TFn } from "../lib/i18n";
 
 export interface QueueState {
   version: number;
-  baseline: "static" | "doe" | null;
+  baseline: "static" | "doe" | "existing" | null;
   items: any[];
   approved: number;
   updating: boolean;
@@ -231,7 +231,7 @@ export function QueueList({ queue }: { queue: QueueState }) {
           </li>
         ))}
       </ol>
-      <p className="caption-muted">{t(envelopes ? "queue.basis" : "queue.basisCapacity", { base: queue.baseline === "doe" ? t("req.base.doe") : t("req.base.static") })}</p>
+      <p className="caption-muted">{t(envelopes ? "queue.basis" : "queue.basisCapacity", { base: t(queue.baseline === "doe" ? "req.base.doe" : queue.baseline === "existing" ? "req.base.existing" : "req.base.static") })}</p>
       <p className="caption-muted">{t("queue.sealed")}</p>
       <div className="row">
         <a className="btn ghost small" href={`${API}/queue/log.csv`} download>

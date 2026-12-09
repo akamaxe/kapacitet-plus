@@ -228,6 +228,7 @@ _WRITTEN_BY = {
     # the two parts of the whole computation (engine/run.py PARTS)
     "hosting_summary.json": "compute --part capacity",
     "request/static.json": "compute --stage extra --only requests",
+    "request/existing.json": "compute --stage extra --only requests",
     "nodal.json": "compute --part capacity",
     "showcase.json": "compute --part envelopes",
     "heatmaps.json": "compute --part envelopes",
@@ -1031,9 +1032,9 @@ def request_baselines() -> dict:
 
     out, files = {}, []
     band = request_band()
-    for name in ("static", "doe"):
-        # over the MV band, today's grid is the one the band's baselines hold (the same houses at each end)
-        at = rq.band_name(name, band[0]) if band is not None and name == "static" else name
+    for name in ("existing", "static", "doe"):
+        # over the MV band, a situation is the one the band's baselines hold (the same houses at each end)
+        at = rq.band_name(name, band[0]) if band is not None and name != "doe" else name
         p = processed("request", f"{at}.json")
         if p.exists() and (name != "doe" or features.on("envelopes")):
             b = json.loads(p.read_text(encoding="utf-8"))
@@ -1391,9 +1392,11 @@ class RequestIn(BaseModel):
                                                        "up to pv_single_phase_max_kva)")
     fuse_a: float = Field(0.0, ge=0, le=250, description="the main fuse asked for, A (a fuse upgrade): one of "
                                                           "main_fuse_sizes_a; 0 keeps the house's own")
-    baseline: str = Field("static", pattern="^(static|doe|queue)$",
-                          description="static: today's approved grid; doe: the DOE scenario; "
-                                      "queue: either of them with the requests approved in the queue")
+    baseline: str = Field("static", pattern="^(static|doe|queue|existing)$",
+                          description="static: the planning situation, the static study's houses all connected; "
+                                      "existing: the grid as the equipment records have it today, where the "
+                                      "network came with them; doe: the envelope scenario; queue: one of them "
+                                      "with the requests approved in the queue")
 
     def engine_request(self):
         from ..engine import request as rq
@@ -1447,6 +1450,26 @@ def request_band() -> tuple[float, float] | None:
     return float(ends[0]), float(ends[-1])
 
 
+def existing_computed() -> bool:
+    """Whether today's grid, as the equipment records have it, is a situation a request can meet here
+    (engine/run_extra.request_baselines computes it where the network came with those records)."""
+    from ..engine import request as rq
+
+    band = request_band()
+    names = [rq.band_name("existing", e) for e in sorted(set(band))] if band is not None else ["existing"]
+    return all(processed("request", f"{n}.json").exists() for n in names)
+
+
+def published_situation(setting: str) -> str:
+    """The published situation an application meets while the queue is empty: the DSO's setting
+    (`inbox_baseline`), except that the envelope scenario exists only where the envelopes are on, and
+    that a network which came with its equipment records is met as it is today ("existing") rather
+    than filled to the static limit: an application is for the grid that exists (finding U8)."""
+    if setting == "doe" and features.on("envelopes"):
+        return "doe"
+    return "existing" if existing_computed() else "static"
+
+
 def request_models():
     """What a decision is verified on: the model at each end of the band ({end: model}) where
     requests are checked over it (`request_band`), else the one model."""
@@ -1473,8 +1496,9 @@ def evaluate_request(body: "RequestIn", ctx=None, emit=None, check=None) -> dict
 
     eng = _engine()
     band = request_band()
-    if band is not None and body.baseline in ("static", "queue"):
-        out = rq.check(body.engine_request(), eng["hp"], eng["ev"], band, name="static",
+    if band is not None and body.baseline in ("static", "queue", "existing"):
+        out = rq.check(body.engine_request(), eng["hp"], eng["ev"], band,
+                       name="existing" if body.baseline == "existing" else "static",
                        contexts=ctx if isinstance(ctx, dict) else None, cancel=check, emit=emit)
         return {**out["result"], "mv_ends": {k: _brief_end(v) for k, v in out["by_end"].items()}}
     here = rq.Context(body.baseline) if ctx is None else ctx
@@ -1637,6 +1661,9 @@ def _check_request(body: RequestIn) -> None:
     if (body.baseline == "doe" or body.bat_kwh > 0) and not features.on("envelopes"):
         raise api_error(404, "feature_off", feature="envelopes")
     _check_cid(body.cid)
+    if body.baseline == "existing" and not existing_computed():
+        # a network without equipment records has no "today" computed, and an older build none at all
+        raise not_computed("request/existing.json")
     if body.fuse_a > 0:
         from ..config import A
 
@@ -1671,9 +1698,11 @@ def _request_files(baseline: str | None = None) -> list[Path]:
     from ..engine import request as rq
 
     band = request_band()
-    at_ends = [processed("request", f"{rq.band_name('static', e)}.json") for e in sorted(set(band or ()))]
-    files = [p for p in (*at_ends, processed("request", "static.json"), processed("request", "doe.json"),
-                         result_path("showcase.json"), result_path("hourly.json")) if p.exists()]
+    at_ends = [processed("request", f"{rq.band_name(name, e)}.json")
+               for name in ("static", "existing") for e in sorted(set(band or ()))]
+    files = [p for p in (*at_ends, processed("request", "static.json"), processed("request", "existing.json"),
+                         processed("request", "doe.json"), result_path("showcase.json"), result_path("hourly.json"))
+             if p.exists()]
     if baseline == "queue":
         from ..engine import queue as qu
 

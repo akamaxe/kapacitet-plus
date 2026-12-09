@@ -164,9 +164,12 @@ säkringen, och svaret säger dessutom om anslutningspunkten klarar hela den nya
 timstudien och enligt den statiska vinterbilden. Är husets säkring för liten för det som begärs
 erbjuder svaret samma ansökan med den säkring som behövs.
 
-Situationen *Statisk gräns nådd* är en planeringssituation, inte dagens nät: alla solcellsanläggningar
-som den statiska studien tillåter är anslutna. Har kön godkända ansökningar bedöms nästa ansökan mot
-nätet med dem.
+**Nätsituationen.** Kom nätet med sina anläggningsuppgifter (`equipment.csv`) öppnar formuläret på
+*Som anslutet i dag*: solelen som finns enligt uppgifterna, och ingen tillagd. Det är också vad en
+ansökan via portalen möter. Situationen *Statisk gräns nådd* är en planeringssituation, inte dagens
+nät: alla solcellsanläggningar som den statiska studien tillåter är anslutna; ett nät utan
+anläggningsuppgifter har bara den. Har kön godkända ansökningar bedöms nästa ansökan mot nätet med
+dem.
 
 Referenskoden visas en gång, för den som ansöker. Inkorgen visar bara dess början. Skriv aldrig
 personuppgifter i en motivering eller anteckning: den förseglas och sparas som bevis.

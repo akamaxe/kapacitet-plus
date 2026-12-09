@@ -60,3 +60,33 @@ test("the solar of a request is typed as the notice states it: the panels and th
   const kept = await (await page.request.get(`/api/v1/requests/${id}`)).json();
   expect([kept.request.pv_kwp, kept.request.pv_kw_ac]).toEqual([6.5, 5]);
 });
+
+// Finding U8: where the network came with its equipment records, a request meets the grid as it is
+// today, not a street filled to the static limit. The reference network has no such records, so
+// this runs on a project that does.
+test("a network with its equipment on record is met as it is today", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("kap.tour", "1"));
+  const situations = (await (await page.request.get("/api/v1/baselines")).json()).data;
+  test.skip(!situations.existing, "this project came without equipment records");
+  const meta = await (await page.request.get("/api/v1/meta")).json();
+  await page.goto(`/#/request?cid=${Number(meta.grid.customers) - 1}`);
+  await expect(page.getByRole("button", { name: "Evaluate connection" })).toBeVisible({ timeout: 60_000 });
+  const group = page.getByRole("group", { name: "Grid situation" });
+  const queue = await (await page.request.get("/api/v1/queue")).json();
+  if (queue.approved > 0) {
+    // approvals stand on today's grid, and the next request meets the grid with them
+    expect(queue.baseline).toBe("existing");
+    await expect(group.getByRole("button", { name: /^Queue/ })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator("aside.panel")).toContainText("As connected today, with the");
+  } else {
+    await expect(group.getByRole("button", { name: "As connected today" })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator("aside.panel")).toContainText("The grid as the equipment records have it");
+  }
+  // asked against today's grid by name, the answer is the one to that situation
+  await group.getByRole("button", { name: "As connected today" }).click();
+  await page.getByRole("button", { name: "Evaluate connection" }).click();
+  await expect(page.locator(".stack.result .verdict").first()).toBeVisible({ timeout: 90_000 });
+  const id = new URL(page.url().replace("/#/", "/")).searchParams.get("job");
+  const kept = await (await page.request.get(`/api/v1/requests/${id}`)).json();
+  expect(kept.request.baseline).toBe("existing");
+});

@@ -23,8 +23,10 @@ describe("the grid situation a request meets", () => {
   const queued = [{ cid: 4, decision: "firm" }, { cid: 5, decision: "nonfirm" }];
 
   it("is said in the capacity screen's words where the envelopes are off", () => {
-    const m = situationStatus([1, 2, 3, 4, 5, 6], { firm_cids: [1, 2] }, [{ cid: 4, decision: "firm" }], false);
-    expect([1, 2, 3, 4, 6].map((c) => m.get(c))).toEqual(["static", "static", "none", "hourly", "none"]);
+    const m = situationStatus([1, 2, 3, 4, 5, 6], { firm_cids: [1, 2] },
+      [{ cid: 4, decision: "firm", basis: "hourly" }, { cid: 5, decision: "firm" }], false);
+    // an approval is keyed by the study that gave it: the hourly study's in green, the static study's in grey
+    expect([1, 2, 3, 4, 5, 6].map((c) => m.get(c))).toEqual(["static", "static", "none", "hourly", "static", "none"]);
   });
 
   it("is firm or on an envelope where they are on, the queue's approvals with it", () => {
@@ -43,5 +45,18 @@ describe("a status's colour", () => {
   it("is one per meaning on every screen", () => {
     expect(["static", "hourly", "firm", "nonfirm", "static_only", "none", undefined].map((s) => statusColor(tk, s)))
       .toEqual(["n", "g", "d", "w", "w", "b", "b"]);
+  });
+});
+
+describe("today's grid as the situation a request meets", () => {
+  it("keys the houses that have solar today as such, not as the static study's", () => {
+    const m = situationStatus([1, 2, 3], { firm_cids: [1] }, [{ cid: 3, decision: "firm", basis: "hourly" }], false, true);
+    expect([1, 2, 3].map((c) => m.get(c))).toEqual(["existing", "none", "hourly"]);
+    expect(statusColor({ dynamic: "d", goodFill: "g", warningFill: "w", neutralSeries: "n", houseNone: "b" }, "existing")).toBe("n");
+  });
+
+  it("is firm where the envelopes are on: what is connected today has no condition", () => {
+    const m = situationStatus([1, 2], { firm_cids: [1] }, [], true, true);
+    expect([m.get(1), m.get(2)]).toEqual(["firm", "none"]);
   });
 });

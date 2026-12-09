@@ -90,7 +90,8 @@ class DsoSettings(BaseModel):
     auto_ev_unserved_pct: float = Field(default_factory=lambda: float(_assumption("ev_unserved_limit_pct")), ge=0, le=100,
                                         json_schema_extra=_PCT)
     # the published grid an application is evaluated against while the queue is empty
-    inbox_baseline: Literal["static", "doe"] = "static"
+    inbox_baseline: Literal["static", "doe"] = "static"   # where the equipment is on record, "static" is met
+                                                          # as today's grid (api/main.published_situation)
     # how many years the envelopes defer the reinforcement, for the business case (by default one
     # regulatory period)
     deferral_years: int = Field(default_factory=lambda: int(_assumption("regulatory_period_years")), ge=1, le=40,

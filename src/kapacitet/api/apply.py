@@ -46,8 +46,11 @@ def _baseline() -> str:
     from ..engine import queue as qu
 
     q = qu.load()
-    base = "queue" if qu.approved(q) else (q["baseline"] or dso.load().inbox_baseline)
-    # the envelope scenario is a grid situation only where the envelopes are on
+    from . import main
+
+    # the queue's own grid once it has approvals; before that, the published situation an application
+    # meets (today's grid where it is on record: main.published_situation)
+    base = "queue" if qu.approved(q) else (q["baseline"] or main.published_situation(dso.load().inbox_baseline))
     return "static" if base == "doe" and not features.on("envelopes") else base
 
 

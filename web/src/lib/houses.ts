@@ -13,7 +13,7 @@ import { useEnvelopeView, useFeaturesKnown } from "./features";
  * "static_only": the static method admits the house and some hour of the record does not carry it,
  * which a static method less strict than the record gives (a solar factor below 1).
  */
-export type HouseStatus = "firm" | "nonfirm" | "static" | "hourly" | "static_only" | "none";
+export type HouseStatus = "firm" | "nonfirm" | "static" | "hourly" | "static_only" | "existing" | "none";
 
 /** What a /network house says of itself, as far as its status goes. */
 export interface HouseProps {
@@ -46,7 +46,8 @@ export function statusColor(tk: StatusColors, status: string | undefined): strin
   switch (status) {
     case "firm": return tk.dynamic;
     case "hourly": return tk.goodFill;
-    case "static": return tk.neutralSeries;
+    case "static":
+    case "existing": return tk.neutralSeries;
     case "nonfirm":
     case "static_only": return tk.warningFill;
     default: return tk.houseNone;
@@ -57,19 +58,24 @@ export function statusColor(tk: StatusColors, status: string | undefined): strin
  * The status of each house in the grid situation a request meets. Where the envelopes are on: firm
  * or on an envelope, as the situation and the queue have them. Where they are off: connected by the
  * static study (the situation's houses) or by the hourly study (the queue's approvals), in the
- * words and colours of the capacity screen.
+ * words and colours of the capacity screen; and where the situation is today's grid, the houses
+ * that have solar today.
  */
 export function situationStatus(cids: number[], base: { firm_cids: number[]; nonfirm_cids?: number[] } | undefined,
-  queued: { cid: number; decision: string }[], envelopes: boolean): Map<number, HouseStatus> {
+  queued: { cid: number; decision: string; basis?: string | null }[], envelopes: boolean, today = false): Map<number, HouseStatus> {
   const m = new Map<number, HouseStatus>();
   if (!base) return m;
   const firm = new Set<number>(base.firm_cids);
   const nonfirm = new Set<number>(base.nonfirm_cids ?? []);
   const approved = new Set<number>(queued.filter((q) => q.decision === "firm").map((q) => q.cid));
+  // a firm approval is the static study's unless the queue says the hourly study gave it
+  const byHourly = new Set<number>(queued.filter((q) => q.decision === "firm" && q.basis === "hourly").map((q) => q.cid));
   queued.filter((q) => q.decision === "nonfirm").forEach((q) => nonfirm.add(q.cid));
   cids.forEach((c) => {
     if (envelopes) m.set(c, firm.has(c) || approved.has(c) ? "firm" : nonfirm.has(c) ? "nonfirm" : "none");
-    else m.set(c, firm.has(c) ? "static" : approved.has(c) ? "hourly" : "none");
+    // `today`: the situation is the grid as the equipment records have it, so its houses are the
+    // ones with solar today, not the ones a static study would connect
+    else m.set(c, firm.has(c) ? (today ? "existing" : "static") : byHourly.has(c) ? "hourly" : approved.has(c) ? "static" : "none");
   });
   return m;
 }

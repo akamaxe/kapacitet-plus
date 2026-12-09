@@ -1080,21 +1080,28 @@ def scenarios_2030(o: int, ms_static: int, year: int, quick: bool, workers: int 
 # ------------------------------------------------------------------------------ request baselines
 
 def request_baselines(years, envelopes: bool = True) -> None:
-    """The grid states a request meets, for every weather year: today's (the static study's houses)
+    """The grid states a request meets, for every weather year: the planning situation (the static
+    study's houses) and, where the equipment is on record, today's grid ("existing"), each
     at each end of the MV band, which is what a project's requests are checked against (finding P5
     of the review of 8-12-2026: generation at both ends, consumption at the low one, as a study's
     cases); and, at the nominal MV voltage, today's and, with the envelopes, the envelope scenario's,
     for the experimental envelope view."""
     from . import request
     from .run import background_masks, band_models, model
+    from .scenario import existing
     m = model()
     hp, ev = background_masks(m.C)
+    # where the network came with its equipment records, the grid as it is today is a situation of
+    # its own (finding U8: "today" must be what is connected, not a street filled to the static
+    # limit); a network without records has no today to show, and gets the planning situation alone
+    today = ("existing",) if existing()["recorded"] else ()
     if processed("results", "hourly.json").exists():
         for e, mm in band_models().items():
-            t0 = time.perf_counter()
-            request.precompute(mm, request.band_name("static", e), years, hp, ev)
-            log.info("request baseline static at %.2f pu (%.0f s)", e, time.perf_counter() - t0)
-    for name in request.PUBLISHED if envelopes else ("static",):
+            for name in ("static", *today):
+                t0 = time.perf_counter()
+                request.precompute(mm, request.band_name(name, e), years, hp, ev)
+                log.info("request baseline %s at %.2f pu (%.0f s)", name, e, time.perf_counter() - t0)
+    for name in (*(request.PUBLISHED if envelopes else ("static",)), *today):
         t0 = time.perf_counter()
         request.precompute(m, name, years, hp, ev)
         log.info("request baseline %s (%.0f s)", name, time.perf_counter() - t0)

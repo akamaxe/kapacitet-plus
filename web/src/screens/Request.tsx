@@ -45,6 +45,13 @@ interface Job {
   queued?: number | null;
 }
 
+/** The grid situation a request meets: a published one, or the queue built on one. */
+type Situation = "static" | "doe" | "queue" | "existing";
+
+/** The name of a published situation, as the form and a record say it. */
+const situationKey = (base: string | null | undefined): string =>
+  base === "doe" ? "req.base.doe" : base === "existing" ? "req.base.existing" : "req.base.static";
+
 /** A figure typed into the form, held inside what the engine takes (and 0 for what is not a number). */
 const clamp = (v: number, lo: number, hi: number) => (Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : lo);
 
@@ -93,7 +100,7 @@ export default function Request() {
   const queue = queueQ.data;
   const queueRef = useRef<QueueState | undefined>(undefined);
   queueRef.current = queue;
-  const [baseline, setBaseline] = useState<"static" | "doe" | "queue">("static");
+  const [baseline, setBaseline] = useState<Situation>("static");
   const [pv, setPv] = useState(10);
   const [ev, setEv] = useState(0);
   const [hp, setHp] = useState(false);
@@ -138,7 +145,8 @@ export default function Request() {
     // the grid the request meets: a published situation, or the queue built on one
     const base = baseline === "queue" ? queue?.baseline ?? "static" : baseline;
     return situationStatus(houses.map((h: any) => h.properties.cid as number), B?.[base] ?? B?.static,
-      baseline === "queue" ? (queue?.items ?? []) as { cid: number; decision: string }[] : [], envelopes);
+      baseline === "queue" ? (queue?.items ?? []) as { cid: number; decision: string; basis?: string | null }[] : [], envelopes,
+      base === "existing" && !!B?.existing);
   }, [B, houses, baseline, queue, envelopes]);
   // the tree beside the screen keys its houses as this map does, while this screen is on show
   useEffect(() => {
@@ -150,11 +158,20 @@ export default function Request() {
 
   // a queue with approvals is the grid as it now stands, so that is what a request meets; an
   // emptied queue sends the form back to the published situation it started from
+  // a network that came with its equipment records is met as it is today (finding U8): that is the
+  // situation the form opens on, unless a saved answer or the queue says otherwise
+  const todaySeen = useRef(false);
+  useEffect(() => {
+    if (!B || todaySeen.current) return;
+    todaySeen.current = true;
+    if (B.existing && !urlJob && !queueRef.current?.approved) setBaseline("existing");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [B]);
   const queueSeen = useRef(false);
   useEffect(() => {
     if (!queue) return;
     if (queue.approved > 0 && !queueSeen.current && !urlJob) setBaseline("queue");
-    if (queue.approved === 0 && baseline === "queue") setBaseline(queue.baseline ?? "static");
+    if (queue.approved === 0 && baseline === "queue") setBaseline((queue.baseline as Situation | null) ?? (B?.existing ? "existing" : "static"));
     queueSeen.current = true;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [queue]);
@@ -213,7 +230,7 @@ export default function Request() {
         // an answer on the envelope scenario, opened where the envelopes are off: the form meets
         // today's grid, so the answer shows as one to ask again
         if (q.baseline === "doe" && !envelopes) setBaseline("static");
-        else if (q.baseline === "static" || q.baseline === "doe" || q.baseline === "queue") setBaseline(q.baseline);
+        else if (q.baseline === "static" || q.baseline === "doe" || q.baseline === "queue" || q.baseline === "existing") setBaseline(q.baseline);
         if (typeof q.cid === "number" && q.cid !== useStore.getState().selectedCid) useStore.setState({ selectedCid: q.cid });
       })
       .catch(() => !cancelled && toast.error(t("req.gone")));
@@ -420,6 +437,7 @@ export default function Request() {
               <Legend items={[
                 ...(shown.has("firm") ? [{ key: "firm", color: tokens().dynamic, label: <Term id="firm">{t("twin.status.firm")}</Term> }] : []),
                 ...(shown.has("nonfirm") ? [{ key: "nonfirm", color: tokens().warningFill, label: <Term id="nonfirm">{t("twin.status.nonfirm")}</Term> }] : []),
+                ...(shown.has("existing") ? [{ key: "existing", color: tokens().neutralSeries, label: t("twin.status.existing") }] : []),
                 ...(shown.has("static") ? [{ key: "static", color: tokens().neutralSeries, label: t("twin.status.static") }] : []),
                 ...(shown.has("hourly") ? [{ key: "hourly", color: tokens().goodFill, label: t("twin.status.hourly") }] : []),
                 ...(shown.has("none") ? [{ color: tokens().houseNone, label: t("twin.status.none") }] : []),
@@ -592,6 +610,7 @@ export default function Request() {
             <fieldset className="stack form-group">
               <legend>{t("req.baseline")}</legend>
               <div className="seg" role="group" aria-label={t("req.baseline")}>
+                {B?.existing && <button aria-pressed={baseline === "existing"} onClick={() => setBaseline("existing")}>{t("req.base.existing")}</button>}
                 <button aria-pressed={baseline === "static"} onClick={() => setBaseline("static")}>{t("req.base.static")}</button>
                 {envelopes && <button aria-pressed={baseline === "doe"} onClick={() => setBaseline("doe")}>{t("req.base.doe")}</button>}
                 {!!queue?.approved && (
@@ -604,9 +623,11 @@ export default function Request() {
                 <p className="caption-muted">
                   {baseline === "static"
                     ? t(staticNoteKey(B.static.firm_cids.length, meta.data?.grid?.customers), { n: f(B.static.firm_cids.length) })
-                    : baseline === "doe" && B.doe
-                      ? t("req.base.doeNote", { n: f(B.doe.firm_cids.length), m: f(B.doe.nonfirm_cids.length) })
-                      : t("req.base.queueNote", { n: f(queue?.approved ?? 0), base: queue?.baseline === "doe" ? t("req.base.doe") : t("req.base.static") })}
+                    : baseline === "existing" && B.existing
+                      ? t(B.existing.firm_cids.length ? "req.base.existingNote" : "req.base.existingNoteNone", { n: f(B.existing.firm_cids.length) })
+                      : baseline === "doe" && B.doe
+                        ? t("req.base.doeNote", { n: f(B.doe.firm_cids.length), m: f(B.doe.nonfirm_cids.length) })
+                        : t("req.base.queueNote", { n: f(queue?.approved ?? 0), base: t(situationKey(queue?.baseline)) })}
                 </p>
               )}
             </fieldset>
@@ -691,8 +712,8 @@ export default function Request() {
             )}
             <AssessmentRecord res={res} baselineLabel={
               res.request?.baseline === "queue"
-                ? t("req.base.queueRecord", { n: f(res.queue?.approved ?? 0), base: res.queue?.baseline === "doe" ? t("req.base.doe") : t("req.base.static") })
-                : res.request?.baseline === "doe" ? t("req.base.doe") : t("req.base.static")
+                ? t("req.base.queueRecord", { n: f(res.queue?.approved ?? 0), base: t(situationKey(res.queue?.baseline)) })
+                : t(situationKey(res.request?.baseline))
             } />
             {envelopes && res.profiles?.curtailed_kw && (
               <div className="hero-actions">
