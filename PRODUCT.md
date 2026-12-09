@@ -61,8 +61,11 @@ non-firm offer.
   feeders and houses, the studies, the results, the reference) that folds to a rail of icons; an output window
   with what the program did and when, closed until asked for; and a status bar (the server, the project and its
   year, the last output line, real against synthetic, the language, the keys).
-- The heavy studies run from the command line, not from the interface: Study > Computation status says what is
-  computed for the project, when, and the command that computes each part again.
+- A project is computed again from the interface, in a process of its own: Study > Run shows the criteria it
+  computes with, the stage it is on and about how long is left, and the server reads the new results when it
+  ends. Study > Study criteria holds the DSO's static method and the limits both studies keep; Results > Study
+  cases lists every computation kept, with what it was computed with and its numbered PDF report. Study >
+  Computation status still says what is computed, when, and the command that does the same from a terminal.
 - Four screens with every part off, eight with every part on; each is an entry of a menu and a row of the
   tree, and the keys are numbered in the order they are shown:
   - Sweden (part `national`): national production, consumption and prices.
@@ -71,7 +74,8 @@ non-firm offer.
   - Capacity (called Static vs DOE where the envelopes are on): generation and consumption capacity, static
     against hourly, the verification of the hourly study and the sensitivity; with the envelopes, the central
     comparison, what the extra solar is worth, and what deferring the reinforcement is worth to the DSO.
-  - Connection request: evaluate one house's request live (solar, EV charger, heat pump; a battery where the
+  - Connection request: evaluate one house's request live, in the order of an installer's notice (another main
+    fuse; solar with its inverter's rating; an EV charger of any power; a heat pump; a battery where the
     envelopes are on), keep the answer as a printable, sealed record, and decide on it in a queue of approvals:
     firm by the static study, firm by the hourly study, or (with the envelopes) on an envelope. Applying and
     valuing connecting now against waiting come with the portal and the envelopes.
@@ -101,7 +105,9 @@ non-firm offer.
 
 - The pipeline fetches, builds, profiles and computes. The API reads `data/processed/results/`, runs the live
   request evaluation and the inbox's rule, and writes only to `data/requests/` (assessments, the queue,
-  applications, settings and the seal chain) and `data/datasets/` (imported networks). The one
+  applications, settings, the seal chain and the record of a run) and `data/datasets/` (imported networks). A
+  run started from the interface is `kapacitet compute` in its own process, which writes the results as the
+  command does. The one
   exception is an empty copy whose server allows it (a codespace): its setup page takes the
   data bundle from the browser and unpacks it into `data/processed/` and `data/raw/`.
 - **Figures live in the data, never in the interface.** Every number on screen comes from the API. The code
