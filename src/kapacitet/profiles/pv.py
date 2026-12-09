@@ -5,7 +5,15 @@ Roof faces: the ridge follows the long side of the footprint's minimum rotated r
 to it. PV goes on the face closest to south; when both faces point east/west the array is
 split over both. Production per kWp uses STRÅNG irradiance (hour-beginning means, sun position
 at mid-interval), Hay–Davies transposition, physical IAM, SAPM cell temperature with SMHI air
-temperature, PVWatts DC with standard losses, and a PVWatts inverter.
+temperature, PVWatts DC and a PVWatts inverter.
+
+The profile is the hourly power the capacity studies hold against the limits, so its DC losses are
+the ones that hold at the peak (`pv_peak_losses_pct`: mismatch, wiring, connections, LID and
+nameplate). PVWatts' default of 14 % also takes soiling, shading and availability, which lower a
+year's energy and not the output of a clean, unshaded, available system on a clear spring day:
+with it no roof reached its inverter rating in eleven years and the fleet never passed 78 % of its
+AC rating (finding P3 of the review of 8-12-2026). Energy and money apply the year's losses on top
+(`energy_factor`).
 """
 
 from __future__ import annotations
@@ -19,6 +27,7 @@ import pvlib
 from pyproj import Transformer
 from shapely.geometry import Polygon
 
+from ..cache import on_clear
 from ..config import A
 from ..paths import processed
 from .weather import load_weather
@@ -103,26 +112,77 @@ def ac_per_kwp(weather: pd.DataFrame, azimuth: float, tilt: float, east_west: bo
                                              weather["t_air"].to_numpy(dtype=float), A("pv_wind_speed_ms"),
                                              **params)
         dc += share * pvlib.pvsystem.pvwatts_dc(eff, t_cell, pdc0=1.0, gamma_pdc=A("pv_gamma_pdc_per_c"))
-    losses = pvlib.pvsystem.pvwatts_losses() / 100.0
+    losses = float(A("pv_peak_losses_pct")) / 100.0
     dc = np.clip(dc * (1.0 - losses), 0.0, None)
     pac0 = 1.0 / A("pv_dc_ac_ratio")
     ac = pvlib.inverter.pvwatts(dc, pdc0=pac0 / A("pv_inverter_eff"), eta_inv_nom=A("pv_inverter_eff"))
     return np.clip(np.nan_to_num(ac), 0.0, pac0).astype(np.float32)
 
 
+def energy_factor() -> float:
+    """What a year's energy is of the sum of the capacity studies' hourly power: (1 − the year's
+    losses) / (1 − the losses that hold at the peak). Exact while the inverter does not clip, and a
+    slight underestimate in the hours it does."""
+    return (1.0 - float(A("pv_system_losses_pct")) / 100.0) / (1.0 - float(A("pv_peak_losses_pct")) / 100.0)
+
+
+def basis() -> tuple[float, float]:
+    """The inputs the profile on disk depends on and the sensitivity varies: (the losses at the
+    peak, %, and the wind speed for the cell temperature, m/s), as they stand now."""
+    return float(A("pv_peak_losses_pct")), float(A("pv_wind_speed_ms"))
+
+
+def profile_for(roofs: pd.DataFrame, year: int) -> np.ndarray:
+    """Per-customer AC profile per kWp (C, H) of one weather year, with the inputs as they stand."""
+    w = load_weather(year)
+    cache: dict[tuple, np.ndarray] = {}
+    out = np.empty((len(roofs), len(w)), dtype=np.float32)
+    for i, r in enumerate(roofs.itertuples()):
+        key = (round(r.azimuth), r.tilt, r.east_west)
+        if key not in cache:
+            cache[key] = ac_per_kwp(w, *key)
+        out[i] = cache[key]
+    return out
+
+
 def build_pv(roofs: pd.DataFrame, years) -> None:
-    """Per-customer AC profiles per kWp (C, H) for each weather year."""
+    """Per-customer AC profiles per kWp (C, H) for each weather year, and the inputs they were
+    computed with (pv/basis.json), so a reader knows what the files on disk hold."""
     for y in years:
-        w = load_weather(y)
-        cache: dict[tuple, np.ndarray] = {}
-        out = np.empty((len(roofs), len(w)), dtype=np.float32)
-        for i, r in enumerate(roofs.itertuples()):
-            key = (round(r.azimuth), r.tilt, r.east_west)
-            if key not in cache:
-                cache[key] = ac_per_kwp(w, *key)
-            out[i] = cache[key]
-        np.save(processed("pv", f"ac_per_kwp_{y}.npy"), out)
+        np.save(processed("pv", f"ac_per_kwp_{y}.npy"), profile_for(roofs, y))
+    losses, wind = basis()
+    processed("pv", "basis.json").write_text(json.dumps({"peak_losses_pct": losses, "wind_speed_ms": wind}),
+                                             encoding="utf-8")
+
+
+def stored_basis() -> tuple[float, float] | None:
+    """The inputs the profiles on disk were computed with; None for a folder written before they
+    were recorded (its profiles are read as they are)."""
+    from ..paths import processed_ro
+
+    path = processed_ro("pv", "basis.json")
+    if not path.exists():
+        return None
+    d = json.loads(path.read_text(encoding="utf-8"))
+    return float(d["peak_losses_pct"]), float(d["wind_speed_ms"])
 
 
 def load_ac_per_kwp(year: int) -> np.ndarray:
-    return np.load(processed("pv", f"ac_per_kwp_{year}.npy"))
+    """The profile of `year`: the file on disk, or, where the losses or the wind stand elsewhere
+    than when it was written (a case of the sensitivity), the profile computed again with them."""
+    stored = stored_basis()
+    if stored is None or np.allclose(stored, basis()):
+        return np.load(processed("pv", f"ac_per_kwp_{year}.npy"))
+    return _variant(year, basis())
+
+
+_VARIANTS: dict[tuple, np.ndarray] = {}
+on_clear(_VARIANTS.clear)
+
+
+def _variant(year: int, key: tuple[float, float]) -> np.ndarray:
+    if (year, key) not in _VARIANTS:
+        if len(_VARIANTS) >= 24:                 # two cases of eleven years at most are kept
+            _VARIANTS.clear()
+        _VARIANTS[(year, key)] = profile_for(pd.read_parquet(processed("pv", "roofs.parquet")), year)
+    return _VARIANTS[(year, key)]

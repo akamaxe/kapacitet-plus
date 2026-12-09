@@ -24,6 +24,14 @@ A decision keeps the house's number, not its address (the reader takes the addre
 Every function takes the queue's folder (`where`), data/requests/queue by default. A study's station
 keeps one queue per end of its MV band (`band_folder`), each on the model at that end.
 
+A project's queue is checked over the MV band too (finding P5 of the review of 8-12-2026), in one
+folder: `decide` takes the model at each end ({end: model}), verifies the approval at every end
+(generation at each, consumption at the low one, as request.check does) and keeps the grid state of
+each (`state_mv<end>_<year>.v<n>.npz`). The house's injection is one file, as what it is approved for
+does not depend on the MV voltage: such a queue connects firm only, by the static or the hourly
+study; an envelope, which does depend on it, belongs to the queue on one model. `context(end=...)`
+is the grid the next request meets at that end.
+
 `rebuild` (a study's `study sync`) replaces a queue with one made from the DSO's own list of approved
 connections, in order: each is reserved as `decide` would (`_reserve`), but one that fails the
 re-verification on every weather year is kept and flagged, since it is connected whatever the
@@ -71,7 +79,7 @@ DECISIONS = ("firm", "nonfirm", "declined", "hourly")
 
 PENDING = "seal_pending.json"
 log = logging.getLogger(__name__)
-_STATE = re.compile(r"^state_(\d{4})(?:\.v(\d+))?\.npz$")
+_STATE = re.compile(r"^state_(?:mv\d{3}_)?(\d{4})(?:\.v(\d+))?\.npz$")
 _INJECTION = re.compile(r"^[0-9a-f]{12}\.npz$")
 
 
@@ -86,6 +94,10 @@ ERRORS = {
     "still_violates": "the full-year check still finds a violation, so it is not approved",
     "hourly_limits": ("with all it asks for, a limit would be exceeded in {hours} hours of the weather record, so "
                       "the hourly study cannot connect it firm"),
+    "band_firm_only": ("a queue checked over the MV band connects firm, by the static or the hourly study; an "
+                       "envelope depends on the MV voltage and is decided on one model"),
+    "band_states_missing": ("the queue's approvals were verified at one MV voltage, before requests were checked "
+                            "over the MV band: empty the queue and decide them again"),
 }
 # what `rebuild` flags in a connection the DSO approved, instead of leaving it out
 FLAGS = ("still_violates", "static_rejects_firm")
@@ -241,13 +253,20 @@ def approved(q: dict) -> list[dict]:
     return [it for it in q["items"] if it["decision"] in ("firm", "nonfirm")]
 
 
-def _state_name(year: int, version: int) -> str:
-    return f"state_{year}.v{version}.npz"
+def _end_tag(end: float | None) -> str:
+    """The part of a state's name that says which end of the MV band it is at ("" on one model)."""
+    return "" if end is None else f"mv{int(round(float(end) * 100)):03d}_"
 
 
-def _state_of(st, year: int, version: int) -> dict[str, np.ndarray] | None:
-    """The state of a year as of `version`, or of a queue from before the versions."""
-    for name in (_state_name(year, version), f"state_{year}.npz"):
+def _state_name(year: int, version: int, end: float | None = None) -> str:
+    return f"state_{_end_tag(end)}{year}.v{version}.npz"
+
+
+def _state_of(st, year: int, version: int, end: float | None = None) -> dict[str, np.ndarray] | None:
+    """The state of a year as of `version` (at `end` of the MV band, for a queue checked over it), or
+    of a queue from before the versions."""
+    names = (_state_name(year, version, end),) + ((f"state_{year}.npz",) if end is None else ())
+    for name in names:
         got = st.get_npz(name)
         if got is not None:
             return got
@@ -301,7 +320,9 @@ on_clear(_CACHE.clear)
 
 
 def _forget(where: Path | None = None) -> None:
-    _CACHE.pop(_store(where).where(), None)
+    root = _store(where).where()
+    for key in [k for k in _CACHE if k == root or (isinstance(k, tuple) and k[0] == root)]:
+        _CACHE.pop(key, None)
 
 
 def _override(it: dict, d: dict[str, np.ndarray], years) -> dict:
@@ -312,8 +333,9 @@ def _override(it: dict, d: dict[str, np.ndarray], years) -> dict:
             "pv_kw": it.get("pv_kw", 0.0), "ev_kw": it.get("ev_kw", 0.0), "hp": it.get("hp", False)}
 
 
-def context(where: Path | None = None) -> rq.Context | None:
-    """The grid as the queue has left it, or None when nothing has been decided yet."""
+def context(where: Path | None = None, end: float | None = None) -> rq.Context | None:
+    """The grid as the queue has left it, or None when nothing has been decided yet. `end` names an
+    end of the MV band, for a queue checked over it: the baseline and the states are that end's."""
     st = _store(where)
     # the version and its states read as one; files: _LOCK alone, as decide takes it before this
     with nullcontext() if st.backend == "files" else _CACHE_LOCK, st.snapshot():
@@ -322,22 +344,35 @@ def context(where: Path | None = None) -> rq.Context | None:
             return None
         items = approved(q)
         label = {"version": q["version"], "approved": len(items), "baseline": q["baseline"]}
+        name = q["baseline"] if end is None else rq.band_name(q["baseline"], end)
         if not items:
-            return rq.Context(q["baseline"], label=label)
-        held = _CACHE.get(st.where())
+            return rq.Context(name, label=label)
+        key = st.where() if end is None else (st.where(), round(float(end), 4))
+        held = _CACHE.get(key)
         if held is None or held["version"] != q["version"]:
             years = settings().weather_years
             states, overrides = {}, {}
             for y in years:             # a year the queue was not verified for (a study's) has none
-                got = _state_of(st, y, q["version"])
+                got = _state_of(st, y, q["version"], end)
                 if got is not None:
                     states[y] = got
             if not states:              # approvals but no state at all: never answer without them
                 raise FileNotFoundError(f"the states of version {q['version']} are missing from the queue in {st.where()}")
             for it in items:
                 overrides[it["cid"]] = _override(it, _need(st, f"{it['assessment']}.npz"), years)
-            held = _CACHE[st.where()] = {"version": q["version"], "states": states, "overrides": overrides}
-        return rq.Context(q["baseline"], overrides=held["overrides"], states=held["states"], label=label)
+            held = _CACHE[key] = {"version": q["version"], "states": states, "overrides": overrides}
+        return rq.Context(name, overrides=held["overrides"], states=held["states"], label=label)
+
+
+def band_contexts(ends, where: Path | None = None) -> dict[float, rq.Context]:
+    """The grid the queue has left at each end of the MV band, for request.check; {} when nothing has
+    been decided yet (the check then meets each end's published baseline)."""
+    out = {}
+    for e in ends:
+        ctx = context(where, end=float(e))
+        if ctx is not None:
+            out[float(e)] = ctx
+    return out
 
 
 def _check(q: dict, record: dict, decision: str) -> str:
@@ -412,6 +447,44 @@ def _injection_arrays(inj: dict) -> dict[str, np.ndarray]:
     return {**{f"p_{y}": p for y, (p, _) in inj.items()}, **{f"q_{y}": q for y, (_, q) in inj.items()}}
 
 
+_LEFT = ("export_violations_after", "import_violations_after", "battery_violations_after")
+
+
+def _reserve_band(models: dict, hp: np.ndarray, ev: np.ndarray, root: Path, base: str, r: rq.Request,
+                  emit=None) -> dict:
+    """What a firm approval adds to the grid at every end of the MV band (`models`: {end: model}).
+
+    The low end runs the whole request on every weather year, as `_reserve` does, and gives the
+    house's injection, which is the same at every end: everything it asked for. Each other end
+    verifies the generation side on its own model and its own grid (consumption is at its worst at
+    the low end), and gets its own grid state with the house in it. `verified` holds for every
+    end; `out` is what the rule and the reader take, the ends combined as request.check combines
+    them; `states` is {end: {year: state}}."""
+    ends = sorted(float(e) for e in models)
+    low = ends[0]
+    ctxs = {e: context(root, end=e) or rq.Context(rq.band_name(base, e)) for e in ends}
+    got = _reserve(models[low], hp, ev, ctxs[low], r, "firm", emit=emit)
+    runs, states, verified = {low: got["out"]}, {low: got["states"]}, got["verified"]
+    cid = int(r.cid)
+    gen = r.pv_kwp > 0
+    for e in ends[1:]:
+        m, ctx = models[e], ctxs[e]
+        if gen:
+            out_e, _ = rq.run(m, rq._generation_only(r), hp, ev, ctx=ctx, verify_years=got["years"])
+            left = out_e["verification"].get("all_years", {})
+            verified = verified and not any(left.get(k, 0) for k in _LEFT)
+            runs[e] = out_e
+        states[e] = {}
+        for y in got["years"]:
+            p, qq = ctx.pq(m, y, hp, ev)
+            p, qq = p.copy(), qq.copy()
+            p[cid], qq[cid] = got["inj"][y][0].astype(float), got["inj"][y][1].astype(float)
+            states[e][y] = rq.build_state(m, p, qq)
+    out, binding = rq._combine(runs, low, [e for e in ends if e in runs] if gen else [])
+    out["mv_band_pu"], out["binding_mv_pu"] = [ends[0], ends[-1]], binding
+    return {**got, "out": out, "states": states, "verified": verified}
+
+
 def decide(model, hp: np.ndarray, ev: np.ndarray, record: dict, decision: str, note: str = "",
            emit=None, by: str = "dso", decided_by: str = "", signature: str | None = None,
            where: Path | None = None, actor: dict | None = None) -> dict:
@@ -483,10 +556,17 @@ def _decide(model, hp: np.ndarray, ev: np.ndarray, record: dict, decision: str, 
             static = res.get("static", {})
             if decision == "firm" and not all(v.get("approved") for v in static.values()):
                 raise QueueError("static_rejects_firm")
-            ctx = context(root) or rq.Context(base)
             r = engine_request(req, base)
-            # firm by the hourly study: its full injection, on every weather year, with no hour held back
-            got = _reserve(model, hp, ev, ctx, r, "firm" if decision == "hourly" else decision, emit=emit)
+            banded = isinstance(model, dict)
+            if banded:
+                # over the MV band: firm only, verified at every end, a grid state kept at each
+                if decision == "nonfirm":
+                    raise QueueError("band_firm_only")
+                got = _reserve_band(model, hp, ev, root, base, r, emit=emit)
+            else:
+                ctx = context(root) or rq.Context(base)
+                # firm by the hourly study: its full injection, on every weather year, with no hour held back
+                got = _reserve(model, hp, ev, ctx, r, "firm" if decision == "hourly" else decision, emit=emit)
             if decision == "hourly":
                 held = rules.held_hours(got["out"].get("per_year"))
                 if held:
@@ -498,8 +578,13 @@ def _decide(model, hp: np.ndarray, ev: np.ndarray, record: dict, decision: str, 
             # the next version's files first; none of them is read until the queue names that version
             version = q["version"] + 1
             tx.put_npz(f"{record['id']}.npz", _injection_arrays(got["inj"]))
-            for y, state in got["states"].items():
-                tx.put_npz(_state_name(y, version), state)
+            if banded:
+                for e, by_year in got["states"].items():
+                    for y, state in by_year.items():
+                        tx.put_npz(_state_name(y, version, e), state)
+            else:
+                for y, state in got["states"].items():
+                    tx.put_npz(_state_name(y, version), state)
             item.update(pv_kw=got["pv_kw"], ev_kw=got["ev_kw"], hp=got["hp"],
                         verification=got["out"]["verification"], summary=got["out"]["summary"])
             q["items"].append(item)

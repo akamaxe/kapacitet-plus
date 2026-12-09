@@ -1,5 +1,5 @@
-import { useCallback, useRef, useState } from "react";
-import type { Map as MLMap, MapMouseEvent } from "maplibre-gl";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { GeoJSONSource, Map as MLMap, MapMouseEvent } from "maplibre-gl";
 import { useApi } from "../lib/api";
 import { tokens } from "../lib/colors";
 import { useEnvelopeView } from "../lib/features";
@@ -54,8 +54,13 @@ export function NetworkMap() {
       const of = (layer: string) => net.data.features.filter((x: any) => x.properties.layer === layer);
       const raised = of("house").map((h: any) => ({ ...h, properties: {
         ...h.properties, height: Math.max(1, h.properties.levels) * 3.2, status: houseStatus(h.properties, envelopes) } }));
+      // a source already on the map takes the new data: the network is asked again once the hourly
+      // study's deployment is known, and a map that only ever kept its first answer painted every
+      // house grey until the page was loaded again (finding U1 of the review of 8-12-2026)
       const add = (id: string, data: any, promoteId?: string) => {
-        if (!map.getSource(id)) map.addSource(id, { type: "geojson", data, ...(promoteId ? { promoteId } : {}) } as any);
+        const source = map.getSource(id) as GeoJSONSource | undefined;
+        if (source) source.setData(data);
+        else map.addSource(id, { type: "geojson", data, ...(promoteId ? { promoteId } : {}) } as any);
       };
       add("net-context", fc(of("context")));
       add("net-cables", fc(of("cable")));
@@ -79,7 +84,7 @@ export function NetworkMap() {
         id: "net-houses", type: "fill-extrusion", source: "net-houses",
         paint: {
           "fill-extrusion-color": ["match", ["get", "status"], "firm", tk.goodFill, "nonfirm", tk.warningFill,
-            "hourly", tk.goodFill, "static", tk.neutralSeries, tk.borderStrong],
+            "hourly", tk.goodFill, "static", tk.neutralSeries, "static_only", tk.warningFill, tk.borderStrong],
           "fill-extrusion-height": ["get", "height"],
           "fill-extrusion-opacity": 0.92,
         },
@@ -94,8 +99,15 @@ export function NetworkMap() {
       });
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [net.data, theme],
+    [net.data, theme, envelopes],
   );
+
+  // the map calls `setup` when its style loads; data that arrives after that is put on it here
+  useEffect(() => {
+    const map = mapRef.current;
+    // its own source being there says the style is in and `setup` has run once (slow tiles do not count)
+    if (map && map.getSource("net-houses")) setup(map);
+  }, [setup]);
 
   const onReady = useCallback(
     (map: MLMap) => {
@@ -196,6 +208,9 @@ export function NetworkMap() {
           <>
             <span><i className="house-key static" />{t("net.static")}</span>
             <span><i className="house-key hourly" />{t("net.hourly")}</span>
+            {houses.some((h) => h.properties.hourly_status === "static_only") && (
+              <span><i className="house-key static_only" />{t("net.staticOnly")}</span>
+            )}
           </>
         )}
         <span><i className="house-key" />{t("twin.status.none")}</span>

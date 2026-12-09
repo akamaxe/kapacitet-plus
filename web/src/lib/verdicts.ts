@@ -110,3 +110,54 @@ export function curveMarks(marks: { x: number; name: string }[], span: number): 
   }
   return out;
 }
+
+/** One adoption order's row of hosting_summary.json, as far as the gain reads it. */
+export interface OrderRow {
+  static: { kw_ac: number };
+  timeseries: { kw_ac: number };
+}
+
+export interface Gain {
+  /** the hourly study over the static one, in percent: the median order, the lowest and the highest */
+  median: number;
+  lo: number;
+  hi: number;
+  /** the orders it is measured on (those whose static study connects anything) */
+  n: number;
+}
+
+/**
+ * What the hourly study adds to the static one, order by order, as a range. The screens said one
+ * multiplier ("×1.5"), which is the far end against the strictest static study; a DSO whose own
+ * method already allows for coincidence sees less, so the figure is given with its spread and with
+ * the method it is measured against (finding V1 of the review of 8-12-2026). Negative where the
+ * static method admits more than the hourly record carries.
+ */
+export function hourlyGain(rows: OrderRow[] | null | undefined): Gain | null {
+  const pct = (rows ?? [])
+    .filter((r) => r?.static?.kw_ac > 0 && Number.isFinite(r?.timeseries?.kw_ac))
+    .map((r) => (r.timeseries.kw_ac / r.static.kw_ac - 1) * 100)
+    .sort((a, b) => a - b);
+  if (!pct.length) return null;
+  const mid = pct.length >> 1;
+  const median = pct.length % 2 ? pct[mid] : (pct[mid - 1] + pct[mid]) / 2;
+  return { median, lo: pct[0], hi: pct[pct.length - 1], n: pct.length };
+}
+
+/** hosting_summary.static_definition, as far as the screens read it. */
+export interface StaticDefinition {
+  pv_factor?: number;
+  load_rule?: string;
+  max_loading_pct?: number;
+  v_rise_limit_pct?: number | null;
+}
+
+/**
+ * Whether the static study on show is the strict one (every system at its full rating at once, no
+ * DSO criteria of its own) or a DSO's own method: the gain is said against whichever it is.
+ */
+export function staticIsStrict(d: StaticDefinition | null | undefined): boolean {
+  if (!d) return true;
+  return (d.pv_factor ?? 1) >= 1 && (d.max_loading_pct ?? 100) >= 100 && !d.v_rise_limit_pct
+    && (d.load_rule ?? "min_daytime_summer") === "min_daytime_summer";
+}

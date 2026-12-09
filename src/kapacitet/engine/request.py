@@ -95,6 +95,12 @@ def baseline_definition(name: str) -> dict:
     """Who is connected in a baseline. A name computed at one MV voltage (`band_name`) has the
     customers of the baseline it stands for, under its own name."""
     if base_of(name) != name:
+        if base_of(name) == "static":
+            # a project's requests over the MV band meet the static study's houses of the order every
+            # screen shows, the hourly study's median one (engine/hourly.py), whatever the envelope
+            # showcase holds: the capacity screen, its map and the request then speak of one street
+            firm = json.loads(processed("results", "hourly.json").read_text(encoding="utf-8"))["static_cids"]
+            return {"name": name, "pv_cids": firm, "firm_cids": firm, "nonfirm_cids": []}
         return {**baseline_definition(base_of(name)), "name": name}
     if name == "existing":
         from .scenario import existing
@@ -717,8 +723,10 @@ def _keep_every_end_safe(out: dict, runs: dict[float, dict], gen_ends: list[floa
 
 def check(req: Request, hp: np.ndarray, ev: np.ndarray, band: tuple[float, float], *,
           name: str = "existing", contexts: dict[float, Context] | None = None,
-          verify_years: list[int] | None = None, cancel: Callable[[], None] | None = None) -> dict:
-    """A request checked across a station's MV band, each end on its own model and its own baseline.
+          verify_years: list[int] | None = None, cancel: Callable[[], None] | None = None,
+          emit=None) -> dict:
+    """A request checked across the MV band, each end on its own model and its own baseline: a
+    study's case, and a project's request (finding P5 of the review of 8-12-2026).
 
     Generation is evaluated at both ends of the band, and the lower one counts: the static study
     approves the PV only if it does at both, and the envelope's curtailment is the larger of the
@@ -728,20 +736,32 @@ def check(req: Request, hp: np.ndarray, ev: np.ndarray, band: tuple[float, float
     that end). The high end is run with the generation side alone, so its import never counts.
 
     Returns {"result": what the rule reads (`_combine`), "mv_band_pu", "binding_mv_pu": the end
-    each part came from, "by_end": {"0.98": result, ...}}. `cancel` is each run's check.
+    each part came from, "by_end": {"0.98": result, ...}}. `cancel` is each run's check. `emit`
+    (stage, payload) follows the low end's run, which holds every part of the request, stage by
+    stage, and then gets one "done" with the combined summary.
     """
     low, high = float(min(band)), float(max(band))
     gen_ends = sorted({low, high}) if req.pv_kwp > 0 else []
     runs: dict[float, dict] = {}
+    t0 = time.perf_counter()
+
+    def stages(stage: str, payload: dict) -> None:
+        if emit is not None and stage != "done":
+            emit(stage, payload)
+
     for e in sorted({low, *gen_ends}):
         r = req if e == low else _generation_only(req)
         ctx = (contexts or {}).get(e) or Context(band_name(name, e))
         if cancel is not None:
             ctx = dataclasses.replace(ctx, check=cancel)
-        runs[e], _ = run(model_at(e), r, hp, ev, ctx=ctx, verify_years=verify_years)
+        runs[e], _ = run(model_at(e), r, hp, ev, emit=stages if e == low else None, ctx=ctx,
+                         verify_years=verify_years)
     result, binding = _combine(runs, low, gen_ends)
     result["mv_band_pu"] = [low, high]
     result["binding_mv_pu"] = binding
+    result["seconds"] = time.perf_counter() - t0
+    if emit is not None:
+        emit("done", {"summary": result.get("summary"), "seconds": result["seconds"]})
     return {"result": result, "mv_band_pu": [low, high], "binding_mv_pu": binding,
             "by_end": {f"{e:.2f}": runs[e] for e in sorted(runs)}}
 
@@ -869,13 +889,23 @@ def run(model: NetModel, req: Request, hp: np.ndarray, ev: np.ndarray, emit=None
     check()
 
     # ---- per-year figures ----------------------------------------------------------------------
+    # solar energy is counted on the year's losses, the hourly power above on the losses that hold
+    # at the peak: every kWh of solar below is that power's sum times this factor (profiles/pv.py)
+    from ..profiles.pv import energy_factor
+
+    ef = energy_factor()
+    out["pv_energy_factor"] = ef
+
+    def kwh(series) -> float:
+        return float(ef * np.asarray(series, dtype=float).sum())
+
     per_year = []
     for y in years:
         d = detail[y]
         e: dict = {"year": y}
         if "curt" in d:
-            e.update(pv_kwh=float(d["pv"].sum()), export_kwh=float(d["desired"].sum()),
-                     curtailed_kwh=float(d["curt"].sum()), hours_limited=int((d["curt"] > 1e-3).sum()))
+            e.update(pv_kwh=kwh(d["pv"]), export_kwh=kwh(d["desired"]),
+                     curtailed_kwh=kwh(d["curt"]), hours_limited=int((d["curt"] > 1e-3).sum()))
         if req.ev_kw > 0:
             e.update(ev_requested_kwh=float(d["ev_need"]), ev_unmet_kwh=float(d["ev_need"] - d["ev_s"].sum()),
                      ev_hours_limited=int(d["ev_binding"]))
@@ -884,8 +914,8 @@ def run(model: NetModel, req: Request, hp: np.ndarray, ev: np.ndarray, emit=None
             e.update(hp_kwh=float(d["hp"].sum()), hp_unmet_kwh=float(gap.sum()),
                      hp_hours_limited=int((gap > 1e-3).sum()))
         if bp is not None:
-            e.update(bat_charged_kwh=float(d["bat_ch"].sum()), bat_discharged_kwh=float(d["bat_dis"].sum()),
-                     curtailed_after_battery_kwh=float((d["curt"] - d["bat_ch"]).sum()))
+            e.update(bat_charged_kwh=kwh(d["bat_ch"]), bat_discharged_kwh=kwh(d["bat_dis"]),
+                     curtailed_after_battery_kwh=kwh(d["curt"] - d["bat_ch"]))
         per_year.append(e)
     out["per_year"] = per_year
 
@@ -930,14 +960,14 @@ def run(model: NetModel, req: Request, hp: np.ndarray, ev: np.ndarray, emit=None
             v_c = economics.value_sek(d["curt"], y)
             v_e = economics.value_sek(d["desired"] - d["curt"], y)
             v_s = economics.value_sek(self_use, y)
-            row = {"year": y, "curtailed_kwh": float(d["curt"].sum()),
+            row = {"year": y, "curtailed_kwh": kwh(d["curt"]),
                    "curtailed_sek_gross": v_c["gross_sek"], "curtailed_sek_net": v_c["net_sek"],
-                   "export_kwh": float((d["desired"] - d["curt"]).sum()), "export_sek": v_e["net_sek"],
-                   "self_use_kwh": float(self_use.sum()), "self_use_spot_sek": v_s["net_sek"],
+                   "export_kwh": kwh(d["desired"] - d["curt"]), "export_sek": v_e["net_sek"],
+                   "self_use_kwh": kwh(self_use), "self_use_spot_sek": v_s["net_sek"],
                    "negative_price_kwh_curtailed": v_c["negative_price_kwh"]}
             if bp is not None:
                 v_b = economics.value_sek(d["bat_dis"], y)
-                row.update(battery_discharged_kwh=float(d["bat_dis"].sum()), battery_sek=v_b["net_sek"])
+                row.update(battery_discharged_kwh=kwh(d["bat_dis"]), battery_sek=v_b["net_sek"])
             rows.append(row)
         if rows:
             econ = {"by_year": rows,

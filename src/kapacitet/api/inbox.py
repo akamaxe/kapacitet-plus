@@ -373,7 +373,12 @@ def process(app: dict, engine=None, make_record=None, evaluate=None) -> dict:
             return append({"app": app["id"], "event": "review", "assessment": rec["id"], "reasons": v["reasons"]})
         eng = engine()
         try:
-            item = qu.decide(eng["model"], eng["hp"], eng["ev"], rec, v["outcome"], by="rule",
+            from . import main
+
+            # on the model at each end of the MV band where requests are checked over it; else the
+            # engine's own model (a test's, or the one at the nominal MV voltage)
+            on = main.request_models() if main.request_band() is not None else eng["model"]
+            item = qu.decide(on, eng["hp"], eng["ev"], rec, v["outcome"], by="rule",
                              signature=dso.signature_digest(sig))
         except qu.QueueError as exc:
             return append({"app": app["id"], "event": "review", "assessment": rec["id"],

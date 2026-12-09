@@ -79,7 +79,13 @@ def test_an_order_is_searched_on_both_bases(setup):
     model, hp, ev = setup
     z_star = A("z_star_pct")
     r = run.analyze_order((0, synthetic_profiles.YEARS, z_star))
-    ts, agg, inst = r["timeseries"]["adopters"], r["doe"]["adopters"], r["doe_installation"]["adopters"]
+    # the envelope studies stand at the nominal MV voltage, on the two studies at that voltage
+    # (`nominal`); the capacity itself is the lower of the two ends of the MV band
+    nominal = run.at_nominal(r)
+    assert nominal is r["nominal"] and nominal["mv_pu"] == model.vm_slack
+    assert r["timeseries"]["adopters"] <= nominal["timeseries"]["adopters"]
+    assert r["static"]["adopters"] <= nominal["static"]["adopters"]
+    ts, agg, inst = nominal["timeseries"]["adopters"], r["doe"]["adopters"], r["doe_installation"]["adopters"]
     assert ts <= inst <= agg
     assert set(r["doe_installation"]) == set(r["doe"]) == {"adopters", "kw_ac", "kwp"}
     zi = r["z_doe_installation"]
@@ -91,7 +97,7 @@ def test_an_order_is_searched_on_both_bases(setup):
     assert 0.0 <= r["customers_within_pct"] <= 100.0
     if inst < model.C:
         # one more installation breaks the per-installation budget (beyond `doe`, the aggregate too)
-        nxt = run.curtailment(adoption_order(0, model.C), r["static"]["adopters"], inst + 1,
+        nxt = run.curtailment(adoption_order(0, model.C), run.firm_of(r), inst + 1,
                               synthetic_profiles.YEARS, hp, ev, verify="critical")
         assert nxt["z_customer_max_pct"] > z_star
 
@@ -106,7 +112,7 @@ def test_the_day_ahead_search_reports_both_bases(setup):
     model, hp, ev = setup
     z_star = A("z_star_pct")
     r = run.analyze_order((0, synthetic_profiles.YEARS, z_star))
-    ms, mts = r["static"]["adopters"], r["timeseries"]["adopters"]
+    ms, mts = run.firm_of(r), run.at_nominal(r)["timeseries"]["adopters"]
     f = run_extra._foresight_case((0, ms, mts, r["doe"]["adopters"], r["doe_installation"]["adopters"],
                                    synthetic_profiles.YEARS, z_star, forecast.WINDOW_DAYS))
     inst = f["installation"]

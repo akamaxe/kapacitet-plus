@@ -58,6 +58,21 @@ def pv_mask(order: np.ndarray, k: int, C: int) -> np.ndarray:
     return m
 
 
+def band_models() -> dict[float, NetModel]:
+    """The network model at each end of the MV band (hosting.band_ends), kept for the process: what
+    the capacity of a project is computed on (hosting.order_capacity)."""
+    from .netmodel import get_model
+
+    return {e: get_model(vm_slack=e) for e in hosting.band_ends()}
+
+
+def at_nominal(row: dict) -> dict:
+    """The static and the hourly study of one order's row at the nominal MV voltage (mv_voltage_pu),
+    which the envelope studies are computed at and compared with: the row's `nominal` block, or the
+    row itself where it was written before the capacity moved to the band."""
+    return row.get("nominal", row)
+
+
 def firm_of(row: dict) -> int:
     """The houses of one order's row (hosting_summary.json) that an envelope study treats as firm:
     the static study's, or the hourly study's where the static method admits more than every hour
@@ -219,20 +234,31 @@ def analyze_order(args: tuple) -> dict:
     cap = doe.customer_caps()
     kwp = customers()["kwp"].to_numpy()
     t0 = time.perf_counter()
-    ms = max(hosting.static_adopters(m, order, hp, ev), 0)
-    mts = hosting.ts_adopters(m, order, hp, ev, years, lo=ms)
 
     def kw(k):
         return {"adopters": int(k), "kw_ac": float(cap[order[:k]].sum()), "kwp": float(kwp[order[:k]].sum())}
 
-    row = {"order": o, "static": kw(ms), "timeseries": kw(mts)}
-    if mts < ms:
+    # the capacity: the static and the hourly study over the MV band, each the lower of its two ends
+    band = hosting.order_capacity(band_models(), order, hp, ev, years)
+    row = {"order": o, "static": kw(band["static"]), "timeseries": kw(band["timeseries"]),
+           "binding_mv_pu": band["binding_mv_pu"],
+           "by_end": {f"{e:.2f}": {k: kw(n) for k, n in r.items()} for e, r in band["by_end"].items()}}
+    if "static_violation_hours" in band:
         # the static method admits more than the record carries (finding P1): said in hours, never
         # published as the hourly figure
-        row["static_violation_hours"] = hosting.export_violation_hours(m, pv_mask(order, ms, C), hp, ev, years)
+        row.update(static_violation_hours=band["static_violation_hours"],
+                   static_violation_mv_pu=band["static_violation_mv_pu"])
     if not envelopes:
         return {**row, "seconds": time.perf_counter() - t0}
-    ms = min(ms, mts)        # the envelopes' firm houses are the ones every hour carries
+    # the envelope studies are an experimental module computed at the nominal MV voltage, so they
+    # are searched from, and compared with, the two studies at that voltage (`nominal`)
+    at = band["by_end"].get(round(float(m.vm_slack), 4))
+    if at is None:
+        ms_n = max(hosting.static_adopters(m, order, hp, ev), 0)
+        at = {"static": ms_n, "timeseries": hosting.ts_adopters(m, order, hp, ev, years, lo=ms_n)}
+    row["nominal"] = {"mv_pu": float(m.vm_slack), "static": kw(at["static"]), "timeseries": kw(at["timeseries"])}
+    mts = at["timeseries"]
+    ms = min(at["static"], mts)        # the envelopes' firm houses are the ones every hour carries
     yf = largest_true(lambda k: curtailment(order, ms, k, years, hp, ev, method="fixed")["z_pct"] <= z_star, ms, C)
     runs: dict[int, dict] = {}
 
@@ -357,7 +383,7 @@ def compute_all(quick: bool = False, workers: int = 6, parts=PARTS) -> None:
     yd = np.array([r["doe"]["kw_ac"] for r in per_order])
     best = per_order[int(np.argsort(yd)[len(yd) // 2])]
     o = best["order"]
-    ms, mts, k = firm_of(best), best["timeseries"]["adopters"], best["doe"]["adopters"]
+    ms, mts, k = firm_of(best), at_nominal(best)["timeseries"]["adopters"], best["doe"]["adopters"]
     showcase(o, ms, mts, k, years, quick)
     log.info("showcase done (%.0f s)", time.perf_counter() - t0)
 
@@ -384,13 +410,21 @@ def compute_all(quick: bool = False, workers: int = 6, parts=PARTS) -> None:
 
 
 def write_meta(quick: bool, years, t0: float) -> None:
-    """results/meta.json, the end of a computation: when, how, and the parts now on disk."""
+    """results/meta.json, the end of a computation: when, how, and the parts now on disk. Then the
+    computation's report is kept beside its results (report/build.archive), where ReportLab is
+    installed: every study leaves the document that states it, as a planning tool's does."""
     cfg = settings()
     _write("meta.json", {"computed_at": pd.Timestamp.now(tz="UTC").isoformat(), "quick": quick,
                          "seconds": time.perf_counter() - t0, "site": cfg.site.name,
                          "reference_year": cfg.reference_year, "policy": REF_POLICY,
                          "years": list(years), "parts": parts_on_disk(), "versions": _versions()})
     log.info("compute finished in %.0f s", time.perf_counter() - t0)
+    try:
+        from ..report import build
+
+        build.archive()
+    except Exception as exc:  # noqa: BLE001 - the report never costs a finished computation its results
+        log.warning("the report of this computation was not written: %s", exc)
 
 
 def capacity(years, n_orders: int, z_star: float, workers: int = 1, t0: float | None = None,
@@ -404,8 +438,11 @@ def capacity(years, n_orders: int, z_star: float, workers: int = 1, t0: float | 
     m = model()
     C = m.C
     hp, ev = background_masks(C)
-    nodal_pv = hosting.nodal_pv_hc(m)
-    nodal_imp = hosting.nodal_import_hc(m, hp, ev)
+    # each house alone, over the MV band: generation at the end that leaves it the least room,
+    # consumption at the low end, where the voltage drop and the currents are both at their worst
+    models = band_models()
+    nodal_pv = np.minimum.reduce([hosting.nodal_pv_hc(mm) for mm in models.values()])
+    nodal_imp = hosting.nodal_import_hc(models[min(models)], hp, ev)
     cust = customers()
     _write("nodal.json", {
         "customers": cust["cid"].tolist(),
@@ -429,9 +466,14 @@ def capacity(years, n_orders: int, z_star: float, workers: int = 1, t0: float | 
 
     # only the measures computed: the envelope ones only with the envelopes
     keys = ("static", "timeseries") + (("fixed_cap", "doe", "doe_installation") if envelopes else ())
+    binding = [r["binding_mv_pu"] for r in per_order]
     summary = {
         **(extra or {}),
         "z_star_pct": z_star, "years": list(years), "n_orders": n_orders, "customers": C,
+        # the capacity is the lower of the two ends of the MV band, order by order; `binding_orders`
+        # counts the orders each end binds (a tie counts for the high end)
+        "mv_band_pu": list(hosting.band_ends()),
+        "binding_orders": {f"{e:.2f}": int(sum(1 for b in binding if b == e)) for e in hosting.band_ends()},
         "total_cap_kw": float(doe.customer_caps().sum()), "total_kwp": float(cust["kwp"].sum()),
         "static_definition": hosting.static_definition(m),
         "parts": ["capacity", "envelopes"] if envelopes else ["capacity"],
@@ -440,6 +482,12 @@ def capacity(years, n_orders: int, z_star: float, workers: int = 1, t0: float | 
                      for k in keys},
         "per_order": per_order,
     }
+    if envelopes:
+        # the two studies at the nominal MV voltage: what the envelope measures are compared with
+        summary["nominal"] = {
+            "mv_pu": float(m.vm_slack),
+            "measures": {k: {f: spread([r["nominal"][k][f] for r in per_order]) for f in ("kw_ac", "kwp", "adopters")}
+                         for k in ("static", "timeseries")}}
     _write("hosting_summary.json", summary)
     return per_order, summary
 

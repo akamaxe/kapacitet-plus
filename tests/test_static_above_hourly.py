@@ -59,10 +59,17 @@ def test_the_orders_row_says_what_the_static_figure_costs_in_hours(lenient):
     assert row["timeseries"]["adopters"] < row["static"]["adopters"]
     hours = row["static_violation_hours"]
     assert set(hours) == set(YEARS) and sum(hours.values()) > 0
-    assert hours == hosting.export_violation_hours(m, run.pv_mask(order, row["static"]["adopters"], m.C), hp, ev, YEARS)
-    # with the envelopes, the firm houses are the hourly study's: no envelope can mend a firm house
+    # counted at the end of the MV band where the static deployment breaks a limit in the most hours
+    at = run.band_models()[row["static_violation_mv_pu"]]
+    mask = run.pv_mask(order, row["static"]["adopters"], m.C)
+    assert hours == hosting.export_violation_hours(at, mask, hp, ev, YEARS)
+    assert all(sum(hosting.export_violation_hours(mm, mask, hp, ev, YEARS).values()) <= sum(hours.values())
+               for mm in run.band_models().values())
+    # with the envelopes, the firm houses are those every hour carries at the envelopes' own (nominal)
+    # MV voltage: no envelope can mend a firm house
     full = run.analyze_order((0, YEARS, 3.0, True))
-    assert full["firm_adopters"] == full["timeseries"]["adopters"] == row["timeseries"]["adopters"]
+    nominal = full["nominal"]
+    assert full["firm_adopters"] == min(nominal["static"]["adopters"], nominal["timeseries"]["adopters"])
     assert run.firm_of(full) == full["firm_adopters"] and full["doe"]["adopters"] >= full["firm_adopters"]
     assert run.firm_of({"static": {"adopters": 7}}) == 7        # a row written before this finding
 
@@ -73,10 +80,20 @@ def test_the_deployment_names_the_houses_only_the_static_method_admits(lenient):
     m, hp, ev, order = lenient
     from kapacitet.engine import run
 
+    from kapacitet.engine import hosting
+
     rows = [run.analyze_order((o, YEARS, 3.0, False)) for o in range(3)]
-    doc, _ = hourly.compute({"per_order": rows, "years": list(YEARS)})
+    doc, _ = hourly.compute({"per_order": rows, "years": list(YEARS), "mv_band_pu": list(hosting.band_ends())})
     ms, mts = doc["static_adopters"], doc["timeseries_adopters"]
     assert doc["verification"]["violation_hours"] == 0
+    # the claim is about the whole record at both ends of the band, and so is the check beside it
+    assert doc["record"]["violation_hours"] == 0 and doc["record"]["years"] == list(YEARS)
+    from kapacitet.timeindex import hours_in_year
+
+    assert doc["record"]["hours"] == 2 * sum(hours_in_year(y) for y in YEARS)
+    assert doc["record"]["max_voltage_pu"] <= doc["limits"]["v_max_pu"] + 1e-6
+    assert doc["record"]["max_trafo_loading_pct"] <= doc["limits"]["loading_pct"] + 1e-3
+    assert doc["mv_band_pu"] == [0.98, 1.06] and doc["binding_mv_pu"] in doc["mv_band_pu"]
     if mts < ms:
         assert len(doc["static_only_cids"]) == ms - mts and doc["hourly_cids"] == []
         assert not set(doc["static_only_cids"]) - set(doc["static_cids"])

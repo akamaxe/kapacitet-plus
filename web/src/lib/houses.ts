@@ -9,7 +9,11 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useApi } from "./api";
 import { useEnvelopeView, useFeaturesKnown } from "./features";
 
-export type HouseStatus = "firm" | "nonfirm" | "static" | "hourly" | "none";
+/**
+ * "static_only": the static method admits the house and some hour of the record does not carry it,
+ * which a static method less strict than the record gives (a solar factor below 1).
+ */
+export type HouseStatus = "firm" | "nonfirm" | "static" | "hourly" | "static_only" | "none";
 
 /** What a /network house says of itself, as far as its status goes. */
 export interface HouseProps {
@@ -20,7 +24,8 @@ export interface HouseProps {
 /** The status a house shows on this installation. Pure. */
 export function houseStatus(p: HouseProps, envelopes: boolean): HouseStatus {
   if (envelopes) return p.pv_status === "firm" || p.pv_status === "nonfirm" ? p.pv_status : "none";
-  return p.hourly_status === "static" || p.hourly_status === "hourly" ? p.hourly_status : "none";
+  return p.hourly_status === "static" || p.hourly_status === "hourly" || p.hourly_status === "static_only"
+    ? p.hourly_status : "none";
 }
 
 /**

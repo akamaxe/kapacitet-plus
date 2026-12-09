@@ -105,6 +105,7 @@ def static_definition(model: NetModel | None = None) -> dict:
         "load_rule": rule,
         "load_rule_text": STATIC_LOAD_RULES[rule],
         "mv_voltage_pu": float(A("mv_voltage_pu") if model is None else model.vm_slack),
+        "mv_band_pu": list(band_ends()),
         # the DSO's own limits on top of the model's, where its method sets them
         "max_loading_pct": float(A("static_max_loading_pct")),
         "v_rise_limit_pct": float(A("static_v_rise_limit_pct")) or None,
@@ -302,6 +303,51 @@ def export_violation_hours(model: NetModel, pv_mask: np.ndarray, hp_mask: np.nda
     return {int(y): int(len(export_breaking_hours(model, pv_mask, hp_mask, ev_mask, y))) for y in years}
 
 
+# ------------------------------------------------------------------------------ over the MV band
+
+def band_ends() -> tuple[float, ...]:
+    """The MV voltages (pu) every capacity is computed at: the two ends of the planning band
+    (mv_voltage_band_pu), or its one value where a DSO states a single voltage."""
+    lo, hi = (float(v) for v in A("mv_voltage_band_pu"))
+    if lo > hi:
+        raise ValueError(f"mv_voltage_band_pu runs from {lo} to {hi}: the lowest comes first")
+    return tuple(sorted({round(lo, 4), round(hi, 4)}))
+
+
+def order_capacity(models: dict[float, NetModel], order: np.ndarray, hp_mask: np.ndarray, ev_mask: np.ndarray,
+                   years) -> dict:
+    """One adoption order's static and hourly counts over the MV band: `models` holds the network
+    model at each end (`band_ends`), and each study's count is the lower of its two ends.
+
+    Capacity is not monotone in the MV voltage: at a low MV the transformer and the cables bind (the
+    same power is more current), at a high MV the voltage does. Nobody knows where in the band the MV
+    will stand in the hour that matters, so a deployment counts only if it holds at both ends; the
+    adopters are a prefix of the order, so the lower count is such a deployment. A project used to be
+    computed at one MV voltage, 1.00 pu, and a study's station over its band: the same network gave
+    two capacities (finding P5 of the review of 8-12-2026).
+
+    Returns {"static", "timeseries": counts; "binding_mv_pu": the end whose hourly count is the lower
+    (a tie goes to the high end); "by_end": {end: {"static", "timeseries"}}}, and, where the static
+    count exceeds the hourly one (`ts_adopters`), "static_violation_hours": the hours of each year
+    its deployment breaks a limit in, at the end where they are the most ("static_violation_mv_pu")."""
+    ends = sorted(models)
+    by_end = {}
+    for e in ends:
+        ms = max(static_adopters(models[e], order, hp_mask, ev_mask), 0)
+        by_end[e] = {"static": ms, "timeseries": ts_adopters(models[e], order, hp_mask, ev_mask, years, lo=ms)}
+    ms = min(r["static"] for r in by_end.values())
+    mts = min(r["timeseries"] for r in by_end.values())
+    out = {"static": ms, "timeseries": mts, "by_end": by_end,
+           "binding_mv_pu": min(reversed(ends), key=lambda e: by_end[e]["timeseries"])}
+    if mts < ms:
+        mask = np.zeros(models[ends[0]].C, dtype=bool)
+        mask[order[:ms]] = True
+        hours = {e: export_violation_hours(models[e], mask, hp_mask, ev_mask, years) for e in ends}
+        worst = max(reversed(ends), key=lambda e: sum(hours[e].values()))
+        out.update(static_violation_hours=hours[worst], static_violation_mv_pu=worst)
+    return out
+
+
 # ------------------------------------------------------------------- consumption, hour by hour
 
 IMPORT_DEVICES = ("ev", "hp", "flat")
@@ -444,41 +490,106 @@ def nodal_import_hc_ts(model: NetModel, hp_mask: np.ndarray, ev_mask: np.ndarray
     raise RuntimeError(f"nodal_import_hc_ts: {len(todo)} houses not confirmed after {max_rounds} rounds")
 
 
-def ts_import_adopters(model: NetModel, order: np.ndarray, device: str = "ev", hp_mask: np.ndarray | None = None,
-                       ev_mask: np.ndarray | None = None, years=None, *, flat_kw: float | None = None) -> int:
-    """How many houses of `order`, one after another, can add `device` with every hour of
-    `years` inside the import-side limits (no solar, today's heat pumps and EVs).
-
-    "ev" adds the house's own uncontrolled home charging, "hp" its own heat pump, "flat" a
-    constant `flat_kw` (by default the charger rating, the static study's convention for a new
-    charger). A house that already has the EV or the heat pump is skipped, so the count is of
-    new devices. Each count is checked on every hour (the linear screen and the nonlinear flow);
-    if today's grid already breaks a limit the count is zero.
-    """
-    if device not in IMPORT_DEVICES:
-        raise ValueError(f"device must be one of {IMPORT_DEVICES}, not {device!r}")
-    C = model.C
+def _background(C: int, hp_mask, ev_mask) -> tuple[np.ndarray, np.ndarray]:
     if hp_mask is None or ev_mask is None:
         from .run import background_masks
         hp_bg, ev_bg = background_masks(C)
         hp_mask = hp_bg if hp_mask is None else hp_mask
         ev_mask = ev_bg if ev_mask is None else ev_mask
+    return hp_mask, ev_mask
+
+
+def new_devices(order: np.ndarray, device: str, hp_mask: np.ndarray, ev_mask: np.ndarray) -> np.ndarray:
+    """The houses of `order` that can add `device`, in order: those without the EV or the heat pump
+    today; every house for a flat load."""
+    if device not in IMPORT_DEVICES:
+        raise ValueError(f"device must be one of {IMPORT_DEVICES}, not {device!r}")
+    has = {"ev": ev_mask, "hp": hp_mask, "flat": np.zeros(len(hp_mask), dtype=bool)}[device]
+    return np.array([c for c in order if not has[c]], dtype=int)
+
+
+def import_state(year: int, houses: np.ndarray, device: str, hp_mask: np.ndarray, ev_mask: np.ndarray, *,
+                 flat_kw: float | None = None, charging: str = "on_arrival") -> tuple[np.ndarray, np.ndarray]:
+    """Net injection and reactive power (C, H) of one weather year with `device` added at `houses`
+    (no solar, today's heat pumps and EVs): each house's own heat pump, its own home charging on
+    the rule `charging` (profiles.ev.CHARGING_RULES), or a constant `flat_kw` (the charger rating
+    by default)."""
+    from ..profiles.ev import CHARGING_RULES
+
+    C = len(hp_mask)
+    add = np.zeros(C, dtype=bool)
+    add[np.asarray(houses, dtype=int)] = True
+    if device == "ev" and charging not in CHARGING_RULES:
+        raise ValueError(f"charging must be one of {sorted(CHARGING_RULES)}, not {charging!r}")
+    scheduled = device == "ev" and charging != "on_arrival"
+    hp = hp_mask | add if device == "hp" else hp_mask
+    ev = ev_mask | add if device == "ev" and not scheduled else ev_mask
+    extra = None
+    if device == "flat":
+        extra = np.zeros((C, len(year_index(year))))
+        extra[add] = A("ev_charger_kw") if flat_kw is None else float(flat_kw)
+    elif scheduled:
+        from .scenario import ev_charging
+
+        # the new cars as an extra load on their rule; today's EVs stay as they are
+        extra = np.where(add[:, None], ev_charging(year, charging), 0.0)
+    return consumption_state(year, hp, ev, extra)
+
+
+def verified_import_adopters(model: NetModel, order: np.ndarray, device: str = "ev",
+                             hp_mask: np.ndarray | None = None, ev_mask: np.ndarray | None = None, years=None, *,
+                             flat_kw: float | None = None, charging: str = "on_arrival") -> tuple[int, int]:
+    """`ts_import_adopters`, then that count on every hour of every year with the nonlinear flow, one
+    device fewer until no hour breaks an import-side limit: (the count, how many it stepped back).
+
+    The search reads the hours its linear screen names. The screen is conservative by design, but
+    near the voltage limit at a deep drop its estimate can sit above the flow's by more than its
+    margin (a station's check found it on the tiny grid), and many cars starting in the same hour
+    make exactly that drop. A published count is not left to the screen alone."""
+    hp_mask, ev_mask = _background(model.C, hp_mask, ev_mask)
     years = list(settings().weather_years if years is None else years)
-    has = {"ev": ev_mask, "hp": hp_mask, "flat": np.zeros(C, dtype=bool)}[device]
-    new = np.array([c for c in order if not has[c]], dtype=int)
-    kw = A("ev_charger_kw") if flat_kw is None else float(flat_kw)
+    n = ts_import_adopters(model, order, device, hp_mask, ev_mask, years, flat_kw=flat_kw, charging=charging)
+    new = new_devices(order, device, hp_mask, ev_mask)
+    stepped = 0
+    while n > 0:
+        bad = 0
+        for y in years:
+            p, q = import_state(y, new[:n], device, hp_mask, ev_mask, flat_kw=flat_kw, charging=charging)
+            bad += int(model.violations(model.solve(p, q), p).import_side.sum())
+            if bad:
+                break
+        if not bad:
+            break
+        log.warning("%s count %d (%s) breaks an import limit on the full check; one fewer", device, n, charging)
+        n -= 1
+        stepped += 1
+    return n, stepped
+
+
+def ts_import_adopters(model: NetModel, order: np.ndarray, device: str = "ev", hp_mask: np.ndarray | None = None,
+                       ev_mask: np.ndarray | None = None, years=None, *, flat_kw: float | None = None,
+                       charging: str = "on_arrival") -> int:
+    """How many houses of `order`, one after another, can add `device` with every hour of
+    `years` inside the import-side limits (no solar, today's heat pumps and EVs).
+
+    "ev" adds the house's own home charging, "hp" its own heat pump, "flat" a constant `flat_kw`
+    (by default the charger rating, the static study's convention for a new charger). `charging`
+    says when the new cars start (profiles.ev.CHARGING_RULES): on arrival, the uncontrolled
+    default, or by a night rule, with the same sessions and the same energy; today's EVs charge on
+    arrival whatever it says. A house that already has the EV or the heat pump is skipped, so the
+    count is of new devices. Each count is checked on every hour (the linear screen and the
+    nonlinear flow); if today's grid already breaks a limit the count is zero.
+    """
+    if device not in IMPORT_DEVICES:
+        raise ValueError(f"device must be one of {IMPORT_DEVICES}, not {device!r}")
+    C = model.C
+    hp_mask, ev_mask = _background(C, hp_mask, ev_mask)
+    years = list(settings().weather_years if years is None else years)
+    new = new_devices(order, device, hp_mask, ev_mask)
 
     def ok(m: int) -> bool:
-        add = np.zeros(C, dtype=bool)
-        add[new[:m]] = True
-        hp = hp_mask | add if device == "hp" else hp_mask
-        ev = ev_mask | add if device == "ev" else ev_mask
         for i, y in enumerate(years):
-            extra = None
-            if device == "flat":
-                extra = np.zeros((C, len(year_index(y))))
-                extra[add] = kw
-            p, q = consumption_state(y, hp, ev, extra)
+            p, q = import_state(y, new[:m], device, hp_mask, ev_mask, flat_kw=flat_kw, charging=charging)
             if len(model.import_critical_hours(p, q)):
                 years.insert(0, years.pop(i))          # the year that failed is tried first next time
                 return False

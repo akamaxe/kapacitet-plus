@@ -29,16 +29,43 @@ def customers() -> pd.DataFrame:
     return cust.merge(roofs, on="cid", how="left")
 
 
-@memo(maxsize=16)
 def year_profiles(year: int, load_seed: int = 0) -> dict[str, np.ndarray]:
-    """Per-customer hourly arrays (kW) for one weather year: base load, HP, EV, PV per kWp."""
+    """Per-customer hourly arrays (kW) for one weather year: base load, HP, EV, PV per kWp. Kept by
+    the inputs the sensitivity varies under them (the PV profile's losses and wind, the floor under
+    the household load), so a case that moves one reads its own arrays."""
+    from ..profiles.pv import basis
+
+    return _year_profiles(year, load_seed, basis(), float(A("household_base_load_floor_kw")))
+
+
+@memo(maxsize=16)
+def _year_profiles(year: int, load_seed: int, pv_basis: tuple[float, float], floor: float) -> dict[str, np.ndarray]:
     C = len(customers())
+    base = household.customer_base_load(year, C, load_seed).astype(np.float32)
+    if floor > 0.0:
+        # a DSO's own floor under the synthetic household load, whose nights are lower than measured
+        # ones (finding P10 of the review of 8-12-2026); a metered customer's load is left as read
+        base = np.where(in_meter(year)[:, None], base, np.maximum(base, np.float32(floor)))
     return {
-        "base": household.customer_base_load(year, C, load_seed).astype(np.float32),
+        "base": base,
         "hp": np.load(processed("heatpump", f"hp_el_{year}.npy")),
         "ev": np.load(processed("ev", f"ev_uncontrolled_{year}.npy")),
         "pv_per_kwp": load_ac_per_kwp(year),
     }
+
+
+@memo(maxsize=6)
+def ev_charging(year: int, rule: str = "on_arrival") -> np.ndarray:
+    """(C, H) the home-charging power (kW) every customer would draw with an EV in `year` under a
+    start rule of profiles.ev.CHARGING_RULES: the uncontrolled profile on disk for "on_arrival", the
+    same sessions scheduled again for the others (profiles.ev.scheduled)."""
+    from ..profiles import ev
+
+    if rule == "on_arrival":
+        return year_profiles(year)["ev"]
+    d = np.load(processed("ev", f"ev_sessions_{year}.npz"))
+    sessions = ev.EvSessions(d["customer"], d["start"], d["end"], d["energy_kwh"])
+    return ev.scheduled(sessions, len(customers()), year_profiles(year)["ev"].shape[1], rule, seed=year)
 
 
 @memo(maxsize=1)

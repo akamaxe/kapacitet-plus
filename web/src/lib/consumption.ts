@@ -24,6 +24,16 @@ export interface Device {
   adopters: Spread;
 }
 
+/** New chargers under one way of charging: the static convention, or the cars' own sessions on a start rule. */
+export interface ChargingScenario {
+  key: "static_convention" | "night_start" | "on_arrival" | "night_spread";
+  text: string;
+  adopters: Spread;
+  /** the static convention's share of the rating per charger, and what that is in kW */
+  coincidence?: number;
+  kw_per_charger?: number;
+}
+
 export interface ConsumptionDoc {
   years: number[];
   n_orders: number;
@@ -32,6 +42,18 @@ export interface ConsumptionDoc {
   baseline_violates: boolean;
   devices: { ev: Device; hp: Device; flat: Device };
   nodal_kw: { timeseries: Spread; static: Spread };
+  /** the MV voltage the counts were computed at: the low end of the band */
+  mv_pu?: number;
+  /** every count solved on every hour; how many the full check lowered */
+  verification?: { every_hour_solved: boolean; counts: number; stepped_back: number };
+  /** the count of new chargers by when they charge, and how low the synthetic night is */
+  ev_charging?: {
+    charger_kw: number;
+    existing: number;
+    candidates: number;
+    scenarios: ChargingScenario[];
+    night_load: { simulated_share_of_mean: number; measured_share_of_mean: number; floor_kw: number } | null;
+  };
 }
 
 export interface ConsumptionFigures {
@@ -41,6 +63,11 @@ export interface ConsumptionFigures {
   flat: Device;
   /** how many times the hourly study's chargers are the static convention's; null when that takes none */
   ratio: number | null;
+  /**
+   * New chargers by when they charge, from the hardest way to the easiest (by median); empty for
+   * results from before the counts were published per charging rule.
+   */
+  charging: ChargingScenario[];
   /** hours of the record in which today's grid already breaks an import limit */
   baselineHours: number;
   nodal: { timeseries: Spread; static: Spread };
@@ -56,6 +83,7 @@ export function consumptionFigures(c: ConsumptionDoc): ConsumptionFigures {
   return {
     ev, hp, flat,
     ratio: flat.adopters.median > 0 ? ev.adopters.median / flat.adopters.median : null,
+    charging: [...(c.ev_charging?.scenarios ?? [])].sort((a, b) => a.adopters.median - b.adopters.median),
     baselineHours,
     nodal: c.nodal_kw,
     span,

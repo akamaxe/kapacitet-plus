@@ -1361,6 +1361,7 @@ main:focus { outline: none; }
    study adds, in the green of the hourly figure (lib/houses.ts) */
 .house-key.static { border-color: var(--neutral-series); background: var(--neutral-series); }
 .house-key.hourly { border-color: var(--good-fill); background: var(--good-fill); }
+.house-key.static_only { border-color: var(--warning-fill); background: var(--warning-fill); }
 .house-status { display: inline-flex; align-items: center; gap: var(--space-2); }
 .house-status.none { color: var(--text-muted); }
 /* a reading with the colour the map gives it: the colour sits beside the figure, the
@@ -2049,6 +2050,10 @@ ol.list {
 /* the budget the bound is held to, said beside the figure it qualifies */
 .basis-mark { padding: 0 var(--space-2); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); font-size: var(--text-caption); font-weight: 500; color: var(--text-secondary); white-space: nowrap; }
 .answer-ratio { color: var(--good); font-weight: 600; }
+/* the static method admits more than the record carries: a warning, not a gain */
+.answer-ratio.is-less { color: var(--warning); }
+/* what the gain is measured against and over which MV voltages: the answer's own small print */
+.answer-basis { margin: var(--space-1) 0 0; font-size: var(--text-caption); color: var(--text-muted); max-width: 72ch; }
 /* the consumption section's one comparison, said as the answer's own ratio is */
 .cons-ratio { margin: 0; color: var(--good); font-weight: 600; }
 /* each stop's length against the bound, under its figure: pencil, the green solid to the low end

@@ -84,10 +84,14 @@ export default function Compare() {
   if (hosting.isLoading || show.isLoading || assumptions.isLoading || val.isLoading) return <PageSkeleton bar hero blocks={2} />;
   if (!H) return <Missing of={[hosting, val]} />;
 
-  const m = H.summary.measures;
   // the envelope view where they are on and computed for this project; on and not computed, the
   // capacity view and a note with the command that computes them (SectionMissing)
-  const envelopes = envView && !!S && !!m.doe;
+  const envelopes = envView && !!S && !!H.summary.measures.doe;
+  // the envelope studies stand at the nominal MV voltage, so their view sets them against the two
+  // studies at that voltage (`nominal`); the capacity view shows the capacity itself, which is the
+  // lower of the two ends of the MV band
+  const nominalMv: number | null = envelopes ? H.summary.nominal?.mv_pu ?? null : null;
+  const m = envelopes && H.summary.nominal ? { ...H.summary.measures, ...H.summary.nominal.measures } : H.summary.measures;
   // the houses the issuable range connects: the hourly study's and, when published, the day-ahead envelopes'
   const stops = heroStops(H);
   const [hLo, hHi] = stops?.issuableHouses ?? [m.timeseries.adopters.median, m.timeseries.adopters.median];
@@ -99,8 +103,17 @@ export default function Compare() {
   const fixedZ = ((H.curve?.points ?? []) as any[]).map((p) => p.z_fixed_pct).filter((v: number) => v > 0);
   const limit = (key: string): number | null =>
     (assumptions.data?.assumptions as any[] | undefined)?.find((a) => a.key === key)?.value ?? null;
-  const vMax = limit("v_max_pu");
-  const thermal = limit("thermal_limit_pct");
+  // the limits the studies apply: the voltage band less the planning margin, and the loading limit
+  // (the DSO's own where its criteria set one). The deployment says them; the inputs are the fallback
+  const vMaxRaw = limit("v_max_pu");
+  const vMargin = limit("v_margin_pu");
+  const vMax = HR?.limits?.v_max_pu ?? (vMaxRaw != null && vMargin != null ? vMaxRaw - vMargin : vMaxRaw);
+  const thermal = HR?.limits?.loading_pct ?? limit("thermal_limit_pct");
+  // the whole record at every end of the MV band, which is what "no hour above a limit" claims
+  const REC = HR?.record;
+  // the chargers the street takes, from the hardest way of charging to the easiest (medians)
+  const evScenarios: any[] = H.consumption?.ev_charging?.scenarios ?? [];
+  const evMedians = evScenarios.map((s) => s.adopters.median as number);
 
   // only the sections that have data behind them, so the bar never points at nothing
   // three regions rest on one adoption order, not on the median the rest of the screen shows:
@@ -157,8 +170,19 @@ export default function Compare() {
               </div>
               {!envelopes && (
                 <div className="tiles cols-1 answer-sheet">
-                  <Tile label={t("cmp.sheet.housesHourly")} value={`${f(m.static.adopters.median)} → ${f(m.timeseries.adopters.median)}`} />
-                  {H.consumption && (
+                  {/* one adoption order on every screen: the one the map beside this shows, the
+                      request meets and the next house belongs to (the hourly study's median order) */}
+                  {HR ? (
+                    <Tile label={t("cmp.sheet.housesOrder")} value={`${f(HR.static_adopters)} → ${f(HR.timeseries_adopters)}`}
+                      note={t("cmp.sheet.housesOrderNote", { lo: f(m.timeseries.adopters.min), hi: f(m.timeseries.adopters.max), n: H.summary.n_orders })} />
+                  ) : (
+                    <Tile label={t("cmp.sheet.housesHourly")} value={`${f(m.static.adopters.median)} → ${f(m.timeseries.adopters.median)}`} />
+                  )}
+                  {H.consumption && evMedians.length > 1 ? (
+                    <Tile label={t("cmp.sheet.chargersBy")}
+                      value={`${f(Math.min(...evMedians), 1)}–${f(Math.max(...evMedians), 1)}`}
+                      note={t("cmp.sheet.chargersByNote")} />
+                  ) : H.consumption && (
                     <Tile label={t("cmp.sheet.chargers")}
                       value={`${f(H.consumption.devices.flat.adopters.median, 1)} → ${f(H.consumption.devices.ev.adopters.median, 1)}`}
                       note={t("cmp.sheet.chargersNote")} />
@@ -172,6 +196,15 @@ export default function Compare() {
                       unit={t("cmp.sheet.peakUnit")} />
                   )}
                 </div>
+              )}
+              {/* a static method that asks less than the record does: its figure is not the hourly one */}
+              {!envelopes && HR && HR.static_only_cids?.length > 0 && (
+                <p className="decision-error" role="status">
+                  {t("cmp.staticAbove", { kw: f(HR.static_kw_ac - HR.timeseries_kw_ac), n: f(HR.static_only_cids.length), h: f(HR.static_violation_hours_record) })}
+                </p>
+              )}
+              {envelopes && nominalMv != null && (
+                <p className="answer-basis">{t("cmp.env.nominal", { v: f(nominalMv, 2), kw: f(H.summary.measures.timeseries.kw_ac.median) })}</p>
               )}
               {envelopes && <div className="tiles cols-1 answer-sheet">
                 <Tile label={t("cmp.sheet.houses")} value={`${f(m.static.adopters.median)} → ${issuableHouses}`}
@@ -256,17 +289,30 @@ export default function Compare() {
           <div className="region-head">
             <div className="region-title"><h2>{t("cmp.verify")}</h2></div>
           </div>
-          {!envelopes && HR && (
-            <Protocol
-              rows={[
-                { ok: HR.verification.violation_hours === 0, label: t("cmp.verify.hourly"), value: f(HR.verification.violation_hours), unit: "h", criterion: t("cmp.verify.hourlyNote", { h: f(HR.verification.hours), year: HR.year }) },
-                ...(vMax != null ? [{ ok: HR.verification.max_voltage_pu <= vMax, label: t("cmp.verify.vmaxHourly"), value: f(HR.verification.max_voltage_pu, 3), unit: "pu", criterion: t("cmp.verify.limit", { v: `${f(vMax, 2)} pu` }) }] : []),
-                ...(thermal != null ? [{ ok: HR.verification.max_trafo_loading_pct <= thermal, label: t("cmp.verify.trafoHourly"), value: f(HR.verification.max_trafo_loading_pct, 1), unit: "%", criterion: t("cmp.verify.limit", { v: `${f(thermal)} %` }) }] : []),
-                { ok: HR.static_violation_hours === 0, label: t("cmp.verify.static"), value: f(HR.static_violation_hours), unit: "h", criterion: t("cmp.verify.staticNote", { year: HR.year }) },
-                ...(PF ? [{ ok: null, label: t("cmp.verify.zbus"), value: PF.max_abs_dv_pu.toExponential(0), unit: "pu", criterion: t("cmp.verify.zbusNote", { n: PF.cases }) }] : []),
-              ]}
-            />
-          )}
+          {!envelopes && HR && (() => {
+            // the claim is about every hour of the record at every end of the band, so the check
+            // shown is that one; a deployment computed without it shows its reference year
+            const V = REC ?? HR.verification;
+            const ends: number[] = HR.mv_band_pu ?? [];
+            const span = REC
+              ? t(ends.length > 1 ? "cmp.verify.recordNote" : "cmp.verify.recordNoteOne",
+                { h: f(REC.hours), years: REC.years.length, lo: f(ends[0], 2), hi: f(ends[ends.length - 1], 2) })
+              : t("cmp.verify.hourlyNote", { h: f(HR.verification.hours), year: HR.year });
+            const vLimit = vMaxRaw != null && vMax != null && Math.abs(vMaxRaw - vMax) > 1e-9
+              ? t("cmp.verify.limitMargin", { v: `${f(vMax, 2)} pu`, raw: `${f(vMaxRaw, 2)} pu` })
+              : t("cmp.verify.limit", { v: `${f(vMax, 2)} pu` });
+            return (
+              <Protocol
+                rows={[
+                  { ok: V.violation_hours === 0, label: t("cmp.verify.hourly"), value: f(V.violation_hours), unit: "h", criterion: span },
+                  ...(vMax != null ? [{ ok: V.max_voltage_pu <= vMax + 1e-6, label: t("cmp.verify.vmaxHourly"), value: f(V.max_voltage_pu, 3), unit: "pu", criterion: vLimit }] : []),
+                  ...(thermal != null ? [{ ok: V.max_trafo_loading_pct <= thermal + 1e-3, label: t("cmp.verify.trafoHourly"), value: f(V.max_trafo_loading_pct, 1), unit: "%", criterion: t("cmp.verify.limit", { v: `${f(thermal)} %` }) }] : []),
+                  { ok: HR.static_violation_hours === 0, label: t("cmp.verify.static"), value: f(HR.static_violation_hours), unit: "h", criterion: t("cmp.verify.staticNote", { year: HR.year }) },
+                  ...(PF ? [{ ok: null, label: t("cmp.verify.zbus"), value: PF.max_abs_dv_pu.toExponential(0), unit: "pu", criterion: t("cmp.verify.zbusNote", { n: PF.cases }) }] : []),
+                ]}
+              />
+            );
+          })()}
           {!envelopes && !HR && <SectionMissing title={t("cmp.verify")} q={hourly} />}
           {!envelopes && nextLine && <p className="caption">{nextLine}</p>}
           {envelopes && <Protocol
@@ -566,7 +612,7 @@ function tornadoLabel(t: (k: string) => string, c: { key: string; label: string 
 }
 
 function tornadoLevel(t: (k: string) => string, level: string): string {
-  return level.replace("(no load)", t("tor.noLoad"));
+  return level.replace("(no load)", t("tor.noLoad")).replace("(the year's)", t("tor.theYears"));
 }
 
 function measureLabel(t: (k: string, v?: any) => string, k: string, z: number) {

@@ -45,12 +45,19 @@ def central_years() -> list[int]:
 
 
 def value_sek(energy_kwh_by_hour: np.ndarray, year: int) -> dict[str, float] | None:
-    """Gross and net spot value (SEK) of an hourly energy series (…, H)."""
+    """Gross and net spot value (SEK) of an hourly series (…, H) of solar energy: delivered,
+    curtailed, self-used or stored and discharged.
+
+    The series is the hourly power of the capacity studies, whose losses are the ones that hold at
+    the peak; money is counted on the year's losses, so it is scaled by profiles.pv.energy_factor
+    first (finding P3 of the review of 8-12-2026)."""
+    from ..profiles.pv import energy_factor
+
     p = hourly(year)
     if p is None:
         return None
     sek = p["sek_kwh"].to_numpy()
-    e = np.asarray(energy_kwh_by_hour, dtype=float)
+    e = np.asarray(energy_kwh_by_hour, dtype=float) * energy_factor()
     total = e.sum(axis=tuple(range(e.ndim - 1))) if e.ndim > 1 else e
     return {
         "gross_sek": float((total * np.maximum(sek, 0.0)).sum()),   # value of the hours with positive price

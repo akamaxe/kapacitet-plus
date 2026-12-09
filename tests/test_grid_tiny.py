@@ -95,20 +95,35 @@ def test_the_capacity_part_measures_the_static_and_the_hourly_study_alone(tiny, 
     from kapacitet.engine.scenario import adoption_order
 
     alone = run.analyze_order((0, (2025,), 3.0, False))
-    assert set(alone) == {"order", "static", "timeseries", "seconds"}
-    model = run.model()
-    hp, ev = run.background_masks(model.C)
-    order = adoption_order(0, model.C)
-    ms = hosting.static_adopters(model, order, hp, ev)
-    assert alone["static"]["adopters"] == ms
-    assert alone["timeseries"]["adopters"] == hosting.ts_adopters(model, order, hp, ev, (2025,), lo=ms)
+    assert set(alone) == {"order", "static", "timeseries", "binding_mv_pu", "by_end", "seconds"}
+    # each study's count is the lower of the two ends of the MV band, each searched on its own model
+    models = run.band_models()
+    assert list(models) == [0.98, 1.06] and set(alone["by_end"]) == {"0.98", "1.06"}
+    hp, ev = run.background_masks(run.model().C)
+    order = adoption_order(0, run.model().C)
+    at = {}
+    for e, m in models.items():
+        ms = hosting.static_adopters(m, order, hp, ev)
+        at[e] = (ms, hosting.ts_adopters(m, order, hp, ev, (2025,), lo=ms))
+        assert alone["by_end"][f"{e:.2f}"]["static"]["adopters"] == ms
+        assert alone["by_end"][f"{e:.2f}"]["timeseries"]["adopters"] == at[e][1]
+    assert alone["static"]["adopters"] == min(a[0] for a in at.values())
+    assert alone["timeseries"]["adopters"] == min(a[1] for a in at.values())
+    assert at[alone["binding_mv_pu"]][1] == alone["timeseries"]["adopters"]
 
     written: dict = {}
     monkeypatch.setattr(run, "_write", lambda name, obj: written.__setitem__(name, obj))
     _, summary = run.capacity((2025,), 2, 3.0, workers=1, envelopes=False)
     assert set(summary["measures"]) == {"static", "timeseries"} and summary["parts"] == ["capacity"]
-    assert "budget_basis" not in summary and written["hosting_summary.json"] is summary
+    assert "budget_basis" not in summary and "nominal" not in summary and written["hosting_summary.json"] is summary
+    assert summary["mv_band_pu"] == [0.98, 1.06] and sum(summary["binding_orders"].values()) == 2
     assert set(written) == {"nodal.json", "hosting_summary.json"}
+    # with the envelopes, the two studies at the nominal MV voltage stand beside the envelope measures
+    _, full = run.capacity((2025,), 2, 3.0, workers=1, envelopes=True)
+    assert full["nominal"]["mv_pu"] == run.model().vm_slack
+    assert set(full["nominal"]["measures"]) == {"static", "timeseries"}
+    for r in full["per_order"]:
+        assert r["timeseries"]["kw_ac"] <= r["nominal"]["timeseries"]["kw_ac"] <= r["doe"]["kw_ac"]
 
 
 def test_at_the_top_of_the_mv_band_the_long_feeder_binds_the_voltage(tiny):
@@ -260,7 +275,7 @@ def test_clear_all_forgets_everything_read_from_the_data_folder(tiny):
     run.model()
     main._engine()
     queue._CACHE["queue"] = {"version": 1}
-    named = (scenario.customers, scenario.year_profiles, netmodel.get_model, hosting._min_daytime_load,
+    named = (scenario.customers, scenario._year_profiles, netmodel.get_model, hosting._min_daytime_load,
              hosting.winter_design_load, forecast.pv_upper_bound)
     assert all(fn.cache_info().currsize >= 1 for fn in named)
     assert forecast._LOAD_BOUND and run._MODEL is not None and main._ENGINE
@@ -320,6 +335,9 @@ def test_the_transformer_cases_are_the_networks_own_neighbours(tiny):
     assert cases_for(0.4, 20.0) == [("0.25 MVA", "0.25 MVA 20/0.4 kV"), ("0.63 MVA", "0.63 MVA 20/0.4 kV")]
     assert cases_for(0.63, 10.0) == [("0.4 MVA", "0.4 MVA 10/0.4 kV")]            # nothing larger
     assert cases_for(0.4, 11.0) == []                                              # no standard unit at 11 kV
-    labels = [c[0] for c in run_extra.tornado_cases(net)]
-    assert labels[:4] == ["mv_voltage", "mv_voltage", "v_margin", "v_margin"] and labels[4] == "trafo"
-    assert labels[5:] == ["dcac", "dcac", "minload", "minload", "static_pv", "static_pv", "household", "household"]
+    cases = run_extra.tornado_cases(net)
+    labels = [c[0] for c in cases]
+    # the MV voltage held at each end of its band and at the nominal value between them, in place of the band
+    assert labels[:5] == ["mv_voltage"] * 3 + ["v_margin", "v_margin"] and labels[5] == "trafo"
+    assert [c[3]["vm_slack"] for c in cases[:3]] == [0.98, 1.0, 1.06]
+    assert labels[6:] == ["dcac", "dcac", "minload", "minload", "static_pv", "static_pv", "household", "household"]

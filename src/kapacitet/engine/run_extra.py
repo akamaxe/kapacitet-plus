@@ -56,7 +56,8 @@ def _z_doe(m: NetModel, order, ms, k, years, hp, ev) -> float:
 # ------------------------------------------------------------------------------ tornado
 
 def _mv_case(vm_pu: float) -> tuple:
-    """The case with the MV voltage at `vm_pu`, as the tornado and mv_band.json run it."""
+    """The case with the MV voltage held at `vm_pu` alone, in place of the band, as the tornado and
+    mv_band.json run it."""
     return ("mv_voltage", "MV voltage at the substation", f"{vm_pu:.2f} pu", {"vm_slack": vm_pu}, {})
 
 
@@ -81,26 +82,44 @@ _CASES_AFTER_TRAFO = [
 
 def _tornado_case(args) -> dict:
     """One case of the sensitivity: `(case, order, years, z_star)` and, fifth, False to search the
-    static and the hourly study alone (the capacity part of a build, no envelope search)."""
+    static and the hourly study alone (the capacity part of a build, no envelope search).
+
+    The static and the hourly study are searched over the MV band, as the published capacity is
+    (hosting.order_capacity); a case that names an MV voltage (`_mv_case`) holds it at that one value
+    instead, which is how the band's own weight is shown. The envelope search stays at one voltage:
+    the case's own, or the nominal one, with the two studies at that voltage beside it (`nominal`)."""
     warnings.filterwarnings("ignore")
     case, o, years, z_star = args[:4]
     envelopes = bool(args[4]) if len(args) > 4 else True
     key, label, level, model_kw, overrides = case
     set_overrides(overrides)
     try:
-        m = NetModel(**model_kw)
+        single = "vm_slack" in model_kw
+        models = ({round(float(model_kw["vm_slack"]), 4): NetModel(**model_kw)} if single
+                  else {e: NetModel(vm_slack=e, **model_kw) for e in hosting.band_ends()})
+        C = next(iter(models.values())).C
         from .run import background_masks
-        hp, ev = background_masks(m.C)
-        order = adoption_order(o, m.C)
+        hp, ev = background_masks(C)
+        order = adoption_order(o, C)
         cap = doe.customer_caps()
-        ms = max(hosting.static_adopters(m, order, hp, ev), 0)
-        mts = hosting.ts_adopters(m, order, hp, ev, years, lo=ms)
+        band = hosting.order_capacity(models, order, hp, ev, years)
+        ms, mts = band["static"], band["timeseries"]
         row = {"key": key, "label": label, "level": level, "static_kw": float(cap[order[:ms]].sum()),
-               "timeseries_kw": float(cap[order[:mts]].sum()), "static_adopters": ms, "timeseries_adopters": mts}
+               "timeseries_kw": float(cap[order[:mts]].sum()), "static_adopters": ms, "timeseries_adopters": mts,
+               "binding_mv_pu": band["binding_mv_pu"]}
         if envelopes:
-            firm = min(ms, mts)      # where the static method admits more than the record carries
-            yd = _largest_true(lambda k: _z_doe(m, order, firm, k, years, hp, ev) <= z_star, mts, m.C)
-            row.update(doe_kw=float(cap[order[:yd]].sum()), doe_adopters=yd)
+            m = next(iter(models.values())) if single else NetModel(**model_kw)
+            at = band["by_end"].get(round(float(m.vm_slack), 4))
+            if at is None:
+                ms_n = max(hosting.static_adopters(m, order, hp, ev), 0)
+                at = {"static": ms_n, "timeseries": hosting.ts_adopters(m, order, hp, ev, years, lo=ms_n)}
+            firm = min(at["static"], at["timeseries"])      # where the static method admits more than the record carries
+            yd = _largest_true(lambda k: _z_doe(m, order, firm, k, years, hp, ev) <= z_star, at["timeseries"], C)
+            row.update(doe_kw=float(cap[order[:yd]].sum()), doe_adopters=yd,
+                       nominal={"mv_pu": float(m.vm_slack), "static_adopters": at["static"],
+                                "timeseries_adopters": at["timeseries"],
+                                "static_kw": float(cap[order[:at["static"]]].sum()),
+                                "timeseries_kw": float(cap[order[:at["timeseries"]]].sum())})
         return row
     finally:
         set_overrides(None)
@@ -124,11 +143,32 @@ def trafo_cases(net=None) -> list[tuple]:
 
 
 def tornado_cases(net=None) -> list[tuple]:
-    """Every case of the tornado: the MV voltage at both ends of its planning band, the voltage
-    margin, the transformer's neighbours, then the other inputs."""
+    """Every case of the tornado: the MV voltage held at one value in place of its planning band (each
+    end of the band, and the nominal voltage between them), the voltage margin, the transformer's
+    neighbours, then the other inputs."""
     levels = mv_band_levels()
-    return ([_mv_case(levels[0]), _mv_case(levels[-1])] + _CASES_BEFORE_TRAFO + trafo_cases(net)
-            + _CASES_AFTER_TRAFO)
+    nominal = round(float(A("mv_voltage_pu")), 4)
+    held = [levels[0]] + ([nominal] if levels[0] < nominal < levels[-1] else []) + ([levels[-1]] if len(levels) > 1 else [])
+    return ([_mv_case(v) for v in held] + _CASES_BEFORE_TRAFO + trafo_cases(net) + _CASES_AFTER_TRAFO
+            + pv_profile_cases())
+
+
+def pv_profile_cases() -> list[tuple]:
+    """The cases that move the solar profile itself (finding P3 of the review of 8-12-2026): the DC
+    losses of the capacity studies, from none to the year's losses that energy is counted with, and
+    the wind that cools the modules. Each computes the profile again (profiles.pv.load_ac_per_kwp),
+    which needs the weather and the roofs of the data folder and the inputs its profiles were
+    written with: a folder without them has no such cases."""
+    from ..profiles.pv import stored_basis
+
+    if stored_basis() is None:
+        return []
+    energy = float(A("pv_system_losses_pct"))
+    return [("pv_losses", "Solar losses in the capacity studies", "0 %", {}, {"pv_peak_losses_pct": 0.0}),
+            ("pv_losses", "Solar losses in the capacity studies", f"{energy:g} % (the year's)", {},
+             {"pv_peak_losses_pct": energy}),
+            ("pv_wind", "Wind on the modules", "1 m/s", {}, {"pv_wind_speed_ms": 1.0}),
+            ("pv_wind", "Wind on the modules", "5 m/s", {}, {"pv_wind_speed_ms": 5.0})]
 
 
 def tornado(o: int, years, z_star: float, workers: int = 8, envelopes: bool = True) -> None:
@@ -325,7 +365,7 @@ def foresight(years, z_star: float, window_days: int | None = None, workers: int
     from concurrent.futures import ProcessPoolExecutor
 
     from . import forecast
-    from .run import _init_worker, background_masks, firm_of, spread
+    from .run import _init_worker, at_nominal, background_masks, firm_of, spread
     window = forecast.WINDOW_DAYS if window_days is None else window_days
     summary = json.loads(processed("results", "hosting_summary.json").read_text(encoding="utf-8"))
     cap_total = summary["total_cap_kw"]
@@ -333,7 +373,7 @@ def foresight(years, z_star: float, window_days: int | None = None, workers: int
     # a summary from before the per-installation basis has no doe_installation: its aggregate
     # count is still a ceiling for the installation search, only a looser one
     installation = lambda r: r.get("doe_installation", r["doe"])
-    jobs = [(r["order"], firm_of(r), r["timeseries"]["adopters"],
+    jobs = [(r["order"], firm_of(r), at_nominal(r)["timeseries"]["adopters"],
              r["doe"]["adopters"], installation(r)["adopters"], tuple(years), z_star, window)
             for r in summary["per_order"]]
     with ProcessPoolExecutor(max_workers=workers, initializer=_init_worker) as ex:
@@ -343,7 +383,9 @@ def foresight(years, z_star: float, window_days: int | None = None, workers: int
     med = lambda xs: float(np.median(xs))
     measures = ("static", "timeseries", "fixed_cap", "doe") + \
         (("doe_installation",) if all("doe_installation" in r for r in summary["per_order"]) else ())
-    published = {m: med([r[m]["kw_ac"] for r in summary["per_order"]]) for m in measures}
+    # the static and the hourly study at the nominal MV voltage, which the envelopes are computed at
+    published = {m: med([(at_nominal(r) if m in ("static", "timeseries") else r)[m]["kw_ac"]
+                         for r in summary["per_order"]]) for m in measures}
     climatological_kw = med([r["kw_ac"] for r in rows])
     inst = [r["installation"] for r in rows]
     inst_kw = med([r["kw_ac"] for r in inst])
@@ -353,9 +395,9 @@ def foresight(years, z_star: float, window_days: int | None = None, workers: int
     per_order = []
     for r in summary["per_order"]:
         row = {k: v for k, v in by_order[r["order"]].items() if k != "exceedance_per_year"}
-        per_order.append({**row, "doe_kw": r["doe"]["kw_ac"], "static_kw": r["static"]["kw_ac"],
-                          "timeseries_kw": r["timeseries"]["kw_ac"],
-                          "kw_minus_timeseries": row["kw_ac"] - r["timeseries"]["kw_ac"]})
+        per_order.append({**row, "doe_kw": r["doe"]["kw_ac"], "static_kw": at_nominal(r)["static"]["kw_ac"],
+                          "timeseries_kw": at_nominal(r)["timeseries"]["kw_ac"],
+                          "kw_minus_timeseries": row["kw_ac"] - at_nominal(r)["timeseries"]["kw_ac"]})
         per_order[-1]["installation"] = {**row["installation"], "doe_kw": installation(r)["kw_ac"]}
     _write("foresight.json", {
         "years": list(years), "z_star_pct": z_star, "window_days": window,
@@ -385,7 +427,7 @@ def foresight(years, z_star: float, window_days: int | None = None, workers: int
         "kw_ac_stats": {"climatological": spread([r["kw_ac"] for r in rows])},
         "median_adopters": {"climatological": med([r["adopters"] for r in rows]),
                             "doe": med([r["doe"]["adopters"] for r in summary["per_order"]]),
-                            "static": med([r["static"]["adopters"] for r in summary["per_order"]])},
+                            "static": med([at_nominal(r)["static"]["adopters"] for r in summary["per_order"]])},
         "foresight_premium_kw": published["doe"] - climatological_kw,
         "violation_hours": int(sum(r["violation_hours"] for r in rows)),
         "planning_full_year_violations": int(sum(r["planning_full_year_violations"] for r in rows)),
@@ -525,7 +567,7 @@ def intraday(years, z_star: float, window_days: int | None = None, workers: int 
     from . import intraday as intra
     from .delivery import resolution as delivery_resolution
     from .delivery import terms as delivery_terms
-    from .run import _init_worker, background_masks, firm_of, spread
+    from .run import _init_worker, at_nominal, background_masks, firm_of, spread
     from .run import model as get_model
     window = forecast.WINDOW_DAYS if window_days is None else window_days
     gates, lag = intra.gates_and_lag()
@@ -556,7 +598,7 @@ def intraday(years, z_star: float, window_days: int | None = None, workers: int 
     jobs = []
     for scheme in schemes.values():
         for r in summary["per_order"]:
-            mts = r["timeseries"]["adopters"]
+            mts = at_nominal(r)["timeseries"]["adopters"]
             da = fs_by.get(r["order"])
             lo = da["adopters"] if da else mts
             lo_i = da["installation"]["adopters"] if da and "installation" in da else mts
@@ -566,7 +608,7 @@ def intraday(years, z_star: float, window_days: int | None = None, workers: int 
         all_rows = list(ex.map(_intraday_case, jobs))
 
     med = lambda xs: float(np.median(xs))
-    hourly = med([r["timeseries"]["kw_ac"] for r in summary["per_order"]])
+    hourly = med([at_nominal(r)["timeseries"]["kw_ac"] for r in summary["per_order"]])
     published = {"timeseries": hourly, "doe": med([r["doe"]["kw_ac"] for r in summary["per_order"]]),
                  "doe_installation": med([installation(r)["kw_ac"] for r in summary["per_order"]])}
     dayahead = ({"aggregate": fs["median_kw"].get("climatological"),
@@ -602,7 +644,7 @@ def intraday(years, z_star: float, window_days: int | None = None, workers: int 
         for r in summary["per_order"]:
             row = {k: v for k, v in by_order[r["order"]].items() if k not in ("exceedance_per_year", "scheme")}
             da = fs_by.get(r["order"])
-            per_order.append({**row, "timeseries_kw": r["timeseries"]["kw_ac"], "doe_kw": r["doe"]["kw_ac"],
+            per_order.append({**row, "timeseries_kw": at_nominal(r)["timeseries"]["kw_ac"], "doe_kw": r["doe"]["kw_ac"],
                               "dayahead_adopters": int(da["adopters"]) if da else None,
                               "dayahead_kw": da["kw_ac"] if da else None})
         out = {"variant": name, "scheme": scheme, **agg, "installation": inst,
@@ -728,22 +770,36 @@ def overinstallation(workers: int = 4) -> None:
 # ------------------------------------------------------------------- consumption, hour by hour
 
 def _consumption_order(args) -> dict:
-    """How many new devices of one kind one adoption order carries (hosting.ts_import_adopters)."""
+    """How many new devices of one kind one adoption order carries (hosting.ts_import_adopters), at
+    the low end of the MV band; `charging` is the start rule of new chargers."""
     warnings.filterwarnings("ignore")
-    o, device, years, flat_kw = args
-    from .run import background_masks, model
-    m = model()
+    o, device, years, flat_kw = args[:4]
+    charging = args[4] if len(args) > 4 else "on_arrival"
+    from .run import background_masks
+    m = _import_model()
     hp, ev = background_masks(m.C)
     t0 = time.perf_counter()
-    k = hosting.ts_import_adopters(m, adoption_order(o, m.C), device, hp, ev, years, flat_kw=flat_kw)
-    return {"order": o, "device": device, "adopters": int(k), "seconds": time.perf_counter() - t0}
+    # the search's count, then every hour of the record solved at it (one fewer until it holds)
+    k, stepped = hosting.verified_import_adopters(m, adoption_order(o, m.C), device, hp, ev, years, flat_kw=flat_kw,
+                                                  charging=charging)
+    return {"order": o, "device": device, "charging": charging, "flat_kw": flat_kw, "adopters": int(k),
+            "stepped_back": int(stepped), "seconds": time.perf_counter() - t0}
+
+
+def _import_model() -> NetModel:
+    """The model consumption is computed on: the low end of the MV band, where the voltage drop and
+    the currents are both at their worst (as a study's station does; finding P5 of the review)."""
+    from .run import band_models
+
+    models = band_models()
+    return models[min(models)]
 
 
 def _consumption_nodal(args) -> dict:
     warnings.filterwarnings("ignore")
     years, = args
-    from .run import background_masks, model
-    m = model()
+    from .run import background_masks
+    m = _import_model()
     hp, ev = background_masks(m.C)
     t0 = time.perf_counter()
     return {"timeseries_kw": hosting.nodal_import_hc_ts(m, hp, ev, years),
@@ -775,11 +831,34 @@ def consumption(years, n_orders: int, workers: int = 4) -> None:
     cust = customers()
     C = len(cust)
     hp, ev = background_masks(C)
+    from ..profiles.ev import CHARGING_RULES
+
+    # new chargers by when they charge: the static convention (each at a share of its rating in
+    # every hour), and the cars' own sessions under each start rule
+    coincidence = float(A("static_ev_coincidence"))
+    night = [rule for rule in CHARGING_RULES if rule != "on_arrival"]
     jobs = [(o, d, years, flat_kw) for d in hosting.IMPORT_DEVICES for o in range(n_orders)]
+    jobs += [(o, "ev", years, flat_kw, rule) for rule in night for o in range(n_orders)]
+    if abs(coincidence - 1.0) > 1e-9:
+        jobs += [(o, "flat", years, flat_kw * coincidence) for o in range(n_orders)]
     with ProcessPoolExecutor(max_workers=max(1, workers), initializer=_init_worker) as ex:
         nodal = ex.submit(_consumption_nodal, (years,))
-        rows = list(ex.map(_consumption_order, jobs))
+        every = list(ex.map(_consumption_order, jobs))
         nodal = nodal.result()
+    # the three devices as before: a new charger on arrival, a heat pump, a flat load of the rating
+    rows = [r for r in every if r["charging"] == "on_arrival" and abs(r["flat_kw"] - flat_kw) < 1e-9]
+
+    def scenario(key: str, mine: list[dict], text: str, **more) -> dict:
+        return {"key": key, "text": text, **more, "adopters": spread([r["adopters"] for r in mine]),
+                "per_order": [{"order": r["order"], "adopters": r["adopters"]} for r in mine]}
+
+    static_rows = [r for r in every if r["device"] == "flat" and abs(r["flat_kw"] - flat_kw * coincidence) < 1e-9]
+    charging = [scenario("static_convention", static_rows,
+                         "every new charger at a fixed share of its rating in every hour, the static study's "
+                         "convention", coincidence=coincidence, kw_per_charger=flat_kw * coincidence)]
+    for rule in ("night_start", "on_arrival", "night_spread"):
+        mine = [r for r in every if r["device"] == "ev" and r["charging"] == rule]
+        charging.append(scenario(rule, mine, CHARGING_RULES[rule]))
     has = {"ev": ev, "hp": hp, "flat": np.zeros(C, dtype=bool)}
     device_kw = {"ev": flat_kw, "hp": None, "flat": flat_kw}
     devices = {}
@@ -807,10 +886,75 @@ def consumption(years, n_orders: int, workers: int = 4) -> None:
                   "static_hour": {"year": winter["year"], "hour": winter["hour"]}},
         "nodal_kw": {"timeseries": spread(nodal["timeseries_kw"]), "static": spread(nodal["static_kw"])},
         "devices": devices,
+        # the capacity for new chargers by when they charge: the same network, the same charger and
+        # the same energy per car, so what moves the count is the behaviour assumed (finding P6)
+        "mv_pu": float(_import_model().vm_slack),
+        # every count was solved on every hour of every weather year; `stepped_back` counts those the
+        # full check lowered below what the search's screens had found
+        "verification": {"every_hour_solved": True, "counts": len(every),
+                         "stepped_back": int(sum(1 for r in every if r["stepped_back"]))},
+        "ev_charging": {"charger_kw": flat_kw, "existing": int(ev.sum()), "candidates": int(C - ev.sum()),
+                        "scenarios": charging, "night_load": night_load_note()},
     })
     log.info("consumption: nodal median %.1f kW hourly vs %.1f kW static; EV chargers median %.0f",
              float(np.median(nodal["timeseries_kw"])), float(np.median(nodal["static_kw"])),
              devices["ev"]["adopters"]["median"])
+
+
+def pv_peak(years) -> dict:
+    """How close the modelled solar comes to what the static study assumes, over the record: the
+    highest output of the whole fleet (every roof with its system) as a share of the sum of its AC
+    ratings, which the static study puts at 100 %; the best roof's highest output per kWp against the
+    level its inverter clips at; and how often an inverter clips. The difference between the two
+    studies starts here, so the method page says it (finding P3 of the review of 8-12-2026)."""
+    cust = customers()
+    kwp = cust["kwp"].to_numpy(dtype=float)
+    cap = doe.customer_caps()
+    clip = 1.0 / float(A("pv_dc_ac_ratio"))
+    best = fleet = 0.0
+    clipped = hours_any = hours = 0
+    when = None
+    for y in years:
+        per_kwp = year_profiles(y)["pv_per_kwp"].astype(float)
+        ac = np.minimum(np.minimum(per_kwp, clip) * kwp[:, None], cap[:, None])
+        total = ac.sum(axis=0)
+        h = int(np.argmax(total))
+        if total[h] > fleet:
+            fleet, when = float(total[h]), {"year": int(y), "hour": h}
+        best = max(best, float(per_kwp.max()))
+        at_cap = ac >= cap[:, None] - 1e-6
+        at_cap &= cap[:, None] > 0
+        clipped += int(at_cap.sum())
+        hours_any += int(at_cap.any(axis=0).sum())
+        hours += ac.shape[1]
+    return {"years": [int(y) for y in years], "fleet_peak_kw": fleet, "fleet_ac_rating_kw": float(cap.sum()),
+            "fleet_peak_share": fleet / float(cap.sum()) if cap.sum() > 0 else None, "fleet_peak_at": when,
+            "best_roof_kw_per_kwp": best, "inverter_clip_kw_per_kwp": clip,
+            "clipped_customer_hours": clipped, "hours_with_clipping": hours_any, "hours": hours,
+            "peak_losses_pct": float(A("pv_peak_losses_pct")), "energy_losses_pct": float(A("pv_system_losses_pct")),
+            "wind_speed_ms": float(A("pv_wind_speed_ms"))}
+
+
+def night_load_note() -> dict | None:
+    """How low the synthetic households' night is against the measured area profile, from the
+    validation of the household shape (validation/household_shape.json, written with the profiles):
+    the mean of the night hours of the mean day as a share of the day's mean, simulated and measured.
+    Night-time charging counts stand on that load, so the consumption capacity carries it (finding
+    P10 of the review of 8-12-2026). None where there is no measured profile to compare with."""
+    from ..paths import processed_ro
+
+    path = processed_ro("validation", "household_shape.json")       # written with the profiles
+    shape = json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+    if not shape or not shape.get("hour_of_day_sim") or not shape.get("hour_of_day_real"):
+        return None
+    night = [23, 0, 1, 2, 3, 4]
+    sim, real = shape["hour_of_day_sim"], shape["hour_of_day_real"]
+    return {"hours": night, "simulated_share_of_mean": float(np.mean([sim[h] for h in night])),
+            "measured_share_of_mean": float(np.mean([real[h] for h in night])),
+            "floor_kw": float(A("household_base_load_floor_kw")),
+            "note": "the measured profile is the area's profile-settled small customers and includes electric "
+                    "heating, so the two are not the same population; the synthetic night is still low, and the "
+                    "night-time rows are optimistic until meter readings or a floor are used"}
 
 
 # ------------------------------------------------------------------- what the phase record is worth
@@ -937,11 +1081,19 @@ def scenarios_2030(o: int, ms_static: int, year: int, quick: bool, workers: int 
 
 def request_baselines(years, envelopes: bool = True) -> None:
     """The grid states a request meets, for every weather year: today's (the static study's houses)
-    and, with the envelopes, the envelope scenario's."""
+    at each end of the MV band, which is what a project's requests are checked against (finding P5
+    of the review of 8-12-2026: generation at both ends, consumption at the low one, as a study's
+    cases); and, at the nominal MV voltage, today's and, with the envelopes, the envelope scenario's,
+    for the experimental envelope view."""
     from . import request
-    from .run import background_masks, model
+    from .run import background_masks, band_models, model
     m = model()
     hp, ev = background_masks(m.C)
+    if processed("results", "hourly.json").exists():
+        for e, mm in band_models().items():
+            t0 = time.perf_counter()
+            request.precompute(mm, request.band_name("static", e), years, hp, ev)
+            log.info("request baseline static at %.2f pu (%.0f s)", e, time.perf_counter() - t0)
     for name in request.PUBLISHED if envelopes else ("static",):
         t0 = time.perf_counter()
         request.precompute(m, name, years, hp, ev)
@@ -1037,8 +1189,14 @@ def validation() -> None:
                                "t_filled_hours": int(w["t_filled"].sum())})
     cust = customers()
     per_kwp = year_profiles(cfg.reference_year)["pv_per_kwp"]
-    out["pv_yield_kwh_per_kwp"] = {"median": float(np.median(per_kwp.sum(axis=1))), "min": float(per_kwp.sum(axis=1).min()),
-                                   "max": float(per_kwp.sum(axis=1).max()), "year": cfg.reference_year}
+    from ..profiles.pv import energy_factor
+
+    # a year's energy: the hourly power of the capacity studies on the year's losses
+    yearly = per_kwp.sum(axis=1) * energy_factor()
+    out["pv_yield_kwh_per_kwp"] = {"median": float(np.median(yearly)), "min": float(yearly.min()),
+                                   "max": float(yearly.max()), "year": cfg.reference_year,
+                                   "energy_factor": float(energy_factor())}
+    out["pv_peak"] = pv_peak(cfg.weather_years)
     meta = pd.read_parquet(processed("households", "pool_meta.parquet"))
     info = json.loads(processed("households", "pool_info.json").read_text(encoding="utf-8"))
     out["households"] = {"n_pool": int(len(meta)), "mean_kwh": float(meta.annual_kwh.mean()),

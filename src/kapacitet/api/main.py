@@ -232,6 +232,7 @@ _WRITTEN_BY = {
     "zcurve.json": "compute --part envelopes",
     "national.json": "compute --stage extra --only national",
     "hourly.json": "compute --stage extra --only hourly",
+    "report_data.json": "compute --stage extra --only hourly",
     "scenarios.json": "compute --stage extra --only scenarios",
     "tornado.json": "compute --stage extra --only tornado",
     "mv_band.json": "compute --stage extra --only mvband",
@@ -267,6 +268,8 @@ _WRITTEN_BY = {
 # web/src/lib/i18n. tests/test_messages.py holds both languages to these templates.
 API_ERRORS = {
     "method_profile": "the method profile cannot be used: {detail}",
+    "report_language": "the report is written in one of: {languages}",
+    "report_pdf_unavailable": "the PDF report needs ReportLab, the report extra of the installation",
     "feature_off": "{feature} is switched off on this installation (KAPACITET_FEATURES)",
     "no_reinforcement_case": "the reinforcement is priced for a 0.63 MVA unit, and this network's sensitivity "
                              "has no such case",
@@ -864,6 +867,8 @@ def _network(stamp: tuple) -> dict:
         processed("results", "hourly.json"), records.folder() / "cache" / "hourly" / "hourly.json") if p.exists()), None)
     by_static = set(hourly_doc["static_cids"]) if hourly_doc else set()
     by_hourly = set(hourly_doc["hourly_cids"]) if hourly_doc else set()
+    # houses a static method admits that some hour of the record does not carry (a lenient profile)
+    by_static_only = set(hourly_doc.get("static_only_cids") or []) if hourly_doc else set()
     nodal = result("nodal.json") if processed("results", "nodal.json").exists() else None
     # the import side of each house checked over every hour of every weather year, beside the
     # static one of nodal.json (consumption.json, with its own customer order)
@@ -905,7 +910,8 @@ def _network(stamp: tuple) -> dict:
                           "tilt": _num(c.tilt), "east_west": bool(c.east_west), "feeder": int(c.feeder),
                           "dist_m": _num(c.dist_m), "lon": _num(c.lon), "lat": _num(c.lat),
                           "pv_status": "firm" if c.cid in firm else ("nonfirm" if c.cid in nonfirm else "none"),
-                          "hourly_status": ("static" if c.cid in by_static else "hourly" if c.cid in by_hourly else "none")
+                          "hourly_status": ("static_only" if c.cid in by_static_only else "static" if c.cid in by_static
+                                            else "hourly" if c.cid in by_hourly else "none")
                           if hourly_doc else None,
                           "nodal_pv_kw": float(nodal["pv_kw"][int(c.cid)]) if nodal else None,
                           "nodal_import_kw": float(nodal["import_kw"][int(c.cid)]) if nodal else None,
@@ -1002,7 +1008,9 @@ def hourly_files() -> dict[str, Path]:
         fresh = stamp.exists() and stamp.read_text(encoding="utf-8").strip() == made_from
         if not (fresh and all(p.exists() for p in mine.values())):
             _engine()               # the model and the masks, built once under the engine's own lock
-            doc, state = hourly.compute(json.loads(summary.read_text(encoding="utf-8")))
+            # without the whole-record check: an answer in seconds for a network computed before
+            # the hourly deployment was part of a build (a build writes it, with that check)
+            doc, state = hourly.compute(json.loads(summary.read_text(encoding="utf-8")), record=False)
             hourly.write(doc, state, cache)
             write_text_atomic(stamp, made_from)
     return mine
@@ -1013,16 +1021,21 @@ def request_baselines() -> dict:
     """Who is connected in each grid situation a request can meet (engine/request.py): today's, and
     the envelope scenario's where it is computed. The request screen paints its map from these, so
     the houses it shows are the ones the evaluation meets."""
-    out = {}
+    from ..engine import request as rq
+
+    out, files = {}, []
+    band = request_band()
     for name in ("static", "doe"):
-        p = processed("request", f"{name}.json")
+        # over the MV band, today's grid is the one the band's baselines hold (the same houses at each end)
+        at = rq.band_name(name, band[0]) if band is not None and name == "static" else name
+        p = processed("request", f"{at}.json")
         if p.exists() and (name != "doe" or features.on("envelopes")):
             b = json.loads(p.read_text(encoding="utf-8"))
             out[name] = {k: b.get(k, []) for k in ("pv_cids", "firm_cids", "nonfirm_cids")}
+            files.append(p)
     if not out:
         raise not_computed("request/static.json")
-    return with_prov(out, "synthetic_grid", files=[p for p in (processed("request", "static.json"), processed("request", "doe.json"))
-                                                    if p.exists()])
+    return with_prov(out, "synthetic_grid", files=files)
 
 
 @app.get(f"{API}/hourly", tags=["hosting"])
@@ -1400,6 +1413,64 @@ def _engine() -> dict:
         return _ENGINE
 
 
+def request_band() -> tuple[float, float] | None:
+    """The MV band a project's requests are checked over, as (low, high): generation at both ends,
+    consumption at the low one, each end on its own model and its own grid (engine/request.check;
+    finding P5 of the review of 8-12-2026), so that a request meets the limits the published capacity
+    was computed with. None where they are checked on the one model at the nominal MV voltage: with
+    the envelopes on, an experimental module computed there, and in a data folder whose baselines at
+    the band's ends were never computed (a build from before this; `compute --stage extra --only
+    requests` writes them)."""
+    from ..engine import hosting
+    from ..engine import request as rq
+
+    if features.on("envelopes"):
+        return None
+    try:
+        ends = hosting.band_ends()
+    except (KeyError, ValueError):
+        return None
+    if not all(processed("request", f"{rq.band_name('static', e)}.json").exists() for e in ends):
+        return None
+    return float(ends[0]), float(ends[-1])
+
+
+def request_models():
+    """What a decision is verified on: the model at each end of the band ({end: model}) where
+    requests are checked over it (`request_band`), else the one model."""
+    from ..engine import request as rq
+
+    band = request_band()
+    if band is None:
+        return _engine()["model"]
+    return {e: rq.model_at(e) for e in sorted(set(band))}
+
+
+def _brief_end(result: dict) -> dict:
+    """What one end of the band contributed to an answer, without its hourly profiles."""
+    risk = {k: v for k, v in (result.get("risk") or {}).items() if k != "histogram"}
+    return {"static": result.get("static"), "verification": result.get("verification"), "risk": risk,
+            "summary": result.get("summary"), "per_year": result.get("per_year")}
+
+
+def evaluate_request(body: "RequestIn", ctx=None, emit=None, check=None) -> dict:
+    """One request evaluated as this installation evaluates them: over the MV band (`request_band`),
+    or on the one model. `ctx` is what `_context_for` gave: None for a published baseline, the queue's
+    context, or, over the band, the queue's context at each end."""
+    from ..engine import request as rq
+
+    eng = _engine()
+    band = request_band()
+    if band is not None and body.baseline in ("static", "queue"):
+        out = rq.check(body.engine_request(), eng["hp"], eng["ev"], band, name="static",
+                       contexts=ctx if isinstance(ctx, dict) else None, cancel=check, emit=emit)
+        return {**out["result"], "mv_ends": {k: _brief_end(v) for k, v in out["by_end"].items()}}
+    here = rq.Context(body.baseline) if ctx is None else ctx
+    if check is not None:
+        here = dataclasses.replace(here, check=check)
+    return rq.evaluate(eng["model"], body.engine_request(), eng["hp"], eng["ev"], emit=emit, ctx=here)
+
+
 def warm_up_enabled() -> bool:
     """The warm-up runs unless KAPACITET_WARM=0. The tests turn it off: a test server's warm-up
     outlives its test and would fill the caches of the next module's network (kapacitet/cache.py)."""
@@ -1444,7 +1515,7 @@ def _warm() -> None:
             year_profiles(y)
         if not current():
             return
-        rq.evaluate(eng["model"], rq.Request(cid=0, pv_kwp=5.0, baseline="static"), eng["hp"], eng["ev"])
+        evaluate_request(RequestIn(cid=0, pv_kwp=5.0, baseline="static"))
         log.info("engine warm")
     except Exception as exc:  # pragma: no cover
         log.warning("warm-up failed: %s", exc)
@@ -1489,9 +1560,7 @@ def _evaluation(body: RequestIn, ctx=None, save: bool = True, source: str = "dso
                 if stage != "done":
                     sp.stage(stage, payload.get("ms"))
 
-            eng = _engine()
-            here = rq.Context(body.baseline, check=check) if ctx is None else dataclasses.replace(ctx, check=check)
-            result = rq.evaluate(eng["model"], body.engine_request(), eng["hp"], eng["ev"], emit=emit, ctx=here)
+            result = evaluate_request(body, ctx, emit=emit, check=check)
             check()       # stopped while the last stage ran: the late answer is dropped, nothing is saved
         job["result"] = result
         if save:
@@ -1528,6 +1597,19 @@ def _context_for(body: RequestIn):
     from ..engine import queue as qu
     if _queue_busy():
         raise api_error(409, "queue_busy")
+    band = request_band()
+    if band is not None:
+        # over the MV band: the grid the queue has left at each end
+        try:
+            ctxs = qu.band_contexts(sorted(set(band)))
+        except FileNotFoundError as exc:
+            # approvals taken on the one model, before requests were checked over the band
+            raise queue_refusal(409, qu.QueueError("band_states_missing")) from exc
+        if not ctxs:
+            raise api_error(409, "queue_empty")
+        if any(body.cid in c.overrides for c in ctxs.values()):
+            raise queue_refusal(422, qu.QueueError("already_approved"))
+        return ctxs
     ctx = qu.context()
     if ctx is None:
         raise api_error(409, "queue_empty")
@@ -1564,7 +1646,11 @@ _REQUEST_SOURCES = ("smhi_strang", "smhi_metobs", "elprisetjustnu", "osm", "synt
 def _request_files(baseline: str | None = None) -> list[Path]:
     """What a live assessment is computed against: the request baselines and the showcase, and,
     against the queue, the queue's decisions and the grid states its approvals left."""
-    files = [p for p in (processed("request", "static.json"), processed("request", "doe.json"),
+    from ..engine import request as rq
+
+    band = request_band()
+    at_ends = [processed("request", f"{rq.band_name('static', e)}.json") for e in sorted(set(band or ()))]
+    files = [p for p in (*at_ends, processed("request", "static.json"), processed("request", "doe.json"),
                          result_path("showcase.json"), result_path("hourly.json")) if p.exists()]
     if baseline == "queue":
         from ..engine import queue as qu
@@ -1598,14 +1684,16 @@ def evaluate_record(request: dict) -> dict:
     from ..engine import request as rq
 
     body = RequestIn(**request)
-    ctx = qu.context() if body.baseline == "queue" else None
-    eng = _engine()
+    band = request_band()
+    ctx = None
+    if body.baseline == "queue":
+        ctx = qu.band_contexts(sorted(set(band))) if band is not None else qu.context()
     with _observed(body, "rule") as sp:
         def emit(stage: str, payload: dict) -> None:
             if stage != "done":
                 sp.stage(stage, payload.get("ms"))
 
-        return rq.evaluate(eng["model"], body.engine_request(), eng["hp"], eng["ev"], ctx=ctx, emit=emit)
+        return evaluate_request(body, ctx, emit=emit)
 
 
 def _job_id(job_id: str) -> str:
@@ -1863,7 +1951,7 @@ def _decision(job: dict, body: DecisionIn, rec: dict, who: dict | None) -> None:
 
     try:
         eng = _engine()
-        item = qu.decide(eng["model"], eng["hp"], eng["ev"], rec, body.decision, body.note, emit=emit,
+        item = qu.decide(request_models(), eng["hp"], eng["ev"], rec, body.decision, body.note, emit=emit,
                          decided_by=body.decided_by, actor=who)
         # the application this answers, if any, is decided with it
         inbox.link_decision(rec["id"], body.decision, float(item.get("pv_kw", 0.0) or 0.0), body.application)

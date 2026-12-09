@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bindingLimit, curveMarks, hourlyVerdict, staticNoteKey, uncontrolledPasses, type Verification } from "./verdicts";
+import { bindingLimit, curveMarks, hourlyGain, hourlyVerdict, staticIsStrict, staticNoteKey, uncontrolledPasses, type Verification } from "./verdicts";
 
 // The reference network: without control the envelope deployment overloads the transformer 148 h
 // while the voltage stays below its limit (results/showcase.json, 6 Nov 2026).
@@ -75,5 +75,44 @@ describe("the hourly study's verdict on a request", () => {
   it("never connects an answer without years", () => {
     expect(hourlyVerdict(undefined).fits).toBe(false);
     expect(hourlyVerdict([]).fits).toBe(false);
+  });
+});
+
+describe("the hourly study's gain over the static one", () => {
+  const row = (s: number, h: number) => ({ static: { kw_ac: s }, timeseries: { kw_ac: h } });
+
+  it("is a range over the adoption orders, with its median", () => {
+    const g = hourlyGain([row(200, 300), row(100, 110), row(400, 800), row(250, 350)])!;
+    expect(g.n).toBe(4);
+    expect(g.lo).toBeCloseTo(10, 9);
+    expect(g.hi).toBeCloseTo(100, 9);
+    expect(g.median).toBeCloseTo(45, 9);          // between +40 % and +50 %
+  });
+
+  it("is negative where the static method admits more than the record carries", () => {
+    const g = hourlyGain([row(687, 595), row(600, 590), row(500, 480)])!;
+    expect(g.median).toBeLessThan(0);
+    expect(g.hi).toBeLessThan(0);
+  });
+
+  it("leaves out an order whose static study connects nothing, and says nothing without orders", () => {
+    expect(hourlyGain([row(0, 50), row(100, 150)])!.n).toBe(1);
+    expect(hourlyGain([])).toBeNull();
+    expect(hourlyGain(undefined)).toBeNull();
+    expect(hourlyGain([row(0, 0)])).toBeNull();
+  });
+});
+
+describe("which static study the gain is measured against", () => {
+  it("is the strict one by default: every system at its full rating, no criteria of the DSO's own", () => {
+    expect(staticIsStrict(undefined)).toBe(true);
+    expect(staticIsStrict({ pv_factor: 1, load_rule: "min_daytime_summer", max_loading_pct: 100, v_rise_limit_pct: null })).toBe(true);
+  });
+
+  it("is the DSO's own once its profile moves anything", () => {
+    expect(staticIsStrict({ pv_factor: 0.8 })).toBe(false);
+    expect(staticIsStrict({ max_loading_pct: 80 })).toBe(false);
+    expect(staticIsStrict({ v_rise_limit_pct: 3 })).toBe(false);
+    expect(staticIsStrict({ load_rule: "fixed_per_customer" })).toBe(false);
   });
 });

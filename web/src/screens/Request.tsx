@@ -753,6 +753,15 @@ const Result = memo(function Result({ res, year, lang, envelopes }: { res: any; 
                 {res.verification.hours_checked > 0 ? t("req.hourly.checked", { n: f(res.verification.hours_checked), year }) : t("req.verifiedNone")}
               </span>
             )}
+            {/* checked as the published capacity is: generation at both ends of the MV band,
+                consumption at the low one; the end that gives the answer is said */}
+            {Array.isArray(res.mv_band_pu) && (
+              <span className="caption-muted" data-band>
+                {pvReq && res.binding_mv_pu?.envelope != null
+                  ? t("req.band.generation", { lo: f(res.mv_band_pu[0], 2), hi: f(res.mv_band_pu[1], 2), at: f(res.binding_mv_pu.envelope, 2) })
+                  : t("req.band.consumption", { lo: f(res.mv_band_pu[0], 2), hi: f(res.mv_band_pu[1], 2) })}
+              </span>
+            )}
           </div>
         </div>
       )}

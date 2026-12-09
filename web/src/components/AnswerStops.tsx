@@ -18,6 +18,7 @@ import { Term } from "./Term";
 import { useApi } from "../lib/api";
 import { useFmt } from "../lib/format";
 import { useT } from "../lib/i18n";
+import { hourlyGain, staticIsStrict } from "../lib/verdicts";
 
 export interface Stops {
   staticKw: number;
@@ -37,7 +38,9 @@ export interface Stops {
 
 /** The three stops from a /hosting payload, or null while the payload lacks the headline. */
 export function heroStops(H: any): Stops | null {
-  const m = H?.summary?.measures;
+  // the envelope studies stand at the nominal MV voltage, and so do the two studies they are set
+  // against here (`nominal`); a summary from before the capacity moved to the MV band has one set
+  const m = H?.summary?.measures ? { ...H.summary.measures, ...(H.summary.nominal?.measures ?? {}) } : null;
   if (!m?.static || !m?.doe) return null;
   const ts: number = m.timeseries?.kw_ac?.median ?? m.static.kw_ac.median;
   const audited = H.foresight?.violation_hours === 0 && H.foresight?.planning_full_year_violations === 0;
@@ -68,11 +71,21 @@ export function CapacityStops() {
   const t = useT();
   const f = useFmt();
   const hosting = useApi<any>("/hosting");
-  const m = hosting.data?.data?.summary?.measures;
+  const summary = hosting.data?.data?.summary;
+  const m = summary?.measures;
   if (!m?.static || !m?.timeseries) return null;
   const s: number = m.static.kw_ac.median;
   const h: number = m.timeseries.kw_ac.median;
   const top = Math.max(s, h) || 1;
+  // the gain as a range over the adoption orders, with the static method it is measured against
+  const gain = hourlyGain(summary.per_order);
+  const def = summary.static_definition;
+  const pct = (v: number) => f(Math.abs(v));
+  const band: number[] | undefined = summary.mv_band_pu;
+  // the orders the high end of the band binds (the summary keys them by the voltage, as text)
+  const high = band && band.length > 1 ? band[band.length - 1] : null;
+  const highBinds: number = high == null ? 0
+    : Number(Object.entries(summary.binding_orders ?? {}).find(([k]) => Math.abs(Number(k) - high) < 1e-9)?.[1] ?? 0);
   return (
     <>
       <ol className="answer-stops" aria-label={t("cmp.stopsHourly")}>
@@ -88,7 +101,18 @@ export function CapacityStops() {
           <span className="as-note">{t("cmp.stop.hourlyNote")}</span>
         </li>
       </ol>
-      {s > 0 && <p className="answer-ratio" data-stop="ratio">{t("cmp.ratioHourly", { r: f(h / s, 1) })}</p>}
+      {gain && (
+        <p className={gain.median >= 0 ? "answer-ratio" : "answer-ratio is-less"} data-stop="ratio">
+          {t(gain.median >= 0 ? "cmp.gain" : "cmp.gain.less", { med: pct(gain.median), lo: f(gain.lo), hi: f(gain.hi), n: gain.n })}
+        </p>
+      )}
+      <p className="answer-basis" data-stop="basis">
+        {staticIsStrict(def) ? t("cmp.gain.strict") : t("cmp.gain.profile", { pv: f(def?.pv_factor ?? 1, 2) })}
+        {" "}
+        {band && band.length > 1
+          ? t("cmp.band", { lo: f(band[0], 2), hi: f(band[band.length - 1], 2), a: highBinds, n: summary.n_orders })
+          : band && band.length === 1 ? t("cmp.band.single", { v: f(band[0], 2) }) : null}
+      </p>
     </>
   );
 }

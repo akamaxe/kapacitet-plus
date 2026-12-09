@@ -620,15 +620,27 @@ source = "Dobos (2014), PVWatts Version 5 Manual, NREL/TP-6A20-62641 ('premium' 
 url = "https://www.nrel.gov/docs/fy14osti/62641.pdf"
 note = ""
 
+[pv_peak_losses_pct]
+value = 6.81
+unit = "%"
+tag = "library"
+label = "DC system losses that hold at the peak (mismatch, wiring, connections, LID, nameplate): the capacity studies"
+label_sv = "Systemförluster på DC-sidan som gäller vid toppeffekt (missanpassning, kablage, anslutningar, LID, märkeffektsavvikelse): kapacitetsstudierna"
+source = "The PVWatts v5 default losses without soiling (2 %), shading (3 %) and availability (3 %): 1 − 0.98·0.98·0.995·0.985·0.99 (pvlib.pvsystem.pvwatts_losses with those three at zero)"
+url = "https://www.nrel.gov/docs/fy14osti/62641.pdf"
+note = "The hourly power of every study of limits is computed with these: soiling, shading and availability lower a year's energy, not the output of a clean, unshaded, available system on a clear spring day, which is the hour that decides the capacity. With the energy losses the fleet never passed 78 % of its AC rating and the hourly capacity came out about 8 % higher (review of 8-12-2026, finding P3). Varied in the tornado chart."
+note_sv = "Timeffekten i varje studie av gränser beräknas med dessa: nedsmutsning, skuggning och tillgänglighet sänker årets energi, inte effekten från en ren, oskuggad och tillgänglig anläggning en klar vårdag, vilket är den timme som avgör kapaciteten. Med energiförlusterna nådde anläggningarna aldrig över 78 % av sin AC-märkeffekt och timkapaciteten blev omkring 8 % högre. Varieras i tornadodiagrammet."
+
 [pv_system_losses_pct]
 value = 14.08
 unit = "%"
 tag = "library"
-label = "DC system losses (soiling, shading, mismatch, wiring, LID, nameplate, availability)"
-label_sv = "Systemförluster på DC-sidan (nedsmutsning, skuggning, missanpassning, kablage, LID, märkeffektsavvikelse, tillgänglighet)"
+label = "DC system losses over a year (soiling, shading, mismatch, wiring, LID, nameplate, availability): energy and money"
+label_sv = "Systemförluster på DC-sidan över ett år (nedsmutsning, skuggning, missanpassning, kablage, LID, märkeffektsavvikelse, tillgänglighet): energi och pengar"
 source = "PVWatts v5 default losses (pvlib.pvsystem.pvwatts_losses)"
 url = "https://www.nrel.gov/docs/fy14osti/62641.pdf"
-note = ""
+note = "Applied to the energy a request yields and to every value in SEK, as the ratio (1 − these) / (1 − pv_peak_losses_pct) on the hourly power of the capacity studies. The energies of the experimental envelope module are sums of that hourly power and are not scaled."
+note_sv = "Tillämpas på energin som en ansökan ger och på varje värde i SEK, som kvoten (1 − dessa) / (1 − pv_peak_losses_pct) på kapacitetsstudiernas timeffekt. Energierna i den experimentella enveloppmodulen är summor av den timeffekten och skalas inte."
 
 [pv_inverter_eff]
 value = 0.96
@@ -652,14 +664,15 @@ note = "Snow cover would raise it in winter; negligible for summer hosting capac
 note_sv = "Snötäcke skulle höja värdet på vintern; försumbart för acceptansgränsen på sommaren."
 
 [pv_wind_speed_ms]
-value = 1.0
+value = 3.0
 unit = "m/s"
 tag = "team-assumption"
 label = "Wind speed for cell temperature"
 label_sv = "Vindhastighet för celltemperaturen"
-source = "Constant low wind (conservative for module temperature)"
+source = "Constant wind, no measurement used: a moderate breeze, chosen on the safe side for the network"
 url = ""
-note = ""
+note = "Wind cools the modules and raises their output: about 1.5 % more at full sun than at the 1 m/s used before, which was conservative for the energy and optimistic for the network. Measured wind at the site would replace it. Varied in the tornado chart."
+note_sv = "Vind kyler modulerna och höjer effekten: omkring 1,5 % mer vid full sol än vid de 1 m/s som användes tidigare, vilket var försiktigt för energin och optimistiskt för nätet. Uppmätt vind på platsen skulle ersätta värdet. Varieras i tornadodiagrammet."
 
 # ---------------------------------------------------------------- heat pumps
 [hp_specific_heat_kwh_m2]
@@ -1091,6 +1104,28 @@ label_sv = "Skalning av alla hushålls baslaster"
 source = "Base case 1.0 = 5 000 kWh/yr mean; varied ±20 % in the tornado chart"
 url = ""
 note = ""
+
+[household_base_load_floor_kw]
+value = 0.0
+unit = "kW"
+tag = "team-assumption"
+label = "Floor under each household's synthetic load (0: none)"
+label_sv = "Golv under varje hushålls syntetiska last (0: inget)"
+source = "Off by default: no sourced figure. A DSO sets its own in a study's [assumptions]; meter readings replace the synthetic load altogether"
+url = ""
+note = "The synthetic households draw far less at night than the measured Stockholm profile does (validation, household shape), which makes every night-time consumption figure optimistic. The measured profile includes electric heating, so it is no floor in itself."
+note_sv = "De syntetiska hushållen drar mycket mindre på natten än den uppmätta Stockholmsprofilen (validering, hushållens lastform), vilket gör varje siffra för förbrukning nattetid optimistisk. Den uppmätta profilen innehåller elvärme och är därför inget golv i sig."
+
+[static_ev_coincidence]
+value = 1.0
+unit = "× charger rating"
+tag = "team-assumption"
+label = "Share of its rating a new charger counts for in the static convention for consumption"
+label_sv = "Andel av märkeffekten som en ny laddare räknas med i den statiska konventionen för förbrukning"
+source = "Base case 1.0: every new charger at full power in every hour, the strictest convention; a DSO that applies a coincidence factor to chargers sets it in its method profile"
+url = ""
+note = "It moves the static-convention row of the consumption capacity only; the rows by charging behaviour simulate each car's own sessions."
+note_sv = "Det flyttar bara raden för den statiska konventionen i förbrukningskapaciteten; raderna per laddbeteende simulerar varje bils egna laddtillfällen."
 
 # ---------------------------------------------------------------- home batteries (connection requests)
 [battery_ac2bat_eff]

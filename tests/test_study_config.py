@@ -93,7 +93,7 @@ def test_an_override_names_a_known_key_its_unit_and_a_source():
 
 
 def test_an_override_that_would_change_nothing_in_a_station_is_refused():
-    for key, unit, words in (("cabinet_reach_m", "m", "network builder"), ("pv_system_losses_pct", "%", "fixed")):
+    for key, unit, words in (("cabinet_reach_m", "m", "network builder"), ("hp_cop_model", "", "fixed")):
         with pytest.raises(StudyConfigError) as err:
             parse({"assumptions": {key: {"value": 80.0, "unit": unit, "source": "x"}}})
         assert key in str(err.value) and words in str(err.value) and "change nothing" in str(err.value)

@@ -31,9 +31,10 @@ def test_the_levels_span_the_band_through_the_demos_own_level(overridden):
 
     assert A("mv_voltage_pu") == 1.00 and A("mv_voltage_band_pu") == [0.98, 1.06]
     assert run_extra.mv_band_levels() == [0.98, 1.00, 1.02, 1.04, 1.06]
-    # the tornado's MV case is the band's two ends, and nothing else in it moves the MV
+    # the tornado's MV case holds the MV at one value in place of the band: its two ends and the
+    # nominal voltage between them; nothing else in it moves the MV
     mv = [case for case in run_extra.tornado_cases() if case[3].get("vm_slack") is not None]
-    assert [(case[2], case[3]["vm_slack"]) for case in mv] == [("0.98 pu", 0.98), ("1.06 pu", 1.06)]
+    assert [(case[2], case[3]["vm_slack"]) for case in mv] == [("0.98 pu", 0.98), ("1.00 pu", 1.0), ("1.06 pu", 1.06)]
     assert all(case[0] == "mv_voltage" for case in mv)
 
     # a band whose ends are off the step keeps them, and still passes through the demo's level
@@ -57,7 +58,8 @@ def band(tiny_processed):
     with tiny_grid(tiny_processed):
         z_star = A("z_star_pct")
         order = run.analyze_order((0, synthetic_profiles.YEARS, z_star))
-        ms, k = order["static"]["adopters"], order["doe"]["adopters"]
+        # the envelope studies stand at the nominal MV voltage: their firm houses are that level's
+        ms, k = run.firm_of(order), order["doe"]["adopters"]
         out = run_extra.mv_band(0, ms, k, synthetic_profiles.YEARS, z_star, workers=1)
         path = processed("results", "mv_band.json")
         written = json.loads(path.read_text(encoding="utf-8"))
@@ -104,18 +106,30 @@ def test_capacity_rises_while_a_rating_binds_and_falls_once_the_voltage_does(ban
 
 
 def test_the_demos_level_is_the_order_and_the_tornado_base(band):
-    """The capacity at the demo's own level is the one published for the order (analyze_order,
-    hosting_summary.json) and the tornado's base case: the same searches on the same model."""
-    from kapacitet.engine import run_extra
+    """The capacity at the demo's own level is the one the order's row keeps for the nominal MV
+    voltage (analyze_order's `nominal`, which the envelope studies are set against) and the
+    tornado's own nominal figures: the same searches on the same model. The order's published
+    static and hourly capacity are the lower of the band's two ends, which the levels bracket."""
+    from kapacitet.engine import run, run_extra
 
     out, order = band["out"], band["order"]
     at = _level(out, out["base_pu"])
-    for measure in ("static", "timeseries", "doe"):
-        assert at[f"{measure}_adopters"] == order[measure]["adopters"], measure
-        assert at[f"{measure}_kw"] == pytest.approx(order[measure]["kw_ac"], rel=1e-12), measure
-    assert (out["firm"], out["adopters"]) == (order["static"]["adopters"], order["doe"]["adopters"])
+    nominal = run.at_nominal(order)
+    assert nominal["mv_pu"] == out["base_pu"]
+    for measure, row in (("static", nominal), ("timeseries", nominal), ("doe", order)):
+        assert at[f"{measure}_adopters"] == row[measure]["adopters"], measure
+        assert at[f"{measure}_kw"] == pytest.approx(row[measure]["kw_ac"], rel=1e-12), measure
+    assert (out["firm"], out["adopters"]) == (run.firm_of(order), order["doe"]["adopters"])
+    ends = [_level(out, v) for v in out["band_pu"]]
+    for measure in ("static", "timeseries"):
+        assert order[measure]["adopters"] == min(r[f"{measure}_adopters"] for r in ends), measure
     base = run_extra._tornado_case((("base", "Base case", "base", {}, {}), 0, synthetic_profiles.YEARS, band["z_star"]))
-    assert {key: base[key] for key in run_extra._MV_CAPACITY} == {key: at[key] for key in run_extra._MV_CAPACITY}
+    # the base case: the two studies over the band, the envelopes and their own reference at nominal
+    assert (base["static_adopters"], base["timeseries_adopters"]) == (order["static"]["adopters"],
+                                                                      order["timeseries"]["adopters"])
+    assert base["doe_adopters"] == at["doe_adopters"] and base["nominal"]["mv_pu"] == out["base_pu"]
+    assert {key: base["nominal"][key] for key in ("static_kw", "timeseries_kw", "static_adopters", "timeseries_adopters")} \
+        == {key: at[key] for key in ("static_kw", "timeseries_kw", "static_adopters", "timeseries_adopters")}
 
 
 def test_the_published_envelopes_hold_at_the_demos_level_only(band):

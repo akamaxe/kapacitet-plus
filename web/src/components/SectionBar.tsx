@@ -24,6 +24,11 @@ export function SectionBar({ sections, basis }: { sections: Section[]; basis?: R
   // nothing is current until a section reaches the line under the bar: at the top of the
   // screen the reader is looking at its answer, which is not one of the sections
   const [here, setHere] = useState<string | undefined>(undefined);
+  // the section the reader asked for by its button. A section near the end of a page cannot reach
+  // the reading line, so the line alone marked the one before it: pressing "Verification" lit
+  // "Consumption" (finding U4 of the review of 8-12-2026). The pressed one stays current while it
+  // is on screen and until the reader scrolls by hand.
+  const asked = useRef<string | undefined>(undefined);
 
   // The array is rebuilt on every render, so the effect keys off the ids themselves —
   // otherwise it would tear the scroll listener down and set it up again each time.
@@ -45,15 +50,29 @@ export function SectionBar({ sections, basis }: { sections: Section[]; basis?: R
       }
       // the last section is often too short to ever reach that line
       if (page.scrollTop + page.clientHeight >= page.scrollHeight - 4) cur = names[names.length - 1];
+      if (asked.current) {
+        const el = document.getElementById(asked.current);
+        const box = page.getBoundingClientRect();
+        const top = el?.getBoundingClientRect().top;
+        if (el && top !== undefined && top < box.bottom && el.getBoundingClientRect().bottom > box.top) cur = asked.current;
+        else asked.current = undefined;
+      }
       setHere(cur);
     };
     const onScroll = () => {
       if (!raf) raf = requestAnimationFrame(read);
     };
+    // the reader's own wheel, finger or key takes the bar back to following the page
+    const byHand = () => {
+      asked.current = undefined;
+    };
+    const hand = ["wheel", "touchstart", "keydown"] as const;
     page.addEventListener("scroll", onScroll, { passive: true });
+    for (const ev of hand) page.addEventListener(ev, byHand, { passive: true });
     read();
     return () => {
       page.removeEventListener("scroll", onScroll);
+      for (const ev of hand) page.removeEventListener(ev, byHand);
       cancelAnimationFrame(raf);
     };
   }, [ids]);
@@ -63,6 +82,8 @@ export function SectionBar({ sections, basis }: { sections: Section[]; basis?: R
     const page = bar.current?.closest<HTMLElement>(".page");
     if (!el || !page) return;
     const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    asked.current = id;
+    setHere(id);
     // scrollIntoView moves every scrollable ancestor, the window included, which lifts
     // the whole frame off the top of the screen. Only this screen's scroller should move.
     const top = page.scrollTop + el.getBoundingClientRect().top - page.getBoundingClientRect().top

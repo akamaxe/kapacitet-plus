@@ -39,3 +39,29 @@ describe("the consumption section's figures", () => {
     expect(broken.span).toBe("2025");
   });
 });
+
+describe("new chargers by when they charge", () => {
+  const by = (key: any, median: number) => ({ key, text: "", adopters: spread(median, median, median, median, median) });
+
+  it("are listed from the hardest way of charging to the easiest", () => {
+    const k = consumptionFigures({
+      ...REFERENCE,
+      ev_charging: {
+        charger_kw: 11, existing: 18, candidates: 102, night_load: null,
+        scenarios: [by("static_convention", 3), by("night_start", 16), by("on_arrival", 24.5), by("night_spread", 85)],
+      },
+    });
+    expect(k.charging.map((s) => s.key)).toEqual(["static_convention", "night_start", "on_arrival", "night_spread"]);
+    // whatever order the document gives them in
+    const shuffled = consumptionFigures({
+      ...REFERENCE,
+      ev_charging: { charger_kw: 11, existing: 18, candidates: 102, night_load: null,
+        scenarios: [by("night_spread", 85), by("static_convention", 3), by("on_arrival", 24.5)] },
+    });
+    expect(shuffled.charging.map((s) => s.adopters.median)).toEqual([3, 24.5, 85]);
+  });
+
+  it("are empty for results from before the counts were published per rule", () => {
+    expect(consumptionFigures(REFERENCE).charging).toEqual([]);
+  });
+});

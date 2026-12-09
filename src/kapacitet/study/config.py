@@ -63,7 +63,7 @@ METHOD_VERSION = "1.2.0"      # 1.1.0: the phases step (ingest/phase_id.py) is p
 # their networks are imported, and those no code reads, which document a value fixed in the code.
 BUILDER_ONLY = ("cabinet_max_services", "cabinet_reach_m", "cable_design_utilisation", "feeder_max_customers",
                 "fuse_thresholds_m2", "main_cable_type", "trafo_design_margin", "trafo_tap_pos", "trafo_types")
-DOCUMENTED_ONLY = ("hp_cop_model", "pv_system_losses_pct")
+DOCUMENTED_ONLY = ("hp_cop_model",)
 NOT_IN_A_STUDY = BUILDER_ONLY + DOCUMENTED_ONLY
 
 

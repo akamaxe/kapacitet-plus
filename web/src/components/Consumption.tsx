@@ -44,8 +44,37 @@ export function ConsumptionRegion({ c }: { c: ConsumptionDoc | undefined }) {
             <Tile label={t("cons.flat", { kw })} value={f(k.flat.adopters.median, 1)} unit={t("cons.unit.chargers")}
               note={t("cons.flatNote", { kw })} />
           </div>
-          {k.ratio !== null && (
-            <p className="cons-ratio">{t("cons.ratio", { x: f(k.ratio, 1), ev: f(k.ev.adopters.median, 1), flat: f(k.flat.adopters.median, 1) })}</p>
+          {/* the count of new chargers is a figure about behaviour as much as about the network: one
+              row per way of charging, hardest first, instead of one multiplier (review of 8-12-2026) */}
+          {k.charging.length > 0 && c.ev_charging && (
+            <section className="block stack">
+              <div className="block-head"><h3>{t("cons.by.title")}</h3></div>
+              <p className="caption">{t("cons.by.lead", { kw, now: f(c.ev_charging.existing) })}</p>
+              <table className="data">
+                <caption className="sr-only">{t("cons.by.title")}</caption>
+                <thead>
+                  <tr>
+                    <th>{t("cons.by.col")}</th><th className="r">{t("cons.tbl.median")}</th><th className="r">P10</th>
+                    <th className="r">P90</th><th className="r">{t("cons.tbl.minmax")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {k.charging.map((s) => (
+                    <tr key={s.key}>
+                      <td>{t(`cons.by.${s.key}`, { kw: f(s.kw_per_charger ?? c.ev_charging!.charger_kw, 1) })}</td>
+                      <td className="r">{f(s.adopters.median, 1)}</td><td className="r">{f(s.adopters.p10, 1)}</td>
+                      <td className="r">{f(s.adopters.p90, 1)}</td><td className="r">{f(s.adopters.min)}–{f(s.adopters.max)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {c.ev_charging.night_load && (
+                <p className="caption-muted">{t("cons.night", {
+                  sim: f(c.ev_charging.night_load.simulated_share_of_mean * 100),
+                  real: f(c.ev_charging.night_load.measured_share_of_mean * 100),
+                })}</p>
+              )}
+            </section>
           )}
           <p className="caption">{t("cons.nodal", {
             ts: f(k.nodal.timeseries.median, 1), lo: f(k.nodal.timeseries.p10, 1), hi: f(k.nodal.timeseries.p90, 1),
@@ -76,7 +105,11 @@ export function ConsumptionRegion({ c }: { c: ConsumptionDoc | undefined }) {
           </table>
         </>
       )}
-      <p className="source-line">{t("cons.source", { n: f(c.n_orders), years: f(c.years.length) })}</p>
+      <p className="source-line">
+        {t("cons.source", { n: f(c.n_orders), years: f(c.years.length) })}
+        {c.mv_pu != null && <> {t("cons.mv", { v: f(c.mv_pu, 2) })}</>}
+        {c.verification && <> {t("cons.verified", { n: f(c.verification.stepped_back), of: f(c.verification.counts) })}</>}
+      </p>
     </section>
   );
 }
