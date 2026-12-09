@@ -47,7 +47,7 @@ attestation() {
   fi
 }
 
-echo "Downloading the data of Kapacitet+ (about 250 MB)..."
+echo "Downloading the data of Kapacitet+ (about 400 MB)..."
 tmp=$(mktemp -d)
 if ! curl -fsSL --retry 3 --retry-delay 5 -o "$tmp/kapacitet-data.zip" "$URL"; then
   echo "The data could not be downloaded from $URL; the setup page will ask for kapacitet-data.zip."
