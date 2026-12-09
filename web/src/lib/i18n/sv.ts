@@ -2057,6 +2057,8 @@ const sv: Dict = {
   "start.col.name": "Projekt",
   "start.col.customers": "Kunder",
   "start.col.trafo": "Transformator",
+  "start.col.static": "Statisk studie",
+  "start.col.hourly": "Timstudie",
   "start.col.results": "Resultat",
   "start.help": "Hjälp",
   "start.manual": "Handbok (på svenska)",

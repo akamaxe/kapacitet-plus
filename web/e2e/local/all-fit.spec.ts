@@ -29,6 +29,6 @@ test("a network where everything fits is not said to fail, bind or need a reinfo
 
   await page.goto(`${BASE}/#/request?cid=0`);
   await expect(page.locator("main h1").first()).toBeVisible({ timeout: 60_000 });
-  await expect(page.locator("main")).toContainText("already allows all");
+  await expect(page.locator("main")).toContainText("already allows every one of them");
   await expect(page.locator("main")).not.toContainText("full for that method");
 });

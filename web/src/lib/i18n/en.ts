@@ -2056,6 +2056,8 @@ const en: Dict = {
   "start.col.name": "Project",
   "start.col.customers": "Customers",
   "start.col.trafo": "Transformer",
+  "start.col.static": "Static study",
+  "start.col.hourly": "Hourly study",
   "start.col.results": "Results",
   "start.help": "Help",
   "start.manual": "Manual (in Swedish)",

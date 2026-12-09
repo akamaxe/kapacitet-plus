@@ -199,6 +199,11 @@ export default function Start({ onKeys, onAbout }: {
     },
     { key: "customers", label: t("start.col.customers"), value: (p) => p.customers, numeric: true, cell: (p) => (p.customers === null ? "–" : f(p.customers)) },
     { key: "trafo", label: t("start.col.trafo"), value: (p) => p.summary.trafo_type },
+    // what a project is opened for: the solar it takes by each study, medians over the adoption orders
+    { key: "static", label: t("start.col.static"), unit: "kW", numeric: true, value: (p) => p.summary.static_kw,
+      cell: (p) => (p.summary.static_kw == null ? "–" : f(p.summary.static_kw)) },
+    { key: "hourly", label: t("start.col.hourly"), unit: "kW", numeric: true, value: (p) => p.summary.hourly_kw,
+      cell: (p) => (p.summary.hourly_kw == null ? "–" : f(p.summary.hourly_kw)) },
     {
       key: "results",
       label: t("start.col.results"),

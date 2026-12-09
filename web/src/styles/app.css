@@ -2089,7 +2089,7 @@ ol.list {
 .answer-ratio.is-less { color: var(--warning); }
 /* what the gain is measured against and over which MV voltages: the answer's own small print */
 .answer-ratio.is-same { color: var(--text-secondary); }
-.answer-basis { margin: var(--space-1) 0 0; font-size: var(--text-caption); color: var(--text-muted); max-width: 72ch; }
+.answer-basis { margin: var(--space-1) 0 0; font-size: var(--text-small); color: var(--text-secondary); max-width: 72ch; }
 /* the consumption section's one comparison, said as the answer's own ratio is */
 .cons-ratio { margin: 0; color: var(--good); font-weight: 600; }
 /* each stop's length against the bound, under its figure: pencil, the green solid to the low end

@@ -19,13 +19,24 @@ as four CSV tables or as CGMES ([Running it on someone else's network](#running-
 - **Consumption capacity.** The same search on the import side, for home chargers, heat pumps and
   constant loads, set against the static convention of counting each new device as a constant load
   of its rating.
-- **A connection request in seconds.** Solar, an EV charger or a heat pump at one address is run
-  through the static study and the hourly study: every weather year with all it asks for. A request
-  either study connects firm is approved in a queue that checks every weather year again with the
-  full power flow, and the next request meets the grid with it in place.
+- **A connection request in seconds.** Solar (the panels and the inverter's own rating), an EV
+  charger of any power, a heat pump or another main fuse at one address is run through the static
+  study and the hourly study: every weather year with all it asks for, at both ends of the MV
+  band. A fuse upgrade is set against the new load that connection point takes. A request either
+  study connects firm is approved in a queue that checks every weather year again with the full
+  power flow, and the next request meets the grid with it in place.
+- **The DSO's own criteria, and a run from the app.** The static method a DSO already trusts (its
+  solar factor, its summer load, its limits on loading and voltage rise) is stated in *Study
+  criteria…*; *Study > Run* computes the project again with it, in a process of its own with its
+  progress on screen, and every computation is kept as a case with what it was computed with.
+- **A report to file.** Each computation leaves a numbered PDF report, in Swedish and English: the
+  network, the criteria with their basis, the capacity order by order, the transformer's year, the
+  feeders, the most loaded sections, the consumption and the sensitivity
+  ([The capacity report](#the-capacity-report)).
 - **Many substations.** A study builds a DSO's stations, each in its own process, then collects,
   reviews, signs and publishes a quarter's run, from the start window or with `kapacitet study`
-  ([A study of many stations](#a-study-of-many-stations)).
+  ([A study of many stations](#a-study-of-many-stations)). Any substation opens as a project of its
+  own, with its map, its feeders and its requests.
 
 The dynamic operating envelopes, the Sweden screen, the 2030 scenarios and the applicant's portal
 stay in the code and are off unless an installation switches them on
@@ -422,10 +433,12 @@ Inside a project the frame is a workbench:
 - **The bar** carries the logo (which leads back to the start window), six menus, the open
   project's name (which opens its properties) and the search. *File* makes, opens, imports and
   exports projects and prints; *View* has the two screens that look at the network, the project
-  tree, the output window, full screen, the theme and the language; *Study* has the four studies
-  and *Computation status…*, which says what is computed for the project, when, and the command
-  that computes each part again (the heavy studies run from the command line, not from the
-  browser); *Results* has the annual report and the method; *Tools* has the search, the check of a
+  tree, the output window, full screen, the theme and the language; *Study* has the studies,
+  *Run…*, which computes the project's capacity again in a process of its own and shows the stage
+  it is on, *Study criteria…*, the DSO's static method and the limits both studies hold, and
+  *Computation status…*, which says what is computed for the project, when, and the command that
+  computes each part; *Results* has the method and *Study cases…*, every computation kept with its
+  settings and its report; *Tools* has the search, the check of a
   network export, the DSO's settings and the key sheet; *Help* has the tour, the manual and what
   the program is. The menus are walked with the arrow keys, and fold into one sheet on a narrow
   window.
@@ -435,8 +448,9 @@ Inside a project the frame is a workbench:
 - **The output window** keeps what the program did for you, with its time: an evaluation and its
   stages, a project opened or built, a file sealed, every notice. It is closed until you ask for it:
   **O**, or the last line in the status bar.
-- **The status bar** says whether the server answers and its version, the project and its year, what
-  is real and what is synthetic, the language (**EN**/**SV**) and the keys.
+- **The status bar** says whether the server answers and its version, a run that is computing and
+  its stage, the project and its year, what is real and what is synthetic, the language
+  (**EN**/**SV**) and the keys.
 
 **0** is the start window, **1**–**8** jump straight to a screen, Ctrl + arrow keys or
 PageUp/PageDown step through them, **F** toggles full screen and **?** lists every key.
@@ -636,6 +650,29 @@ downloads a browser; the end-to-end runs need `web/dist` built and the project's
 (`KAPACITET_PY`, or `.venv` by default). The map's binary layout is pinned from both sides by one
 golden file, `tests/fixtures/state_tiny.json`: the Python test encodes it and the Vitest test
 decodes it.
+
+## The capacity report
+
+Every computation of a project's capacity keeps its report beside its results
+(`data/processed/results/reports/<number>/`), as PDF in Swedish and in English, with `report.json`:
+what it was computed with and its three headline figures. The number is
+`KAP-<date of the computation>-<8 characters of the fingerprint of its inputs>`, and it is on every
+page; the fingerprint covers the network's tables, the assumptions, the DSO's method profile and
+the record (weather years and adoption orders). The same computation gives the same file byte for
+byte, so a report can be sealed by its hash.
+
+```bash
+python -m kapacitet report --format pdf --lang sv      # or --lang en; --format docx for Word
+```
+
+*File > Export report (.pdf)* downloads it, `GET /api/v1/report.pdf?lang=sv` serves it and
+`GET /api/v1/reports` lists the ones kept (*Results > Study cases…* in the app). The PDF needs
+ReportLab, the optional extra `report` (`pip install -e ".[report]"`); without it the report is
+DOCX only. One document model gives both files (`src/kapacitet/report/model.py`), and the report
+computes nothing: every figure is read from `data/processed/results/`, the year's figures from
+`report_data.json`, which the hourly deployment writes. It is a draft until a person signs it; the
+block of signatures is on its first page. No native speaker has reviewed the Swedish, and the
+report says so.
 
 ## Running it on someone else's network
 
