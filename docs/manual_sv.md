@@ -84,8 +84,8 @@ Inne i ett projekt ramas vyn in av fyra delar:
 - **Utdatafönstret** nederst: vad programmet har gjort för dig, med klockslag: en bedömning och
   dess steg, ett projekt som öppnas eller byggs, en fil som förseglas. Det är stängt tills du
   öppnar det med O eller med sista raden i statusraden.
-- **Statusraden**: om servern svarar, projektet och referensåret, vilka data som är verkliga och
-  vilka som är syntetiska, språk och tangenter.
+- **Statusraden**: om servern svarar, en körning som pågår och vilket steg den är på, projektet och
+  referensåret, vilka data som är verkliga och vilka som är syntetiska, språk och tangenter.
 
 ## Vyerna
 
@@ -117,6 +117,33 @@ e-post eller personnummer. Hushållet får en referenskod, och det är bara med 
 att följa. Portalen visar ert namn, er logotyp och er kontakt (se Inställningarna nedan). Länken
 *Öppna sökandeportalen* finns i Drift, under Ansökningar.
 
+## Kriterier, körning och studiefall
+
+**Studiens kriterier** (*Studie > Studiens kriterier…*, eller länken under siffrorna i Kapacitet) är
+det som båda studierna beräknas med. Den statiska metoden är nätbolagets egen och ändras här:
+solelens andel av märkeffekten i sommarbilden, hushållslasten då, den största spänningshöjningen i en
+anslutningspunkt och den högsta belastningen. De två sista gäller både den statiska studien och
+timstudien. Skriv i fältet *Angiven av* var metoden kommer ifrån. En ändring gäller från nästa
+körning.
+
+**Kör** (*Studie > Kör…*) beräknar projektets kapacitet på nytt med kriterierna som de står. Välj
+underlag: alla väderår, som ger siffrorna att publicera och kan ta timmar, eller en snabb körning
+med ett väderår, för att pröva en ändring. En snabb körning ersätter projektets resultat, så
+siffrorna gäller sedan ett år. Körningen går i en egen process: fönstret visar vilket steg den är
+på, hur länge den har gått och ungefär hur långt det är kvar, och statusraden visar detsamma när
+fönstret är stängt. Den kan stoppas. En körning som stoppas eller misslyckas lämnar några resultat
+nya och resten gamla, och fönstret säger det tills en körning har gått klart.
+
+**Studiefall** (*Resultat > Studiefall…*) listar varje beräkning av projektet: när den gjordes, de
+tre huvudsiffrorna, vad den beräknades med och dess rapport.
+
+**Kapacitetsrapporten** sparas med varje beräkning, som PDF på svenska och engelska. Den har ett
+nummer på varje sida, `KAP-<beräkningens datum>-<åtta tecken ur indatans fingeravtryck>`, och
+innehåller nätet, kriterierna med deras grund, kapaciteten per anslutningsordning, transformatorns
+år, de utgående ledningarna, de mest belastade sträckorna, förbrukningskapaciteten och känsligheten.
+*Arkiv > Exportera rapport (.pdf)* hämtar den, och `kapacitet report --format pdf` skriver den från
+kommandoraden. Rapporten är ett utkast tills en person har skrivit under den.
+
 ## Dagens ansökningar
 
 ### 1. Ansökan kommer in
@@ -128,6 +155,18 @@ En ansökan kommer på ett av två sätt:
   på kartan eller sök adressen, ange vad det gäller och tryck *Bedöm anslutningen*. Under svaret
   trycker du *Ansök* i blocket *Ansök om den här anslutningen*. Ansökan får en referenskod och
   hamnar i samma inkorg.
+
+Formuläret följer en föranmälan: **huvudsäkringen** som begärs (lämna husets egen, eller välj ett
+annat säkringsabonnemang), **produktionen** (panelernas kWp, växelriktarens märkeffekt om den är en
+annan än panelerna ger, och dess faser) och **förbrukningen** (laddarens effekt och faser,
+värmepump). En säkringshöjning bedöms på två sätt: det som ansökan anger bedöms med den nya
+säkringen, och svaret säger dessutom om anslutningspunkten klarar hela den nya rätten, enligt
+timstudien och enligt den statiska vinterbilden. Är husets säkring för liten för det som begärs
+erbjuder svaret samma ansökan med den säkring som behövs.
+
+Situationen *Statisk gräns nådd* är en planeringssituation, inte dagens nät: alla solcellsanläggningar
+som den statiska studien tillåter är anslutna. Har kön godkända ansökningar bedöms nästa ansökan mot
+nätet med dem.
 
 Referenskoden visas en gång, för den som ansöker. Inkorgen visar bara dess början. Skriv aldrig
 personuppgifter i en motivering eller anteckning: den förseglas och sparas som bevis.
@@ -200,6 +239,11 @@ nätstation) eller från CGMES-filer med kundernas tabell. Studiens vy bygger n�
 samtidigt som det lediga minnet räcker till, visar varje nätstations läge, kapacitet, begränsning och
 marginal, och tar en körning genom insamling, granskning, signatur, publicering och jämförelse, med
 körningens filer att ladda ner. Appen kör samma kod som kommandona nedan.
+
+Välj en nätstation i tabellen och tryck *Öppna som projekt* för att arbeta med den som ett eget
+projekt: dess karta, dess utgående ledningar, varje hus och anslutningsansökningar. Första gången
+sparas nätet som projekt och kapaciteten beräknas där; därefter leder knappen till samma projekt.
+Studiens egna värden ändras inte.
 
 Mätaravläsningar läggs till från studiens vy (*Lägg till mätaravläsningar…*) eller från ett projekts
 kort, och kontrolleras direkt. Läsaren tar långt format med UTC-förskjutning, svensk lokal tid utan
