@@ -16,6 +16,8 @@ so opening one never restarts the server.
     POST /studies/{id}/import                      inputs/network split into stations, each checked
     POST /studies/{id}/build                       `kapacitet study build` in a process of its own
     POST /studies/{id}/cancel                      stops that build and the station processes it started
+    POST /studies/{id}/stations/{sid}/project      the station's network as a project of its own (data/datasets/),
+                                                   built for its capacity: its map, its feeders, its requests
     POST /studies/{id}/runs/{run}/collect          as `kapacitet study collect --run <run>`
     POST /studies/{id}/runs/{run}/review           as `kapacitet study review`
     PUT  /studies/{id}/runs/{run}/corrections      runs/<run>/corrections.csv, then the review again
@@ -198,12 +200,33 @@ def _dso_static(study: Study, sid: str) -> dict | None:
             "load_bias_kw": (cal.get("load_kw") or {}).get("bias")}
 
 
+def _units(cap: dict | None, published_kw) -> dict | None:
+    """The station's capacity for new consumption as a count of the device it was computed with
+    (an 11 kW charger by default), beside its kW: {"device", "kw_each", "count"}. A figure capped
+    from upstream counts the devices that fit under the cap."""
+    cons = (cap or {}).get("consumption") or {}
+    n, kw = cons.get("adopters"), cons.get("kw")
+    if not n or not kw or published_kw is None:
+        return None
+    each = float(kw) / int(n)
+    return {"device": cons.get("device"), "kw_each": round(each, 2), "count": int(float(published_kw) // each + 1e-9)}
+
+
+def _projects(study: Study) -> dict[str, dict]:
+    """The projects this study's stations were opened as (POST …/stations/{id}/project), by station."""
+    from .. import datasets as ds
+
+    return {sid: {"id": rec["id"], "status": rec.get("status"), "building": bool(rec.get("building"))}
+            for sid, rec in ds.station_projects(study.id).items()}
+
+
 def stations_of(study: Study) -> list[dict]:
     """Each station as the study's table shows it: its record (state, step, seconds, memory) and,
     once built, its row of `study collect` (study/collect.row) with the review's margin."""
     from ..study import collect, review, upstream
 
     up = upstream.read(study)
+    projects = _projects(study)
     out = []
     for sid in study.station_ids():
         rec = study.record(sid)
@@ -215,6 +238,8 @@ def stations_of(study: Study) -> list[dict]:
                     "generation_kw": row.get("published_generation_kw"), "generation_limit": row.get("generation_limit"),
                     "consumption_kw": row.get("published_consumption_kw"),
                     "consumption_limit": row.get("consumption_limit"),
+                    "consumption_units": _units(_cap, row.get("published_consumption_kw")),
+                    "project": projects.get(sid),
                     "margin_kw": review.margin(row) if row.get("generation_status") else None,
                     "validation_status": row.get("validation_status"),
                     "static_kw": (_cap or {}).get("generation", {}).get("static_kw"),
@@ -384,6 +409,54 @@ def build_study(study_id: str, body: BuildIn) -> dict:
     procs.write_json(study.root / LAUNCH, {"pid": proc.pid, "at": time.time(), "quick": body.quick,
                                            "force": body.force, "started": procs.now()})
     return {"pid": proc.pid, "study": summary(study)}
+
+
+class StationProjectIn(BaseModel):
+    quick: bool = Field(True, description="one weather year and fewer adoption orders: minutes, not an hour")
+
+
+@router.post("/studies/{study_id}/stations/{station_id}/project")
+def station_project(study_id: str, station_id: str, body: StationProjectIn | None = None) -> dict:
+    """A station of the study as a project of its own: its network, in the export contract as the
+    study holds it, with the study's site, built for its capacity so that its map, its feeders and
+    a connection request can be worked with. One project per station: asked again, the one that
+    exists is given, whatever its state."""
+    from .. import datasets as ds
+    from ..importer.contract import BY_NAME
+    from ..importer.validate import CP1252, decode
+    from .datasets import refusal as project_refusal
+
+    study = _study(study_id)
+    if not valid_id(station_id) or not study.has(station_id):
+        raise refusal(404, "unknown_station", id=str(station_id)[:64])
+    existing = ds.of_station(study.id, station_id)
+    if existing:
+        return {"created": False, "project": existing}
+    folder = study.station_dir(station_id) / "import"
+    files: dict[str, str] = {}
+    decoded_as: dict[str, str] = {}
+    for table in BY_NAME:
+        path = folder / f"{table}.csv"
+        if path.is_file():
+            files[table], encoding = decode(path.read_bytes())
+            if encoding == CP1252:
+                decoded_as[table] = CP1252
+    if not files:
+        raise refusal(409, "no_network", path=str(folder))
+    rec = study.record(station_id)
+    site = study.config.site
+    origin = {"kind": "station", "study": study.id, "station": station_id,
+              "name": study.config.dso.name or study.id, "synthetic": bool((rec.get("origin") or {}).get("synthetic"))}
+    try:
+        ds.can_launch()                 # a build slot first, so a refusal leaves nothing behind
+        made = ds.create(rec.get("name") or station_id, files, quick=(body or StationProjectIn()).quick, origin=origin,
+                         decoded_as=decoded_as,
+                         site={"name": site.name, "lat": site.lat, "lon": site.lon, "zone": site.zone}
+                         if site.given and site.zone else None)
+        ds.launch(made["id"], workers=2)
+    except ds.DatasetError as err:
+        raise project_refusal(err, 422 if err.code == "not_usable" else 409) from err
+    return {"created": True, "project": ds.record(made["id"])}
 
 
 @router.post("/studies/{study_id}/cancel")

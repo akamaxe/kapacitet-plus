@@ -45,7 +45,7 @@ from .paths import DATASETS, HOME, RAW, ROOT, inside
 REFERENCE = "reference"
 RESTART = 75                       # the exit code that asks the supervisor for a restart
 PROJECT_SCHEMA = "kapacitet.project/1"
-ORIGIN_KINDS = ("csv", "template", "project_file")
+ORIGIN_KINDS = ("csv", "template", "project_file", "station")
 STEPS = ("import", "households", "site", "profiles", "meters", "compute")
 # the envelope studies of a network already built: a second build, offered where the envelopes are on
 ENVELOPE_STEPS = ("envelopes",)
@@ -364,9 +364,41 @@ def clean_origin(origin: dict | None) -> dict:
     name = " ".join(str(origin.get("name") or "").split())[:120]
     if name:
         out["name"] = name
-    if kind == "project_file" and origin.get("synthetic") is not None:
+    if kind in ("project_file", "station") and origin.get("synthetic") is not None:
         out["synthetic"] = bool(origin.get("synthetic"))
+    if kind == "station":
+        # a secondary substation of a study, opened as a project of its own (api/studies.py)
+        from .study import valid_id
+
+        study, station = str(origin.get("study") or ""), str(origin.get("station") or "")
+        if not (valid_id(study) and valid_id(station)):
+            raise DatasetError("not_an_origin", kind="station")
+        out["study"], out["station"] = study, station
     return out
+
+
+def station_projects(study_id: str) -> dict[str, dict]:
+    """The projects a study's stations were opened as, by station id: each one's record as it is on
+    disk, with whether it is building (no summary is read: a study's table asks this every second
+    while it builds)."""
+    out: dict[str, dict] = {}
+    if not DATASETS.exists():
+        return out
+    for path in DATASETS.glob("*/dataset.json"):
+        try:
+            rec = json.loads(path.read_text(encoding="utf-8"))
+        except ValueError:
+            continue
+        origin = rec.get("origin") or {}
+        if origin.get("kind") == "station" and origin.get("study") == study_id and origin.get("station"):
+            rec["building"] = building(rec["id"])
+            out[str(origin["station"])] = rec
+    return out
+
+
+def of_station(study_id: str, station_id: str) -> dict | None:
+    """The project a study's station was opened as, if it has one: one project per station."""
+    return station_projects(study_id).get(station_id)
 
 
 def create(name: str, files: dict[str, str], quick: bool = True, origin: dict | None = None,

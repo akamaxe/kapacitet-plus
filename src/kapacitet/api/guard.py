@@ -140,6 +140,12 @@ ROUTE_POLICY: dict[tuple[str, str], Policy] = {
     ("PUT", f"{API}/method-profile"): Policy(
         "write", "data/requests/method_profile.json, which the next computation of the capacity reads",
         roles=ADMIN_APPROVER),
+    ("POST", f"{API}/run"): Policy(
+        "write", "a process that computes the capacity of the network in use again (`kapacitet compute`): "
+        "data/processed/results and ui, and data/requests/run.json and run.log",
+        "one run at a time, and not while the project builds", roles=ADMIN_APPROVER),
+    ("POST", f"{API}/run/cancel"): Policy("write", "stops that process; data/requests/run.json says so",
+                                         "only a run that is computing", roles=ADMIN_APPROVER),
     ("PUT", f"{API}/studies/{{study_id}}/dso-static"): Policy(
         "write", "the study's inputs/dppower/static.csv, which `study validate` compares", "not while it builds",
         roles=PLANNER_UP),
@@ -161,6 +167,9 @@ ROUTE_POLICY: dict[tuple[str, str], Policy] = {
     ("POST", f"{API}/studies/{{study_id}}/build"): Policy(
         "write", "a `kapacitet study build` process, which writes the stations of the study's folder in KAPACITET_STUDY_DIR",
         "one build of a study at a time", roles=PLANNER_UP),
+    ("POST", f"{API}/studies/{{study_id}}/stations/{{station_id}}/project"): Policy(
+        "write", "data/datasets/<id> and its build process: the station's network as a project of its own",
+        "one project per station; at most KAPACITET_MAX_BUILDS builds at once", roles=ADMIN),
     ("POST", f"{API}/studies/{{study_id}}/cancel"): Policy("write", "stops the study's build and its station processes",
                                                           "only a build that is running", roles=PLANNER_UP),
     ("POST", f"{API}/studies/{{study_id}}/runs/{{run}}/collect"): Policy("write", "the study's folder in KAPACITET_STUDY_DIR: runs/<run>/stations.parquet",

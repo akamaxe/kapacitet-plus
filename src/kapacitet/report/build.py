@@ -100,7 +100,7 @@ def archive(data_dir: Path | None = None, languages: tuple[str, ...] = ("sv", "e
     write_json_atomic(folder / "report.json", {
         "number": first.number, "name": first.name, "computed": first.computed, "method": first.method,
         "version": first.version, "fingerprint": first.fingerprint, "status": "draft",
-        "languages": list(languages),
+        "languages": list(languages), "settings": model.settings_of(root), "headline": model.headline(root),
         "figures": [{"label": k.label, "value": k.value, "unit": k.unit} for k in figures]}, indent=1)
     log.info("report %s written to %s", first.number, folder)
     return folder
@@ -112,12 +112,13 @@ def archived(data_dir: Path | None = None) -> list[dict]:
 
     base = Path(data_dir or paths.DATA) / "processed" / "results" / "reports"
     out = []
-    for folder in sorted(base.glob("KAP-*"), reverse=True) if base.is_dir() else []:
+    for folder in base.glob("KAP-*") if base.is_dir() else []:
         doc = _read(folder / "report.json")
         if doc:
             out.append({**doc, "folder": folder.name,
                         "files": sorted(p.name for p in folder.glob("kapacitetsrapport_*.pdf"))})
-    return out
+    # by when each was computed: a number sorts by its day, and two of one day by nothing that means anything
+    return sorted(out, key=lambda d: (str(d.get("computed") or ""), d["folder"]), reverse=True)
 
 
 # ------------------------------------------------------------------------------ a study's run

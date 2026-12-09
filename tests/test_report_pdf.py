@@ -218,6 +218,12 @@ def test_each_computation_keeps_its_report_beside_its_results(project):
     assert (folder / "kapacitetsrapport_sv.pdf").read_bytes() == pdf.render(rep)
     kept = json.loads((folder / "report.json").read_text(encoding="utf-8"))
     assert kept["number"] == rep.number and kept["fingerprint"] == rep.fingerprint and kept["languages"] == ["sv", "en"]
+    # a kept report is a study case: what it was computed with, and its three figures as numbers
+    summary = json.loads((project / "processed" / "results" / "hosting_summary.json").read_text(encoding="utf-8"))
+    assert kept["settings"] == {"method_profile": None, "years": summary["years"], "orders": summary["n_orders"],
+                                "mv_band_pu": summary.get("mv_band_pu")}
+    assert kept["headline"]["static_kw"] == summary["measures"]["static"]["kw_ac"]["median"]
+    assert kept["headline"]["hourly_kw"] == summary["measures"]["timeseries"]["kw_ac"]["median"]
     assert [f["value"] for f in kept["figures"]][:2] == [k.value for k in next(
         b for b in rep.blocks if isinstance(b, model.K)).figures][:2]
     listed = build.archived(project)

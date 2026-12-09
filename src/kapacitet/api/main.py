@@ -47,6 +47,7 @@ from ..brand import ERRORS as BRAND_ERRORS
 from .auth import ERRORS as AUTH_ERRORS
 from .guard import ERRORS as GUARD_ERRORS
 from .publications import ERRORS as PUBLICATION_ERRORS
+from .run import ERRORS as RUN_ERRORS
 from .guard import Guard
 from .. import seals
 from ..ingest.provenance import load_manifest
@@ -197,6 +198,7 @@ from .setup import closed_because as setup_closed_because  # noqa: E402
 from .setup import router as setup_router  # noqa: E402
 from .method import router as method_router  # noqa: E402
 from .studies import router as studies_router  # noqa: E402
+from .run import router as run_router  # noqa: E402
 
 app.include_router(evidence_router)
 app.include_router(operation_router)
@@ -208,6 +210,7 @@ app.include_router(auth_router)
 app.include_router(publications_router)
 app.include_router(studies_router)
 app.include_router(method_router)
+app.include_router(run_router)
 # The interface is served from the same origin, so cross-origin access is off unless an operator
 # lists the origins that may call the API (comma-separated).
 _CORS = [o.strip() for o in os.environ.get("KAPACITET_CORS_ORIGINS", "").split(",") if o.strip()]
@@ -282,7 +285,9 @@ API_ERRORS = {
     "unreadable_csv": "{table}.csv could not be read: {detail}",
     "queue_busy": "the queue is being updated; try again when it finishes",
     "queue_empty": "the queue is empty: choose another grid situation",
-    "nothing_requested": "nothing requested: ask for solar, an EV charger or a heat pump",
+    "nothing_requested": "nothing requested: ask for solar, an EV charger, a heat pump or another main fuse",
+    "fuse_size": "{a} A is not a main fuse subscription: one of {sizes} A",
+    "inverter_needs_panels": "an inverter rating needs the panels' kWp",
     "battery_needs_solar": "a battery here stores curtailed solar, so it needs a solar request",
     "has_heat_pump": "this house already has a heat pump",
     "unknown_customer": "unknown customer",
@@ -294,6 +299,7 @@ API_ERRORS = {
     **AUTH_ERRORS,
     **BRAND_ERRORS,
     **PUBLICATION_ERRORS,
+    **RUN_ERRORS,
 }
 
 
@@ -1379,6 +1385,12 @@ class RequestIn(BaseModel):
     bat_kwh: float = Field(0.0, ge=0, le=30, description="home battery, usable kWh (needs a PV request)")
     ev_phases: int = Field(0, ge=0, le=3, description="charger phases: 1 or 3; 0 for the usual (the small "
                                                        "charger single-phase, larger ones three-phase)")
+    pv_kw_ac: float = Field(0.0, ge=0, le=40, description="the inverter's AC rating, kW; 0 for the panels' kWp "
+                                                           "over the DC/AC ratio")
+    pv_phases: int = Field(0, ge=0, le=3, description="inverter phases: 1 or 3; 0 for the usual (single-phase "
+                                                       "up to pv_single_phase_max_kva)")
+    fuse_a: float = Field(0.0, ge=0, le=250, description="the main fuse asked for, A (a fuse upgrade): one of "
+                                                          "main_fuse_sizes_a; 0 keeps the house's own")
     baseline: str = Field("static", pattern="^(static|doe|queue)$",
                           description="static: today's approved grid; doe: the DOE scenario; "
                                       "queue: either of them with the requests approved in the queue")
@@ -1386,8 +1398,8 @@ class RequestIn(BaseModel):
     def engine_request(self):
         from ..engine import request as rq
         return rq.Request(cid=self.cid, pv_kwp=self.pv_kwp, ev_kw=self.ev_kw, hp=self.hp, bat_kwh=self.bat_kwh,
-                          ev_phases=self.ev_phases,
-                          baseline=self.baseline)
+                          ev_phases=self.ev_phases, pv_kw_ac=self.pv_kw_ac, pv_phases=self.pv_phases,
+                          fuse_a=self.fuse_a, baseline=self.baseline)
 
 
 _ENGINE: dict[str, Any] = {}
@@ -1625,8 +1637,18 @@ def _check_request(body: RequestIn) -> None:
     if (body.baseline == "doe" or body.bat_kwh > 0) and not features.on("envelopes"):
         raise api_error(404, "feature_off", feature="envelopes")
     _check_cid(body.cid)
-    if body.pv_kwp <= 0 and body.ev_kw <= 0 and not body.hp:
+    if body.fuse_a > 0:
+        from ..config import A
+
+        sizes = [float(s) for s in A("main_fuse_sizes_a")]
+        if body.fuse_a not in sizes:
+            raise api_error(422, "fuse_size", a=f"{body.fuse_a:g}", sizes=", ".join(f"{s:g}" for s in sizes))
+    if body.pv_kwp <= 0 and body.ev_kw <= 0 and not body.hp and body.fuse_a <= 0:
         raise api_error(422, "nothing_requested")
+    if body.pv_kw_ac > 0 and body.pv_kwp <= 0:
+        raise api_error(422, "inverter_needs_panels")
+    if body.pv_phases == 2:
+        raise api_error(422, "bad_phases")
     if body.bat_kwh > 0 and body.pv_kwp <= 0:
         raise api_error(422, "battery_needs_solar")
     if body.hp and bool(_engine()["hp"][body.cid]):

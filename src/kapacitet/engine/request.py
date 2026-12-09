@@ -273,6 +273,55 @@ class Request:
     ev_phases: int = 0          # 1 or 3; 0 = the usual (the small charger single-phase, larger three-phase)
     pv_kw_ac: float = 0.0       # the inverter's AC rating; 0 = the panels' kWp over the DC/AC ratio
     pv_phases: int = 0          # 1 or 3; 0 = the usual (single-phase up to pv_single_phase_max_kva)
+    fuse_a: float = 0.0         # the main fuse asked for (a fuse upgrade, the commonest request); 0 = the house's own
+
+
+FUSE_VOLTS = 230.0
+
+
+def fuse_of(req: Request, row) -> tuple[float, float]:
+    """The main fuse a request is assessed with, in A and in kVA: the one it asks for, else the
+    house's own (`row` is the house's row of the customers table)."""
+    if req.fuse_a > 0:
+        return float(req.fuse_a), 3.0 * FUSE_VOLTS * float(req.fuse_a) / 1000.0
+    kva = float(row["fuse_kva"])
+    # a table that states the rating alone (kVA) has the current it stands for
+    amps = row.get("fuse_a") if hasattr(row, "get") else None
+    return (float(amps) if amps is not None else kva * 1000.0 / (3.0 * FUSE_VOLTS)), kva
+
+
+def fuse_upgrade(req: Request) -> dict | None:
+    """A request for another main fuse, as the DSO has to see it. The devices of the request are
+    assessed with the fuse asked for; this says what the fuse itself adds: the entitlement (kVA, and
+    kW at the load power factor) against the new load this connection point can take, which the
+    consumption study publishes per house (every hour of the record, and the static winter
+    snapshot). None without a fuse in the request; the capacities are None before that study ran.
+    The queue does not carry an approved fuse to a later request on the same house: that request
+    states the fuse again."""
+    if req.fuse_a <= 0:
+        return None
+    cust = customers()
+    j = int(req.cid)
+    own_a, own_kva = float(cust.loc[j, "fuse_a"]), float(cust.loc[j, "fuse_kva"])
+    new_a, new_kva = fuse_of(req, cust.loc[j])
+    added_kva = new_kva - own_kva
+    added_kw = added_kva * A("load_power_factor")
+    hourly = static = None
+    path = processed("results", "consumption.json")
+    if path.exists():
+        nodal = (json.loads(path.read_text(encoding="utf-8")).get("nodal") or {})
+        ids = [int(c) for c in nodal.get("customers") or []]
+        if j in ids:
+            k = ids.index(j)
+            hourly = float(nodal["timeseries_kw"][k]) if nodal.get("timeseries_kw") else None
+            static = float(nodal["static_kw"][k]) if nodal.get("static_kw") else None
+
+    def fits(room: float | None) -> bool | None:
+        return None if room is None else bool(added_kw <= room + 1e-9)
+
+    return {"from_a": own_a, "to_a": new_a, "from_kva": own_kva, "to_kva": new_kva, "added_kva": added_kva,
+            "added_kw": added_kw, "room_hourly_kw": hourly, "room_static_kw": static,
+            "entitlement_fits_hourly": fits(hourly), "entitlement_fits_static": fits(static)}
 
 
 def pv_cap(req: Request, fuse_kva: float) -> float:
@@ -313,7 +362,7 @@ def _applicant_profiles(req: Request, year: int, hp: np.ndarray, ev: np.ndarray,
     prof = year_profiles(year)
     j = req.cid
     ilr = A("pv_dc_ac_ratio")
-    cap = pv_cap(req, float(cust.loc[j, "fuse_kva"]))
+    cap = pv_cap(req, fuse_of(req, cust.loc[j])[1])
     pv = np.minimum(np.minimum(prof["pv_per_kwp"][j], 1.0 / ilr) * req.pv_kwp, cap)
     load = (prof["base"][j] * A("household_load_factor") + (prof["hp"][j] if hp[j] else 0.0)
             + (prof["ev"][j] if ev[j] else 0.0))
@@ -802,6 +851,10 @@ def run(model: NetModel, req: Request, hp: np.ndarray, ev: np.ndarray, emit=None
     # queue's "firm only if every static study approves" keeps meaning the grid
     if want_import:
         out["fuse"] = _fuse_check(req, hp, ev, hp_new)
+    # another main fuse asked for: what it adds against the new load this connection point takes
+    upgrade = fuse_upgrade(req)
+    if upgrade is not None:
+        out["fuse_upgrade"] = upgrade
     # a single-phase device on each phase, on the unbalanced model (a key of its own, like the fuse)
     phases = _phase_check(model, req, base, hp, ev, ctx, hp_new)
     if phases is not None:
@@ -1041,7 +1094,7 @@ def _fuse_check(req: Request, hp: np.ndarray, ev: np.ndarray, hp_new: bool) -> d
     house = (prof["load"] + prof["hp"]) / A("load_power_factor")
     single = req.ev_kw if ev_single_phase(req) else 0.0
     return fuse_verdict(float(house.max()), float(req.ev_kw - single), float(single),
-                        float(cust.loc[j, "fuse_a"]), list(A("main_fuse_sizes_a")))
+                        fuse_of(req, cust.loc[j])[0], list(A("main_fuse_sizes_a")))
 
 
 PHASE_LABELS = ("L1", "L2", "L3")
@@ -1079,7 +1132,7 @@ def _phase_check(model: NetModel, req: Request, base: dict, hp: np.ndarray, ev: 
     cust = customers()
     j = int(req.cid)
     devices = []
-    cap = pv_cap(req, float(cust.loc[j, "fuse_kva"]))
+    cap = pv_cap(req, fuse_of(req, cust.loc[j])[1])
     if pv_single_phase(req, cap):
         devices.append(("pv", cap))
     if ev_single_phase(req):
@@ -1155,7 +1208,7 @@ def _static(model: NetModel, req: Request, base: dict, hp: np.ndarray, ev: np.nd
             hp_mask[c] = True
         extra[c] += ov.get("ev_kw", 0.0)
     if req.pv_kwp > 0:
-        pv_kw[j] = pv_cap(req, float(cust.loc[j, "fuse_kva"]))
+        pv_kw[j] = pv_cap(req, fuse_of(req, cust.loc[j])[1])
         m = firm_mask.copy()
         m[j] = True
         p_s, q_s = hosting.summer_snapshot(m, pv_kw)
@@ -1239,6 +1292,11 @@ def _summary(out: dict, req: Request, hp_new: bool, battery: bool) -> dict:
         s["ev_hours_limited_ref"] = e_ref.get("ev_hours_limited", 0)
     if "fuse" in out:
         s["fuse_ok"] = out["fuse"]["ok"]
+    if "fuse_upgrade" in out:
+        # whether the whole entitlement of the fuse asked for fits at this connection point (None
+        # before the consumption study has run); the devices stated are assessed on their own
+        s["fuse_entitlement_fits"] = out["fuse_upgrade"]["entitlement_fits_hourly"]
+        s["fuse_entitlement_fits_static"] = out["fuse_upgrade"]["entitlement_fits_static"]
     if "phases" in out:
         s["phases_ok"] = out["phases"]["ok"]
     if hp_new:

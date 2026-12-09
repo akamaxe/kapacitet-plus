@@ -231,3 +231,51 @@ def test_a_runs_report_carries_each_stations_published_figures(client, studies):
     assert r.status_code == 200
     lines = set(text_of(r.content).splitlines())
     assert {"Station S1", sv(120.0), sv(80.0), "Körningen är inte signerad."} <= lines
+
+
+def test_a_station_is_opened_as_a_project_of_its_own_and_only_once(client, studies, tmp_path, monkeypatch):
+    """A station's name used to be a dead end: no map, no feeders, no request. Opening it keeps its
+    network as a project (the same four tables, the study and the station in its origin) and starts
+    its build; asked again, the same project is given, and the study's table says which it is."""
+    from kapacitet import datasets as ds
+
+    monkeypatch.setattr(ds, "DATASETS", tmp_path / "datasets")
+    monkeypatch.setattr(ds, "HOME", tmp_path)
+    launched = []
+    monkeypatch.setattr(ds, "launch", lambda ds_id, **k: launched.append(ds_id) or 0)   # no build process in a test
+    made = client.post(f"{API}/studies", json={"kind": "demo", "name": "Demo Elnät AB"}).json()["study"]
+    stations = client.get(f"{API}/studies/{made['id']}").json()["stations"]
+    assert all(s["project"] is None for s in stations)
+    sid = stations[0]["id"]
+    r = client.post(f"{API}/studies/{made['id']}/stations/{sid}/project", json={"quick": True})
+    assert r.status_code == 200, r.text
+    out = r.json()
+    project = out["project"]
+    assert out["created"] and launched == [project["id"]] and project["name"] == stations[0]["name"]
+    assert project["origin"] == {"kind": "station", "study": made["id"], "station": sid, "name": made["name"],
+                                 "synthetic": True}
+    # the project's tables are the station's own, byte for byte once read as text
+    src = studies / made["id"] / "stations" / sid / "import"
+    kept = tmp_path / "datasets" / project["id"] / "import"
+    assert {p.name for p in kept.glob("*.csv")} == {p.name for p in src.glob("*.csv")}
+    for p in src.glob("*.csv"):
+        assert (kept / p.name).read_bytes().replace(b"\r\n", b"\n") == p.read_bytes().replace(b"\r\n", b"\n")
+    again = client.post(f"{API}/studies/{made['id']}/stations/{sid}/project", json={}).json()
+    assert not again["created"] and again["project"]["id"] == project["id"] and launched == [project["id"]]
+    by = {s["id"]: s for s in client.get(f"{API}/studies/{made['id']}").json()["stations"]}
+    assert by[sid]["project"]["id"] == project["id"] and by[stations[1]["id"]]["project"] is None
+    # a station the study does not have, and an id that is not one
+    assert client.post(f"{API}/studies/{made['id']}/stations/nope/project", json={}).status_code == 404
+    assert client.post(f"{API}/studies/{made['id']}/stations/a.b/project", json={}).status_code == 404
+
+
+def test_a_stations_consumption_is_said_in_devices_too(studies):
+    """A project gives the consumption capacity in chargers and a study in kW: the study's table
+    says both, the count being of the device the figure was computed with."""
+    from kapacitet.api.studies import _units
+
+    cap = {"consumption": {"device": "ev", "adopters": 30, "kw": 330.0}}
+    assert _units(cap, 330.0) == {"device": "ev", "kw_each": 11.0, "count": 30}
+    assert _units(cap, 100.0)["count"] == 9                      # capped from upstream: the chargers under the cap
+    assert _units(cap, None) is None and _units(None, 330.0) is None
+    assert _units({"consumption": {"device": "ev", "adopters": 0, "kw": 0.0}}, 0.0) is None

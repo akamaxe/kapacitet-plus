@@ -402,7 +402,7 @@ def engine_request(req: dict, baseline: str) -> rq.Request:
                       ev_kw=float(req.get("ev_kw", 0) or 0), hp=bool(req.get("hp", False)),
                       bat_kwh=float(req.get("bat_kwh", 0) or 0), baseline=baseline,
                       ev_phases=int(req.get("ev_phases", 0) or 0), pv_kw_ac=float(req.get("pv_kw_ac", 0) or 0),
-                      pv_phases=int(req.get("pv_phases", 0) or 0))
+                      pv_phases=int(req.get("pv_phases", 0) or 0), fuse_a=float(req.get("fuse_a", 0) or 0))
 
 
 def _reserve(model, hp: np.ndarray, ev: np.ndarray, ctx: rq.Context, r: rq.Request, decision: str,
@@ -439,7 +439,7 @@ def _reserve(model, hp: np.ndarray, ev: np.ndarray, ctx: rq.Context, r: rq.Reque
         emit("state", {"year": y, "done": i + 1, "of": len(years)})
     cust = customers()
     return {"out": out, "years": years, "inj": inj, "states": states, "verified": verified,
-            "pv_kw": rq.pv_cap(r, float(cust.loc[cid, "fuse_kva"])), "ev_kw": float(r.ev_kw),
+            "pv_kw": rq.pv_cap(r, rq.fuse_of(r, cust.loc[cid])[1]), "ev_kw": float(r.ev_kw),
             "hp": bool(r.hp) and not bool(hp[cid])}
 
 

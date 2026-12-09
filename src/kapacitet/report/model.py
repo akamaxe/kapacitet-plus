@@ -153,8 +153,44 @@ def fingerprint(data_dir: Path) -> str:
         profile = method_profile.load(Path(data_dir)).model_dump(mode="json")
     except (OSError, ValueError):
         profile = {}
-    h.update(json.dumps({"assumptions": values, "profile": profile}, sort_keys=True, default=str).encode())
+    h.update(json.dumps({"assumptions": values, "profile": profile, "record": record(data_dir)},
+                        sort_keys=True, default=str).encode())
     return h.hexdigest()
+
+
+def record(data_dir: Path) -> dict:
+    """The record a project's capacity was computed over: its weather years and how many adoption
+    orders (a quick computation takes one year and fewer orders, and is another computation)."""
+    summary = _read(Path(data_dir) / "processed" / "results" / "hosting_summary.json")
+    return {"years": list(summary.get("years") or []), "orders": summary.get("n_orders")}
+
+
+def headline(data_dir: Path) -> dict:
+    """A computation's three figures as numbers, for a list of the cases kept: the median static and
+    hourly capacity for new solar (kW AC) and the median count of new chargers (on arrival)."""
+    results = Path(data_dir) / "processed" / "results"
+    m = _read(results / "hosting_summary.json").get("measures") or {}
+    ev = ((_read(results / "consumption.json").get("devices") or {}).get("ev") or {})
+
+    def kw(key: str) -> float | None:
+        return ((m.get(key) or {}).get("kw_ac") or {}).get("median")
+
+    return {"static_kw": kw("static"), "hourly_kw": kw("timeseries"),
+            "chargers": (ev.get("adopters") or {}).get("median"), "charger_kw": ev.get("device_kw")}
+
+
+def settings_of(data_dir: Path) -> dict:
+    """What a computation's kept report says it was computed with, beside its fingerprint: the DSO's
+    method profile (None for the default one), the record and the MV band."""
+    from .. import method_profile
+
+    try:
+        path = method_profile.path(Path(data_dir))
+        profile = method_profile.load(Path(data_dir)).model_dump(mode="json") if path.is_file() else None
+    except (OSError, ValueError):
+        profile = None
+    summary = _read(Path(data_dir) / "processed" / "results" / "hosting_summary.json")
+    return {"method_profile": profile, **record(data_dir), "mv_band_pu": summary.get("mv_band_pu")}
 
 
 def report_number(computed_at: str | None, fp: str) -> str:
