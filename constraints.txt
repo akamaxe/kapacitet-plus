@@ -24,55 +24,55 @@ numpy==2.4.6
 scipy==1.18.1
 pandas==2.3.3
 pandapower==3.5.6
-lxml==6.1.3
+lxml==6.2.1
 pyarrow==26.0.1
 duckdb==1.5.6
-cvxpy==1.9.3
+cvxpy==1.9.4
 clarabel==0.11.1
 networkx==3.7
 shapely==2.2.0
 pyproj==3.8.0
 pvlib==0.16.1
 requests==2.34.2
-fastapi==0.162.0
+fastapi==0.165.2
 starlette==1.10.0
-pydantic==2.14.2
-uvicorn==0.54.0
-httpx==0.28.1
+pydantic==2.14.4
+uvicorn==0.55.0
+httpx==0.29.0
 # the seals' Ed25519 signatures (seals.py), with what cryptography needs on CPython
 cryptography==50.0.2
 cffi==2.1.1
 pycparser==3.12
 # sign-in with OpenID Connect (auth.py), approved 2026-11-06: authlib for PKCE, joserfc for the ID token
-authlib==1.9.5
+authlib==1.9.11
 joserfc==1.8.0
 pytest==9.2.0
 # the property tests (dev extra, tests/test_properties_*.py), approved 2026-11-07, with its one dependency
-hypothesis==6.170.15
+hypothesis==6.170.29
 sortedcontainers==2.4.0
 # the "forecast" extra (engine/nowcast.py), approved 2026-11-06
 lightgbm==4.7.0
 # the "postgres" extra (kapacitet.store), approved 2026-11-06, with what psycopg needs
-psycopg==3.3.8
-psycopg-binary==3.3.8
+psycopg==3.3.9
+psycopg-binary==3.3.9
 # the "telemetry" extra (kapacitet/telemetry.py), approved 2026-11-07, with what it needs
-opentelemetry-api==1.45.2
-opentelemetry-sdk==1.45.2
-opentelemetry-semantic-conventions==0.66b2
-opentelemetry-exporter-otlp-proto-http==1.45.2
-opentelemetry-exporter-otlp-proto-common==1.45.2
-opentelemetry-exporter-otlp-common==0.66b2
-opentelemetry-exporter-http-transport==0.66b2
-opentelemetry-proto==1.45.2
-opentelemetry-instrumentation==0.66b2
-opentelemetry-instrumentation-asgi==0.66b2
-opentelemetry-instrumentation-fastapi==0.66b2
-opentelemetry-util-http==0.66b2
+opentelemetry-api==1.46.1
+opentelemetry-sdk==1.46.1
+opentelemetry-semantic-conventions==0.67b1
+opentelemetry-exporter-otlp-proto-http==1.46.1
+opentelemetry-exporter-otlp-proto-common==1.46.1
+opentelemetry-exporter-otlp-common==0.67b1
+opentelemetry-exporter-http-transport==0.67b1
+opentelemetry-proto==1.46.1
+opentelemetry-instrumentation==0.67b1
+opentelemetry-instrumentation-asgi==0.67b1
+opentelemetry-instrumentation-fastapi==0.67b1
+opentelemetry-util-http==0.67b1
 googleapis-common-protos==1.76.0
 protobuf==7.36.2
 wrapt==2.5.2
 asgiref==3.13.0
-packaging==26.3
+packaging==26.4
 typing_extensions==4.16.0
 # the "timestamp" extra (tsa.py), approved 2026-11-07, with python-dateutil, which rfc3161ng needs (requests is above)
 rfc3161ng==2.1.3
