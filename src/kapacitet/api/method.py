@@ -23,15 +23,73 @@ KEYS = ("static_pv_factor", "static_load_rule", "static_min_load_factor", "stati
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
 
+def _lang(lang: str) -> str:
+    from ..report.words import LANGUAGES
+
+    if lang not in LANGUAGES:
+        raise HTTPException(422, {"code": "report_language",
+                                  "message": f"the report is written in one of: {', '.join(LANGUAGES)}",
+                                  "params": {"languages": ", ".join(LANGUAGES)}})
+    return lang
+
+
 @router.get("/report.docx")
-def project_report_docx():
-    """The report of the project in use, as DOCX in Swedish (report/build.py)."""
+def project_report_docx(lang: str = "sv"):
+    """The report of the project in use, as DOCX (report/build.py): the same headings, paragraphs
+    and tables as the PDF, in Swedish or English."""
     from fastapi.responses import Response
 
     from ..report.build import project_report
 
-    return Response(project_report().to_bytes(), media_type=DOCX,
+    return Response(project_report(lang=_lang(lang)).to_bytes(), media_type=DOCX,
                     headers={"Content-Disposition": 'attachment; filename="kapacitetsrapport.docx"'})
+
+
+@router.get("/report.pdf")
+def project_report_pdf(lang: str = "sv"):
+    """The capacity report of the project in use, as PDF (report/pdf.py): numbered by the date of the
+    computation and the fingerprint of its inputs, and the same file, byte for byte, for the same
+    computation. 501 with what to install where ReportLab is not there (the `report` extra)."""
+    from fastapi.responses import Response
+
+    from ..report import model, pdf
+
+    lang = _lang(lang)
+    if not pdf.available():
+        raise HTTPException(501, {"code": "report_pdf_unavailable",
+                                  "message": "the PDF report needs ReportLab, the report extra of the installation",
+                                  "params": {}})
+    rep = model.project(lang=lang)
+    return Response(pdf.render(rep), media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="{rep.number}_{lang}.pdf"',
+                             "X-Report-Number": rep.number})
+
+
+@router.get("/reports")
+def project_reports() -> dict:
+    """The reports kept with this project's computations, newest first (results/reports/<number>/):
+    each computation of the capacity leaves its own, so an earlier one is still there to open."""
+    from ..report import build, pdf
+
+    return {"reports": build.archived(), "pdf": pdf.available()}
+
+
+@router.get("/reports/{number}/{name}")
+def project_report_file(number: str, name: str):
+    """One kept report's file (kapacitetsrapport_sv.pdf, kapacitetsrapport_en.pdf)."""
+    import re
+
+    from fastapi.responses import Response
+
+    from .. import paths
+
+    if not re.fullmatch(r"KAP-\d{8}-[0-9A-F]{8}", number) or not re.fullmatch(r"kapacitetsrapport_(sv|en)\.pdf", name):
+        raise HTTPException(404, "unknown report")
+    path = paths.inside(paths.DATA / "processed" / "results" / "reports", number, name)
+    if not path.is_file():
+        raise HTTPException(404, "unknown report")
+    return Response(path.read_bytes(), media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="{number}_{name[-6:-4]}.pdf"'})
 
 
 @router.get("/method-profile")

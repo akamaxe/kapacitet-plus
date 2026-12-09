@@ -25,7 +25,7 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-      - run: python -m pip install -c constraints.txt -e ".[dev,forecast,postgres,validation,telemetry,timestamp]"
+      - run: python -m pip install -c constraints.txt -e ".[dev,forecast,postgres,validation,telemetry,timestamp,report]"
       - name: Download, check and unpack the pinned data release
         run: |
           set -euo pipefail

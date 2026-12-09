@@ -5,6 +5,7 @@ import type { FrameDialog } from "./components/FrameDialogs";
 import { useT } from "./lib/i18n";
 import { MANUAL } from "./lib/links";
 import { log, useLog } from "./lib/log";
+import { responseRefusal } from "./lib/errors";
 import { TREE_BESIDE, TREE_RAIL, useMedia } from "./lib/media";
 import { buildMenus } from "./lib/menus";
 import { lastScreen, projectFileUrl } from "./lib/projects";
@@ -245,13 +246,24 @@ function Main() {
         useStore.setState({ startIntent: { file: null } });
         if (st().view !== "start") st().setView("start");
       },
-      report: () => {
-        // the report of the project in view, from the server; the browser saves it
-        const a = document.createElement("a");
-        a.href = `${API}/report.docx`;
-        a.download = "kapacitetsrapport.docx";
-        a.click();
-        log.info(t("menu.file.reportLog"));
+      report: (format) => {
+        // the report of the project in view, from the server, in the language of the interface; it
+        // is fetched first, so a server without the PDF writer says so instead of saving its refusal
+        void (async () => {
+          try {
+            const r = await fetch(`${API}/report.${format}?lang=${st().lang}`);
+            if (!r.ok) return toast.error(await responseRefusal(t, r));
+            const number = r.headers.get("X-Report-Number");
+            const a = document.createElement("a");
+            a.href = URL.createObjectURL(await r.blob());
+            a.download = `${number ?? "kapacitetsrapport"}.${format}`;
+            a.click();
+            URL.revokeObjectURL(a.href);
+            log.ok(number ? t("menu.file.reportNumbered", { number }) : t("menu.file.reportLog"));
+          } catch {
+            toast.error(t("ui.offline"));
+          }
+        })();
       },
       newStudy: () => {
         useStore.setState({ startIntent: { file: null, study: true } });

@@ -60,7 +60,8 @@ export interface MenuActions {
   start: () => void;
   newProject: () => void;
   newStudy: () => void;
-  report: () => void;
+  /** the capacity report of the project in view: the PDF, or the same content as DOCX */
+  report: (format: "pdf" | "docx") => void;
   importFile: () => void;
   exportProject: () => void;
   properties: () => void;
@@ -117,7 +118,8 @@ export function buildMenus(t: TFn, s: MenuState, a: MenuActions): Menu[] {
       { id: "file.open", label: t("menu.file.open"), keys: "0", run: a.start },
       { id: "file.import", label: t("menu.file.import"), run: a.importFile, disabled: !s.canProjects },
       { id: "file.export", label: t("menu.file.export"), run: a.exportProject, disabled: !s.ready },
-      { id: "file.report", label: t("menu.file.report"), run: a.report, disabled: !s.ready, sep: true },
+      { id: "file.report", label: t("menu.file.reportPdf"), run: () => a.report("pdf"), disabled: !s.ready, sep: true },
+      { id: "file.reportDocx", label: t("menu.file.report"), run: () => a.report("docx"), disabled: !s.ready },
       { id: "file.properties", label: t("menu.file.properties"), run: a.properties },
       { id: "file.print", label: t("menu.file.print"), keys: "Ctrl P", run: a.print, disabled: !work || !s.ready, sep: true },
       { id: "file.close", label: t("menu.file.close"), run: a.start, disabled: s.view === "start", sep: true },
