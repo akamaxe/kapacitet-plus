@@ -24,7 +24,11 @@ as four CSV tables or as CGMES ([Running it on someone else's network](#running-
   study and the hourly study: every weather year with all it asks for, at both ends of the MV
   band. A fuse upgrade is set against the new load that connection point takes. A request either
   study connects firm is approved in a queue that checks every weather year again with the full
-  power flow, and the next request meets the grid with it in place.
+  power flow, and the next request meets the grid with it in place. Where a network comes with its
+  equipment records (`equipment.csv`), a request meets the grid as it is today, the solar on record
+  and nobody added, plus what the queue has approved; a network without records, like the reference
+  one, has only the planning situation, the street filled to the static study's limit, and the
+  screen calls it that.
 - **The DSO's own criteria, and a run from the app.** The static method a DSO already trusts (its
   solar factor, its summer load, its limits on loading and voltage rise) is stated in *Study
   criteria…*; *Study > Run* computes the project again with it, in a process of its own with its
@@ -1494,8 +1498,11 @@ number comes from the balanced three-phase model**, so single-phase unbalance is
 (a request with a single-phase charger or inverter is checked on the unbalanced model, phase by
 phase, at the static study's worst hour, and a study's station figures get a three-phase check
 beside them when enough phases are known); the LV topology is synthetic;
-household demand comes from a UK behaviour model scaled to Swedish consumption; the MV supply is
-held at 1.00 pu (`mv_band.json` repeats the showcase order across its planning band); curtailed
+household demand comes from a UK behaviour model scaled to Swedish consumption; the MV voltage is
+assumed, not measured: the capacity is taken over a planning band, 0.98–1.06 pu, and the envelope
+studies stand at 1.00 pu (`mv_band.json` repeats the showcase order across the band); the solar
+profile of the capacity studies takes the losses that hold at the peak, which no measurement of
+this neighbourhood confirms; curtailed
 energy is valued at the SE3 day-ahead spot price alone (no grid fee, tax or compensation), and only
 the household's own case (*The business case*) adds today's energy tax, transfer fee, VAT and the
 DSO's compensation.
@@ -1505,7 +1512,7 @@ second): a single-phase fault at the weakest point of each feeder and at each ho
 fault current (IEC 60909, pandapower `calc_sc`), must blow its fuse within 5 s (IEC 60364-4-41,
 411.3.2.3). Each feeder's head fuse is the largest gG rating its main cable allows (1.6·I_n within
 1.45·I_z, IEC 60364-4-43, 433.1), and the melting currents are the IEC 60269 gates (Enel GSCL004,
-table 7). On the reference grid every house's main fuse clears (lowest fault current 805 A), but 6 of
+table 7). On the reference grid every house's main fuse clears (lowest fault current 763 A), but 6 of
 the 11 feeders do not at their far end with a 200 A fuse: the synthetic design would need a smaller
 fuse or a heavier cable there. Cabinet fuses and what inverters add to a fault are not modelled.
 
@@ -1516,7 +1523,7 @@ has already been used to check them, and they hold: with the inverter sizes this
 produces, a median of 7.0 kW AC, only 6 of the 120 villas fall below the 4.6 kVA
 single-phase infeed limit, so almost every connection is three-phase, voltage unbalance
 stays at 0.27 %, and the static hosting capacity is identical to the balanced answer, 45
-adopters and 402 kW on adoption order 0.
+adopters and 402 kW on adoption order 0 (at 1.00 pu, where this check is run).
 
 Where it does bite is a neighbourhood of small installations. Forcing every connection
 single-phase on the same grid: 43 adopters and 388 kW when the phases are spread evenly,
@@ -1527,7 +1534,13 @@ record the operator may not have. Under the same
 export pattern the balanced model sees 1 violating hour out of 300 where the unbalanced one
 sees 75.
 
-The newer parts carry their own limits. A **battery** in a request stores only the solar its
+The newer parts carry their own limits. An **approval with an envelope** limits what a house
+exports, not what it uses of its own solar: in an hour where the earlier envelopes sit exactly at a
+limit, the new house's self-consumption takes away load they counted on, and the limit is passed by
+that house's own load at most (on the reference network, for the house the tests approve: 3 hours of
+the 11 years, the transformer at 100.03 % at most). The approval counts those hours
+(`baseline_limited_hours`) instead of calling them violations of its own; issuing every envelope
+again with the house in it would remove them. A **battery** in a request stores only the solar its
 envelope would curtail and gives it back to the house, its efficiencies come from Orth et al.
 (2023), standby consumption is not modelled, and its energy is valued at the spot price, so the
 figure is what it recovers from curtailment, not a payback. A held-back **heat pump** could shift

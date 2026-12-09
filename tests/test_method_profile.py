@@ -76,8 +76,12 @@ def test_the_dsos_own_limits_bind_on_the_tiny_network(tiny_processed):
 
 @needs_results
 def test_the_profile_reproduces_the_sensitivitys_static_case():
+    """The static study at the nominal MV voltage with the default profile, and with solar at 0.8 ×
+    its rating, are the sensitivity's own figures at that voltage (each case's `nominal` block: the
+    case's top-level figures are the capacity over the MV band, the lower of its two ends)."""
     from kapacitet.engine import doe, run
     from kapacitet.engine.scenario import adoption_order
+    from kapacitet.engine.summaries import at_nominal
 
     from kapacitet.paths import processed_ro
 
@@ -87,12 +91,16 @@ def test_the_profile_reproduces_the_sensitivitys_static_case():
     hp, ev = run.background_masks(m.C)
     order = adoption_order(tornado["order"], m.C)
     cap = doe.customer_caps()
+    nominal, nominal_case = at_nominal(tornado["base"]), at_nominal(case)
+    assert nominal["mv_pu"] == pytest.approx(float(m.vm_slack)) == nominal_case["mv_pu"]
     base = _static(m, order, hp, ev, mp.MethodProfile().overrides())
-    assert base == tornado["base"]["static_adopters"]
-    assert float(cap[order[:base]].sum()) == pytest.approx(tornado["base"]["static_kw"])
+    assert base == nominal["static_adopters"]
+    assert float(cap[order[:base]].sum()) == pytest.approx(nominal["static_kw"])
     low = _static(m, order, hp, ev, mp.MethodProfile(pv_factor=0.8, source="test").overrides())
-    assert low == case["static_adopters"]
-    assert float(cap[order[:low]].sum()) == pytest.approx(case["static_kw"]) == pytest.approx(520.158, abs=0.01)
+    assert low == nominal_case["static_adopters"] > base          # a factor below 1 admits more houses
+    assert float(cap[order[:low]].sum()) == pytest.approx(nominal_case["static_kw"])
+    # over the band a capacity is never above the one at the nominal voltage inside it
+    assert case["static_kw"] <= nominal_case["static_kw"] and tornado["base"]["static_kw"] <= nominal["static_kw"]
     assert np.isfinite(case["static_kw"])
 
 

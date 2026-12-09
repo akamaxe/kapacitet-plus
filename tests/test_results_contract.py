@@ -120,12 +120,13 @@ def test_the_engine_still_reproduces_the_published_capacity(model, results):
 
     This is the guard that catches an assumption, a package version or a refactor that
     quietly moves a result. It recomputes the static hosting capacity of the first adoption
-    orders and holds them against hosting_summary.json.
+    orders and holds them against hosting_summary.json: at the nominal MV voltage, at each end of
+    the MV band, and as the published figure, which is the lower of the two ends.
     """
     import numpy as np
 
     from kapacitet.config import A
-    from kapacitet.engine import hosting
+    from kapacitet.engine import hosting, run
     from kapacitet.engine.scenario import adoption_order, mask_from_share
 
     summary = results("hosting_summary")
@@ -134,12 +135,20 @@ def test_the_engine_still_reproduces_the_published_capacity(model, results):
     ev = mask_from_share(adoption_order(202, C), A("today_ev_share"))
     cap = hosting.cap_kw()
 
+    def same(adopters: int, published: dict, what: str) -> None:
+        assert adopters == published["adopters"], what
+        assert np.isclose(float(cap[order[:adopters]].sum()), published["kw_ac"], rtol=1e-9), what
+
     for record in summary["per_order"][:4]:
         order = adoption_order(record["order"], C)
-        adopters = hosting.static_adopters(model, order, hp, ev)
-        kw = float(cap[order[:adopters]].sum())
-        assert adopters == record["static"]["adopters"], f"order {record['order']}"
-        assert np.isclose(kw, record["static"]["kw_ac"], rtol=1e-9)
+        same(max(hosting.static_adopters(model, order, hp, ev), 0), run.at_nominal(record)["static"],
+             f"order {record['order']} at the nominal MV voltage")
+        if "by_end" not in record:           # results from before the capacity moved to the MV band
+            continue
+        ends = {e: max(hosting.static_adopters(m, order, hp, ev), 0) for e, m in run.band_models().items()}
+        for e, n in ends.items():
+            same(n, record["by_end"][f"{e:.2f}"]["static"], f"order {record['order']} at {e} pu")
+        same(min(ends.values()), record["static"], f"order {record['order']}, the lower of the two ends")
 
 
 # ---------------------------------------------------------------- results the screens now show
@@ -359,23 +368,24 @@ def test_no_installation_curtails_beyond_the_budget_at_its_own_capacity(results)
 
 
 @needs_results
-def test_order_9_carries_87_adopters_on_the_per_installation_budget(results):
-    """The review's check of order 9 (h9): 87 adopters, 717.8 kW, recomputed here. Slow: two
-    curtailment runs over every weather year."""
+def test_order_9_sits_at_the_edge_of_the_per_installation_budget(results):
+    """The review's check of order 9 (h9), recomputed here: the published count of adopters keeps
+    every installation within the budget, and one adopter more does not. The envelope studies stand
+    at the nominal MV voltage, and their firm houses are the ones every hour carries there. Slow:
+    two curtailment runs over every weather year."""
     from kapacitet.engine import doe, run
     from kapacitet.engine.scenario import adoption_order
 
     h = results("hosting_summary")
     o = _per_installation(next(r for r in h["per_order"] if r["order"] == 9))
-    assert o["doe_installation"]["adopters"] == 87
-    assert o["doe_installation"]["kw_ac"] == pytest.approx(717.8, abs=0.05)
+    n = o["doe_installation"]["adopters"]
     m = run.model()
     hp, ev = run.background_masks(m.C)
     order = adoption_order(9, m.C)
-    assert float(doe.customer_caps()[order[:87]].sum()) == pytest.approx(717.8, abs=0.05)
-    ms, years = o["static"]["adopters"], tuple(h["years"])
-    at = run.curtailment(order, ms, 87, years, hp, ev, verify="critical")
-    above = run.curtailment(order, ms, 88, years, hp, ev, verify="critical")
+    assert float(doe.customer_caps()[order[:n]].sum()) == pytest.approx(o["doe_installation"]["kw_ac"], rel=1e-9)
+    ms, years = run.firm_of(o), tuple(h["years"])
+    at = run.curtailment(order, ms, n, years, hp, ev, verify="critical")
+    above = run.curtailment(order, ms, n + 1, years, hp, ev, verify="critical")
     assert at["z_customer_max_pct"] <= h["z_star_pct"] + 1e-9 < above["z_customer_max_pct"]
 
 
@@ -396,19 +406,24 @@ def _at_level(band: dict, vm_pu: float) -> dict:
 
 def test_the_mv_band_at_the_demos_level_is_the_published_capacity(results):
     """mv_band.json moves only the MV voltage: at mv_voltage_pu its capacity is the tornado's base
-    case and the showcase order's published capacity, and its deployment the showcase's."""
+    case and the showcase order's published capacity, both as the envelope studies see them (at that
+    voltage, not as the lower of the band's two ends), and its deployment the showcase's."""
+    from kapacitet.engine import run, summaries
+
     band = _mv_band(results)
     tornado, show, h = results("tornado"), results("showcase"), results("hosting_summary")
     assert band["base_pu"] == A("mv_voltage_pu")
     assert band["order"] == tornado["order"] == show["order"]
     assert band["years"] == tornado["years"] == h["years"]
     at = _at_level(band, band["base_pu"])
+    base = summaries.at_nominal(tornado["base"])
     for key in ("static_kw", "timeseries_kw", "doe_kw", "static_adopters", "doe_adopters"):
-        assert at[key] == pytest.approx(tornado["base"][key], rel=1e-9), key
+        assert at[key] == pytest.approx(base[key], rel=1e-9), key
     o = next(r for r in h["per_order"] if r["order"] == band["order"])
+    nominal = {**run.at_nominal(o), "doe": o["doe"]}
     for m in ("static", "timeseries", "doe"):
-        assert at[f"{m}_adopters"] == o[m]["adopters"], m
-        assert at[f"{m}_kw"] == pytest.approx(o[m]["kw_ac"], rel=1e-9), m
+        assert at[f"{m}_adopters"] == nominal[m]["adopters"], m
+        assert at[f"{m}_kw"] == pytest.approx(nominal[m]["kw_ac"], rel=1e-9), m
     assert (band["year"], band["firm"], band["adopters"]) == (show["year"], show["firm"], show["adopters"])
     assert at["timeseries_adopters"] == show["timeseries_adopters"]
 

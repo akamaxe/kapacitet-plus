@@ -936,7 +936,11 @@ def run(model: NetModel, req: Request, hp: np.ndarray, ev: np.ndarray, emit=None
         verify["all_years"] = {
             "export_violations_after": sum(c.get("export", {}).get("violations_after", 0) for c in checks.values()),
             "import_violations_after": sum(c.get("import", {}).get("violations_after", 0) for c in checks.values()),
-            "battery_violations_after": sum(c.get("battery", {}).get("violations_after", 0) for c in checks.values())}
+            "battery_violations_after": sum(c.get("battery", {}).get("violations_after", 0) for c in checks.values()),
+            # hours that still break a limit with no export at all from the applicant: the earlier
+            # customers sit exactly at their envelopes there, and an export limit cannot stop a house
+            # from using its own solar, which takes away load those envelopes counted on
+            "baseline_limited_hours": sum(c.get("export", {}).get("baseline_limited_hours", 0) for c in checks.values())}
     out["verification"] = verify
     emit("verify", {"verification": verify, "ms": 1000 * (time.perf_counter() - t0)})
     check()
