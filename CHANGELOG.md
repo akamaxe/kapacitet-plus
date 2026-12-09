@@ -8,6 +8,21 @@ Changes before 12 November 2026 are only in that history.
 
 ### Added
 
+- **A capacity report as PDF.** Every computation of a project's capacity now keeps its report beside
+  its results (`results/reports/<number>/`, in Swedish and English), `kapacitet report --format pdf
+  [--lang sv|en]` writes it, *File > Export report (.pdf)* downloads it (`GET /api/v1/report.pdf`),
+  and `GET /api/v1/reports` lists the ones kept. It is numbered `KAP-<date of the computation>-<8
+  characters of the fingerprint of its inputs>` on every page, and states the network, the criteria
+  each with its basis, the capacity order by order, the transformer's year (a heat map and a duration
+  curve), the feeders, the busiest hour, the most loaded sections, the highest voltages, the
+  consumption by charging rule, the sensitivity, where the data come from, what it does not cover,
+  and a block of signatures. One document model (`report/model.py`) gives the PDF and the DOCX, so
+  the content is written once; the figures are vectors in the brand's typeface, embedded. The same
+  computation gives the same file byte for byte (its date is the computation's), so a report can be
+  sealed by its hash. The engine writes what the report prints with the study
+  (`results/report_data.json`); the report computes nothing. ReportLab is the new optional extra
+  `report`; without it the report is DOCX only and the routes say what to install.
+
 - **A report a DSO can file.** `kapacitet report` writes the project's capacity report as DOCX in
   Swedish (`--study <dir> --run <run>`: a study's run), *File > Export report (.docx)* downloads it
   (`GET /api/v1/report.docx`), and a study's screen links its run's report beside the files
@@ -54,6 +69,47 @@ Changes before 12 November 2026 are only in that history.
   says the load it alone can add, and the start window's card the chargers a project takes.
 
 ### Changed
+
+- **A project's capacity is computed over the MV band.** A project stood at one MV voltage, 1.00 pu,
+  and a study's station at both ends of its band: the same network gave two capacities. A project's
+  static and hourly capacity are now the lower of the two ends of `mv_voltage_band_pu` (0.98 and
+  1.06 pu), order by order, with the end that binds (`binding_mv_pu`, `by_end`); the consumption is
+  at the low end; the nodal maps, the hourly deployment and its map follow. A request is checked the
+  same way, generation at both ends and consumption at the low one, and an approval is verified at
+  every end (`request.check`, `queue.decide` with the model at each end): the request baselines at
+  the band's ends are new files of the `requests` stage. The sensitivity holds the MV at 0.98, 1.00
+  or 1.06 pu alone as three of its cases. The envelope studies, an experimental module, stay at the
+  nominal voltage with the two studies at that voltage beside them (`nominal`). **The reference
+  network's figures change**: see the README.
+- **The solar profile of the capacity studies uses the losses that hold at the peak.** PVWatts'
+  default of 14.08 % includes soiling, shading and availability, which lower a year's energy and not
+  the output of a clean system on a clear spring day: with it no roof reached its inverter rating in
+  eleven years. The hourly power is now computed with `pv_peak_losses_pct` (6.81 %: mismatch,
+  wiring, connections, LID, nameplate) and a wind of 3 m/s on the modules; a request's energy and
+  every value in SEK apply the year's losses on top (`profiles.pv.energy_factor`). Both are cases of
+  the sensitivity, and the validation says the fleet's highest output against what the static study
+  assumes (`pv_peak`).
+- **The DSO's criteria bind both studies.** The highest loading and the largest voltage rise of the
+  method profile bound the static study alone; they are now the loading limit of the network model
+  and a check of the hourly study on every hour, against the same hour with nobody added.
+- **The capacity for new chargers is published per charging rule.** "24.5 chargers against 3"
+  compared a behaviour with a convention. `consumption.json` now has one row per way of charging
+  (`ev_charging`): the static convention, every car starting at 01:00, on arrival, and starts spread
+  from 23:00 to 03:00, each count solved on every hour of the record, with how low the synthetic
+  households' night is against the measured profile. A DSO can set a coincidence factor for the
+  static convention (`static_ev_coincidence`) and a floor under the synthetic household load
+  (`household_base_load_floor_kw`); both are off by default.
+- **The gain is said as a range, with what it is measured against.** The capacity screen and the
+  report give the hourly study's gain over the static one as the median and the range over the
+  adoption orders, name the static method it is measured against, and no longer say "×8" of the
+  chargers. One adoption order, the hourly study's median one, is the order every screen shows.
+- **A publication rounds every figure down to 5 kW.** A published capacity carried the decimals of its
+  computation ("238.673333 kW"), an exactness the method does not have. `[disclosure] precision_kw`
+  (5 by default, 0 turns it off) rounds every figure of a study's publication down; a small cell's
+  coarser step (`round_kw`) still applies on top, and `rounded_to_kw` says which step a row took.
+- **The verification on screen is the whole record.** The hourly deployment is solved on every hour
+  of every weather year at both ends of the band (`hourly.json`: `record`), and the screen shows the
+  limits applied (the voltage band less the planning margin), not the nominal ones.
 
 - **The DSO's static method, as a profile.** The static study can be stated as the DSO states its
   own: the solar output of the summer snapshot (× AC rating), the household load then (the lowest
@@ -226,6 +282,22 @@ Changes before 12 November 2026 are only in that history.
   text as its own. The MV band's default source is printed in Swedish.
 
 ### Fixed
+
+- **A static figure was published as the hourly one.** The hourly search never went below the static
+  study's count. With a static method less strict than the record (a solar factor of 0.6), the
+  reference network gave 687 kW for both studies, a figure with 513 hours above a limit. The static
+  count is now only where the search starts, and the screen says what a static figure above the
+  hourly one costs in hours.
+- **The import took a transformer's rated voltage as the network's.** A unit rated 0.42 kV put the
+  limits of ±10 % on 420 V. The network's nominal voltage is its own figure now (`lv_nominal_kv`),
+  the tap changer's step, range and neutral are columns of the contract with their direction written
+  down, and voltages in volts, a tap outside its range and half a position are errors that name the
+  figure.
+- The capacity screen's map painted every house grey on the first visit to a project, until the page
+  was loaded again: the map kept its first answer.
+- Pressing a section near the end of a page marked the one before it in the section bar.
+- The run's report printed the engine's codes ("voltage", "not_validated") and the project's an
+  English sentence in the Swedish text.
 
 - A study in a deep folder on Windows failed with "no such file or directory": a temporary file
   was 14 characters longer than its file. It is now never longer, and a path Windows refuses for
