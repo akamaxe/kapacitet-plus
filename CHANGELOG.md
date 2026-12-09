@@ -8,6 +8,32 @@ Changes before 12 November 2026 are only in that history.
 
 ### Added
 
+- **Study > Run.** A change of the DSO's method ended at a command to type. The capacity of the
+  project in use is now computed again from the app (`POST /api/v1/run`: `kapacitet compute` in a
+  process of its own, with the envelope studies where the project has them), with the stage it is
+  on, how long it has run and how long the last run of its kind took, in a dialog and in the status
+  bar; it can be stopped, and when it ends the server forgets what it had read (a restart under the
+  supervisor, its caches emptied without one) and the screens show the new figures. A run that
+  fails or is stopped says that its results are incomplete.
+- **Study criteria.** The DSO's static method and the limits both studies hold are a dialog of
+  their own (*Study > Study criteria…*, and one press from the capacity screen's header) instead of
+  a section far down the method page; after a change it offers the run.
+- **Study cases.** Every computation keeps, beside its report, what it was computed with (the
+  method profile, the weather years, the adoption orders, the MV band) and its three figures;
+  *Results > Study cases…* lists them with their PDFs. The report's fingerprint now covers the record
+  (years and orders), so a quick computation and a full one are two reports.
+- **A study's substation opens as a project.** A substation's name was a dead end: no map, no
+  feeders, no request. *Open as a project* keeps its network as a project of its own
+  (`POST /api/v1/studies/{id}/stations/{sid}/project`, one per substation) and computes its capacity;
+  the project says which study and substation it came from.
+- **The request form of a DSO.** In the order of an installer's notice: the main fuse, production,
+  consumption. Another main fuse can be asked for, the commonest request there is (`fuse_a`): the
+  request is assessed with it, and the answer sets the entitlement it adds against the new load that
+  connection point takes by the hourly and the static study (`fuse_upgrade`). The inverter's own
+  rating and its phases, the charger's phases and any charger power can be stated; a solar size
+  above our estimate of the roof is assessed as stated. Where the house's fuse is too small for
+  what was asked, the answer offers the same request with the fuse it needs.
+
 - **A capacity report as PDF.** Every computation of a project's capacity now keeps its report beside
   its results (`results/reports/<number>/`, in Swedish and English), `kapacitet report --format pdf
   [--lang sv|en]` writes it, *File > Export report (.pdf)* downloads it (`GET /api/v1/report.pdf`),
@@ -69,6 +95,24 @@ Changes before 12 November 2026 are only in that history.
   says the load it alone can add, and the start window's card the chargers a project takes.
 
 ### Changed
+
+- **A study's table fits the window.** A figure and the limit that binds it share a cell, the
+  consumption capacity is also said in the devices it was computed with (chargers), the list of
+  names beside the table is gone, and the name stays in view where the window is still too narrow.
+  A build says "1 of 3 substations built", which one is being built and at what step, and about
+  how long is left, with the raw log folded under it.
+- **One meaning per colour.** Grey is what the static study connects and green what the hourly
+  study adds, on the capacity map, the request map and the tree alike (the request screen showed
+  the static study's houses in green, and the tree keyed them the capacity screen's way). A house
+  with no solar is a light grey of its own: it was told from a static one by a shade nobody could
+  see.
+- **The request's starting situation is named for what it is.** "Today" was a planning situation,
+  the street full to the static limit; it is now called *Static limit reached*, and says so.
+- The neighbourhood map's key lies low along the map's edge and folds away; it covered a third of
+  the map.
+- Where both studies admit the same solar in every adoption order, the capacity screen says so
+  instead of "0 % more".
+- A project's consumption capacity is said in kW of charger rating beside the count of chargers.
 
 - **A project's capacity is computed over the MV band.** A project stood at one MV voltage, 1.00 pu,
   and a study's station at both ends of its band: the same network gave two capacities. A project's
@@ -283,6 +327,7 @@ Changes before 12 November 2026 are only in that history.
 
 ### Fixed
 
+- A long status in a house's data sheet pushed into its label ("Connectior").
 - **A static figure was published as the hourly one.** The hourly search never went below the static
   study's count. With a static method less strict than the record (a solar factor of 0.6), the
   reference network gave 687 kW for both studies, a figure with 513 hours above a limit. The static
