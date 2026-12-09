@@ -80,3 +80,36 @@ def test_the_api_takes_the_fuse_the_inverter_and_a_free_charger_power():
 
     again = engine_request(body.model_dump(), "static")
     assert (again.fuse_a, again.pv_kw_ac, again.pv_phases) == (25.0, 8.0, 3)
+
+
+def test_the_rule_sends_a_fuse_the_connection_point_cannot_carry_to_a_person():
+    """The automatic rule never declines: an entitlement that does not fit, or one nobody computed the
+    room for, goes to a person with the reason; a fuse alone that fits is firm (by the static
+    snapshot) or by the hourly study."""
+    from kapacitet.engine import rules
+
+    th = rules.Thresholds(3.0, 5.0, 1.0)
+    fits = {"added_kva": 6.21, "added_kw": 6.0, "room_hourly_kw": 20.0, "room_static_kw": 9.0,
+            "entitlement_fits_hourly": True, "entitlement_fits_static": True}
+    assert rules.verdict({"fuse_upgrade": fits}, th, envelopes=False) == {"outcome": "firm", "reasons": []}
+    hourly = {**fits, "room_static_kw": 5.0, "entitlement_fits_static": False}
+    assert rules.verdict({"fuse_upgrade": hourly}, th, envelopes=False)["outcome"] == "hourly"
+    with_env = rules.verdict({"fuse_upgrade": hourly}, th, envelopes=True)
+    assert with_env["outcome"] == "review" and with_env["reasons"][0]["code"] == "fuse_static"
+    over = rules.verdict({"fuse_upgrade": {**fits, "room_hourly_kw": 4.0, "entitlement_fits_hourly": False},
+                          "static": {"ev": {"approved": True}}}, th, envelopes=False)
+    assert over["outcome"] == "review" and over["reasons"][0]["code"] == "fuse_entitlement"
+    assert over["reasons"][0]["params"] == {"kw": 6.0, "room": 4.0}
+    unknown = rules.verdict({"fuse_upgrade": {**fits, "room_hourly_kw": None, "entitlement_fits_hourly": None}}, th)
+    assert unknown["outcome"] == "review" and unknown["reasons"][0]["code"] == "fuse_room_unknown"
+    # a smaller fuse adds nothing to the network, and the devices with it are judged as ever
+    smaller = {"added_kva": -6.21, "entitlement_fits_hourly": None}
+    assert rules.verdict({"fuse_upgrade": smaller, "static": {"pv": {"approved": True}}}, th)["outcome"] == "firm"
+    # no signed rule names a fuse, so the rule in force never decides one on its own
+    assert "fuse" in rules.request_kinds({"cid": 1, "fuse_a": 25})
+    signed = {"thresholds": {"curtailment_mean_pct": 3.0, "curtailment_p90_pct": 5.0, "ev_unserved_pct": 1.0},
+              "valid_until": "2999-01-01", "request_kinds": ["pv", "ev", "hp", "battery"], "max_pv_kwp": 40}
+    from datetime import date
+
+    assert rules.scope(signed, {"cid": 1, "ev_kw": 11, "fuse_a": 25}, th, date(2026, 12, 9)) == "out_of_scope"
+    assert rules.scope(signed, {"cid": 1, "ev_kw": 11}, th, date(2026, 12, 9)) is None

@@ -9,7 +9,7 @@ import { RoleNote } from "./RoleNote";
 import { dateTime, useFmt } from "../lib/format";
 import { useT } from "../lib/i18n";
 import { responseRefusal } from "../lib/errors";
-import { fuseText } from "../lib/reasons";
+import { fuseText, fuseUpgradeText } from "../lib/reasons";
 import { useStore } from "../lib/store";
 import { useEnvelopeView } from "../lib/features";
 import { hourlyVerdict } from "../lib/verdicts";
@@ -80,6 +80,10 @@ export function DecisionBlock({ res, queue }: { res: any; queue: QueueState }) {
   // a limit on what the house exchanges with the grid cannot protect the house's own main fuse: when
   // the fuse cannot carry the request, neither connection is offered and declining comes first
   const fuseShort = res.fuse?.ok === false;
+  // another main fuse whose whole entitlement is more than this connection point takes: the devices
+  // may fit, the fuse asked for does not, so the request is not connected as it stands
+  const fuseBeyond = (res.fuse_upgrade?.added_kva ?? 0) > 0 && res.fuse_upgrade?.entitlement_fits_hourly === false;
+  const fuseBlock = fuseShort || fuseBeyond;
   // where the envelopes are off, firm is the static study's or, failing it, the hourly study's
   const hv = hourlyVerdict(res.per_year);
   const firmBy: Decision | null = firmOk ? "firm" : !envelopes && hv.fits ? "hourly" : null;
@@ -152,22 +156,22 @@ export function DecisionBlock({ res, queue }: { res: any; queue: QueueState }) {
             )}
             {envelopes ? (
               <>
-                <button className={fuseShort ? "btn ghost" : "btn"} disabled={locked || fuseShort} title={role.reason}
-                  aria-describedby={fuseShort ? "fuse-why" : undefined} onClick={() => decide("nonfirm")}>
+                <button className={fuseBlock ? "btn ghost" : "btn"} disabled={locked || fuseBlock} title={role.reason}
+                  aria-describedby={fuseBlock ? "fuse-why" : undefined} onClick={() => decide("nonfirm")}>
                   {busy === "nonfirm" ? t("req.decide.working") : t("req.decide.nonfirm")}
                 </button>
-                <button className="btn ghost" disabled={locked || !firmOk || fuseShort} title={role.reason}
-                  aria-describedby={fuseShort ? "fuse-why" : firmOk ? undefined : "firm-why"} onClick={() => decide("firm")}>
+                <button className="btn ghost" disabled={locked || !firmOk || fuseBlock} title={role.reason}
+                  aria-describedby={fuseBlock ? "fuse-why" : firmOk ? undefined : "firm-why"} onClick={() => decide("firm")}>
                   {busy === "firm" ? t("req.decide.working") : t("req.decide.firm")}
                 </button>
               </>
             ) : (
-              <button className={fuseShort || !firmBy ? "btn ghost" : "btn"} disabled={locked || !firmBy || fuseShort} title={role.reason}
-                aria-describedby={fuseShort ? "fuse-why" : firmBy === "firm" ? undefined : "firm-why"} onClick={() => firmBy && decide(firmBy)}>
+              <button className={fuseBlock || !firmBy ? "btn ghost" : "btn"} disabled={locked || !firmBy || fuseBlock} title={role.reason}
+                aria-describedby={fuseBlock ? "fuse-why" : firmBy === "firm" ? undefined : "firm-why"} onClick={() => firmBy && decide(firmBy)}>
                 {busy === "firm" || busy === "hourly" ? t("req.decide.working") : t(firmBy === "hourly" ? "req.decide.hourly" : "req.decide.firm")}
               </button>
             )}
-            {!fuseShort && (
+            {!fuseBlock && (
               <button className="btn ghost" disabled={locked} title={role.reason} onClick={() => decide("declined")}>
                 {busy === "declined" ? t("req.decide.working") : t("req.decide.declined")}
               </button>
@@ -175,7 +179,8 @@ export function DecisionBlock({ res, queue }: { res: any; queue: QueueState }) {
           </div>
           <RoleNote action="decide" />
           {fuseShort && <p className="caption-muted" id="fuse-why">{fuseText(t, f, res.fuse)} {t(envelopes ? "req.decide.fuseNo" : "req.decide.fuseNoCapacity")}</p>}
-          {!firmOk && !fuseShort && (envelopes
+          {!fuseShort && fuseBeyond && <p className="caption-muted" id="fuse-why">{fuseUpgradeText(t, f, res.fuse_upgrade)} {t("req.decide.fuseBeyond")}</p>}
+          {!firmOk && !fuseBlock && (envelopes
             ? <p className="caption-muted" id="firm-why">{t("req.decide.firmNo")}</p>
             : firmBy === "hourly"
               ? <p className="caption-muted" id="firm-why">{t("req.decide.hourlyNote", { n: hv.years })}</p>

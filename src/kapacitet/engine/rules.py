@@ -42,6 +42,11 @@ REASONS = {
     "fuse": "the house's main fuse is too small for what it asks for",
     "hourly_limits": "with all it asks for, a limit would be exceeded in {hours} hours of the weather record",
     "phases": "the charger would unbalance its phase beyond the limit",
+    "fuse_entitlement": "the fuse asked for adds {kw:.1f} kW of entitlement, more than the {room:.1f} kW of new load "
+                        "its connection point takes in every hour",
+    "fuse_room_unknown": "what the connection point takes as new load is not computed, so the fuse asked for is not set "
+                         "against it",
+    "fuse_static": "the fuse's whole entitlement fits by the hourly study but not by the static winter snapshot",
     "curtailment_mean": "curtailment of {value:.1f} % on average, above the threshold of {limit:.1f} %",
     "curtailment_p90": "curtailment of {value:.1f} % in one year in ten, above the threshold of {limit:.1f} %",
     "ev_unserved": "{value:.1f} % of the charging it asks for would be unserved, above {limit:.1f} %",
@@ -75,6 +80,9 @@ def request_kinds(request: dict) -> set[str]:
         kinds.add("hp")
     if float(request.get("bat_kwh", 0) or 0) > 0:
         kinds.add("battery")
+    if float(request.get("fuse_a", 0) or 0) > 0:
+        # another main fuse: no signature names it (dso.RuleSignature), so a person decides those
+        kinds.add("fuse")
     return kinds
 
 
@@ -117,10 +125,25 @@ def verdict(result: dict, th: Thresholds, envelopes: bool = True) -> dict:
         reasons.append(_reason("fuse"))
     if "phases" in result and not result["phases"].get("ok", True):
         reasons.append(_reason("phases"))
+    # another main fuse: what it entitles the house to must fit at its connection point, by the hourly
+    # study at least (engine/request.fuse_upgrade); a smaller fuse adds nothing
+    up = result.get("fuse_upgrade") or {}
+    grows = float(up.get("added_kva", 0) or 0) > 0
+    if grows and up.get("entitlement_fits_hourly") is None:
+        reasons.append(_reason("fuse_room_unknown"))
+    elif grows and not up.get("entitlement_fits_hourly"):
+        reasons.append(_reason("fuse_entitlement", kw=float(up["added_kw"]), room=float(up["room_hourly_kw"])))
     if reasons:
         return {"outcome": "review", "reasons": reasons}
 
     static = result.get("static") or {}
+    if not static and up:
+        # a fuse alone: firm where its entitlement fits the static snapshot too; by the hourly study
+        # where it fits that alone, which only an installation without envelopes connects on
+        if not grows or up.get("entitlement_fits_static"):
+            return {"outcome": "firm", "reasons": []}
+        return ({"outcome": "hourly", "reasons": []} if not envelopes
+                else {"outcome": "review", "reasons": [_reason("fuse_static")]})
     if static and all(part.get("approved") for part in static.values()):
         return {"outcome": "firm", "reasons": []}
     if not envelopes:
