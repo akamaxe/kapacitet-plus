@@ -173,6 +173,13 @@ def test_the_same_computation_gives_the_same_file_byte_for_byte(project):
     assert b"FamiljenGrotesk" in one and b"Helvetica" not in one
 
 
+def test_a_project_made_in_the_app_is_reported_under_its_own_name(tmp_path):
+    """Its grid's site is the word "imported": the report is titled with the name it was given."""
+    assert model.project(tmp_path, "en").name == "Project"
+    (tmp_path / "dataset.json").write_text(json.dumps({"id": "north-1", "name": "Norra stationen"}), encoding="utf-8")
+    assert model.project(tmp_path, "en").name == model.project(tmp_path, "sv").name == "Norra stationen"
+
+
 @needs_reportlab
 def test_a_project_with_next_to_nothing_still_gets_a_report_without_gaps(tmp_path):
     rep = model.project(tmp_path, "sv")

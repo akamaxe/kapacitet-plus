@@ -103,6 +103,17 @@ Changes before 12 November 2026 are only in that history.
 
 ### Changed
 
+- **The station method is version 1.3.0.** The hourly study without a floor at the static one, the
+  DSO's criteria in both studies and the solar peak on the losses that hold at the peak move a
+  station's figures, so the method a study pins moved with them: a study pinned to 1.2.0 is refused
+  until its `study.toml` names 1.3.0 (`[dso] method_version`), and its next run says in its
+  differences that the method changed.
+- **An approval counts the hours no export limit can settle.** An envelope limits what a house
+  exports, not what it uses of its own solar: where the earlier envelopes sit exactly at a limit,
+  the new house's self-consumption takes away load they counted on. Those hours were counted in the
+  reference year alone; `verification.all_years.baseline_limited_hours` now sums them over every
+  year the approval verifies (3 hours of 11 years for the house the tests approve, the transformer
+  at 100.03 % at most).
 - **The reference network's figures, recomputed on 9 December 2026.** Over the MV band the static
   study connects 291 kW and the hourly study 414 kW (42 % more in the median adoption order, 21 % to
   123 % across the 20); at 1.00 pu, where the envelope studies stand, 413 and 554 kW, with 707 kW
@@ -340,6 +351,8 @@ Changes before 12 November 2026 are only in that history.
 
 ### Fixed
 
+- **A project's report carries the project's name.** The report of a project made in the app was
+  titled with its grid's site, the word "imported"; it now takes the name the project was given.
 - The comparison with a bigger transformer set the envelopes, computed at 1.00 pu, against the
   static and the hourly study over the MV band: it now reads both studies at the envelopes' own
   voltage (`summaries.at_nominal`), on the screen and in `/reinforcement` and `/business`.

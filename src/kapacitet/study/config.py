@@ -54,8 +54,12 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 # The version of the station method this code computes. A study pins one in [dso]; a study pinned
 # to another version is computed by the code that implements it, never silently by this one.
-METHOD_VERSION = "1.2.0"      # 1.1.0: the phases step (ingest/phase_id.py) is part of a station build
+METHOD_VERSION = "1.3.0"      # 1.1.0: the phases step (ingest/phase_id.py) is part of a station build
                               # 1.2.0: the three-phase check in capacity.json and the publication
+                              # 1.3.0: the hourly study has no floor at the static one, the DSO's
+                              #        criteria (planning loading, voltage rise) hold in both studies,
+                              #        and the solar profile takes the losses that hold at the peak
+                              #        (the review of 8-12-2026: a station's figures move)
 
 # Assumptions an override of which would change nothing in a station, so it is refused
 # (tests/test_study_config.py keeps both lists in step with the code): those read only by the

@@ -251,7 +251,10 @@ def project(data_dir: Path | None = None, lang: str = "sv") -> Report:
     def n(x, d: int = 0) -> str:
         return number(x, d, lang)
 
-    name = grid.get("site") or meta.get("site") or ("Projekt" if lang == "sv" else "Project")
+    # a project made in the app carries the name it was given (dataset.json in its own folder); the
+    # reference network and a folder computed from the command line, the name of their site
+    name = (_read(root / "dataset.json").get("name") or grid.get("site") or meta.get("site")
+            or ("Projekt" if lang == "sv" else "Project"))
     fp = fingerprint(root)
     computed_at = meta.get("computed_at")
     computed = str(computed_at or "–")[:19].replace("T", " ") + (" UTC" if computed_at else "")
