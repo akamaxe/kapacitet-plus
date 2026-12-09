@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readZip } from "./zip";
-import { runChoices, stationsFromZip, stepDone, stepReady, StudyZipError, type RunState, type StudyDetail } from "./studies";
+import { buildStanding, runChoices, stationsFromZip, stepDone, stepReady, StudyZipError, type RunState, type StationRow, type StudyDetail } from "./studies";
 
 const enc = new TextEncoder();
 const TABLES = ["buses", "lines", "transformer", "customers", "equipment", "cable_types"];
@@ -110,5 +110,32 @@ describe("the steps of a run", () => {
     const detail = { runs: [run({ run: "2026Q3" })], current_run: "2026Q4" } as StudyDetail;
     expect(runChoices(detail)).toEqual(["2026Q4", "2026Q3"]);
     expect(runChoices({ ...detail, current_run: "2026Q3" })).toEqual(["2026Q3"]);
+  });
+});
+
+describe("where a build stands", () => {
+  const row = (id: string, status: string, seconds: number | null = null, running: string | null = null): StationRow => ({
+    id, name: id, status, error: null, quick: true, customers: 10,
+    steps: { done: running ? 3 : 0, total: 9, running, seconds }, peak_memory_mb: null, suspended_s: null,
+    generation_kw: null, generation_limit: null, consumption_kw: null, consumption_limit: null, margin_kw: null,
+    validation_status: null, static_kw: null, dso_static: null,
+  });
+
+  it("counts the built, names those building and estimates from the ones already built", () => {
+    const s = buildStanding([row("a", "ready", 60), row("b", "ready", 120), row("c", "building", null, "profiles"),
+      row("d", "imported"), row("e", "failed")]);
+    expect([s.done, s.total, s.failed]).toEqual([2, 5, 1]);
+    expect(s.current.map((x) => x.id)).toEqual(["c"]);
+    expect(s.etaS).toBe(180);                 // 90 s each, two to go, one at a time
+  });
+
+  it("gives no estimate before one substation is built, and none when nothing is left", () => {
+    expect(buildStanding([row("a", "building", null, "import"), row("b", "imported")]).etaS).toBeNull();
+    expect(buildStanding([row("a", "ready", 60)]).etaS).toBeNull();
+  });
+
+  it("shares what is left among the substations building at once", () => {
+    const s = buildStanding([row("a", "ready", 100), row("b", "building"), row("c", "building"), row("d", "imported"), row("e", "imported")]);
+    expect(s.etaS).toBe(200);
   });
 });

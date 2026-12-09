@@ -14,7 +14,7 @@ import { ApplyBlock } from "../components/Inbox";
 import { OwnerCase } from "../components/OwnerCase";
 import { HouseSearch } from "../components/HouseSearch";
 import { copyText } from "../lib/clipboard";
-import { describeRequest, faultText, fuseText, phaseText, phaseVerdict, reasonText, staticNumbers } from "../lib/reasons";
+import { describeRequest, faultText, fuseText, fuseUpgradeText, phaseText, phaseVerdict, reasonText, requestBody, sameRequest, staticNumbers } from "../lib/reasons";
 import { API, apiWrite, useApi } from "../lib/api";
 import { useCan } from "../lib/auth";
 import { RoleNote } from "../components/RoleNote";
@@ -28,6 +28,7 @@ import { scrollToInScroller } from "../lib/scroll";
 import { useStore } from "../lib/store";
 import { hourlyVerdict, staticNoteKey } from "../lib/verdicts";
 import { useEnvelopeView, useFeatures } from "../lib/features";
+import { situationStatus, statusColor } from "../lib/houses";
 
 type Stage = "static" | "envelope" | "verify" | "risk" | "economics" | "done";
 const STAGES: Stage[] = ["static", "envelope", "verify", "risk", "economics"];
@@ -43,6 +44,9 @@ interface Job {
   /** its place in the server's line while every slot is taken (lib/evaluate.ts says the same) */
   queued?: number | null;
 }
+
+/** A figure typed into the form, held inside what the engine takes (and 0 for what is not a number). */
+const clamp = (v: number, lo: number, hi: number) => (Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : lo);
 
 export default function Request() {
   const t = useT();
@@ -76,6 +80,12 @@ export default function Request() {
     return m;
   }, [asm.data]);
   const pvMin = A.get("pv_min_kwp") ?? 0;
+  // the fuse subscriptions a house can ask for (a list, so not in the map of numbers above)
+  const fuseSizes: number[] = useMemo(() => {
+    const v = (asm.data?.assumptions ?? []).find((a: any) => a.key === "main_fuse_sizes_a")?.value;
+    return Array.isArray(v) ? v.map(Number) : [];
+  }, [asm.data]);
+  const ratio = A.get("pv_dc_ac_ratio") ?? 1.2;
   const evOptions = [0, A.get("ev_charger_single_phase_kw"), A.get("ev_charger_kw")].filter((v): v is number => v !== undefined);
   // the queue of decisions: once it holds approvals, requests are evaluated against it by default
   const queueQ = useApi<QueueState>("/queue");
@@ -88,10 +98,15 @@ export default function Request() {
   const [ev, setEv] = useState(0);
   const [hp, setHp] = useState(false);
   const [bat, setBat] = useState(0);
+  // what an installer's notice states beside the sizes: the inverter's own rating and its phases,
+  // the charger's phases, and the main fuse asked for (null: the house's own)
+  const [inverter, setInverter] = useState<number | null>(null);
+  const [pvPhases, setPvPhases] = useState(0);
+  const [evPhases, setEvPhases] = useState(0);
+  const [fuse, setFuse] = useState<number | null>(null);
   // a battery stores what an envelope curtails: its inputs are listed only where the envelopes are
   // on (GET /assumptions), so elsewhere none is offered and none is ever sent
   const batMax = A.get("battery_max_kwh") ?? 0;
-  const batSent = pv > 0 && batMax > 0 ? bat : 0;
   const [job, setJob] = useState<Job | null>(null);
   // with sign-in on, an evaluation takes a planner (or an approver, or an admin); an auditor reads
   const role = useCan("evaluate");
@@ -108,6 +123,8 @@ export default function Request() {
     watchRef.current = null;
   };
   const resultRef = useRef<HTMLDivElement>(null);
+  // set when the answer's own button changes the fuse: the form is evaluated again as soon as it holds it
+  const againRef = useRef(false);
   // the stages as this installation names them: where the envelopes are off the second one is the
   // hourly study, and the two that spread and price curtailment are not shown
   const shownStages = envelopes ? STAGES : STAGES.filter((s) => s !== "risk" && s !== "economics");
@@ -118,25 +135,16 @@ export default function Request() {
   const S = show.data?.data?.showcase;
   const B = bases.data?.data as Record<string, { firm_cids: number[]; nonfirm_cids: number[] }> | undefined;
   const status = useMemo(() => {
-    const m = new Map<number, string>();
     // the grid the request meets: a published situation, or the queue built on one
     const base = baseline === "queue" ? queue?.baseline ?? "static" : baseline;
-    const b = B?.[base] ?? B?.static;
-    if (!b) return m;
-    const firm = new Set<number>(b.firm_cids);
-    const nonfirm = new Set<number>(b.nonfirm_cids ?? []);
-    if (baseline === "queue") {
-      (queue?.items ?? []).forEach((it: any) => {
-        if (it.decision === "firm") firm.add(it.cid);
-        if (it.decision === "nonfirm") nonfirm.add(it.cid);
-      });
-    }
-    houses.forEach((h: any) => {
-      const c = h.properties.cid;
-      m.set(c, firm.has(c) ? "firm" : nonfirm.has(c) ? "nonfirm" : "none");
-    });
-    return m;
-  }, [B, houses, baseline, queue]);
+    return situationStatus(houses.map((h: any) => h.properties.cid as number), B?.[base] ?? B?.static,
+      baseline === "queue" ? (queue?.items ?? []) as { cid: number; decision: string }[] : [], envelopes);
+  }, [B, houses, baseline, queue, envelopes]);
+  // the tree beside the screen keys its houses as this map does, while this screen is on show
+  useEffect(() => {
+    useStore.setState({ houseStatus: status });
+    return () => useStore.setState({ houseStatus: null });
+  }, [status]);
   // the key names what the map paints, whichever grid the request meets
   const shown = useMemo(() => new Set(status.values()), [status]);
 
@@ -152,6 +160,10 @@ export default function Request() {
   }, [queue]);
 
   const house = houses.find((h: any) => h.properties.cid === cid)?.properties;
+  // the question as it is sent, and as an answer on screen is compared with it (lib/reasons.ts)
+  const body = house && cid !== null
+    ? requestBody({ pv, inverter, pvPhases, ev, evPhases, hp, bat: batMax > 0 ? bat : 0, fuse }, cid, Number(house.fuse_a), baseline)
+    : null;
   // the slider ends where the roof does, so the value shown is always the value sent
   const pvMax = house ? Math.max(pvMin, Math.ceil(house.kwp)) : 0;
 
@@ -164,6 +176,8 @@ export default function Request() {
     setJob(null);
     if (house) setPv(Math.min(pvMax, Math.max(pvMin, Math.round(house.kwp))));
     if (house?.has_hp) setHp(false);
+    setFuse(null);
+    setInverter(null);
     // the next question meets the grid as the queue has left it
     if (queueRef.current?.approved) setBaseline("queue");
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -192,6 +206,10 @@ export default function Request() {
         setEv(q.ev_kw ?? 0);
         setHp(!!q.hp);
         setBat(q.bat_kwh ?? 0);
+        setInverter(q.pv_kw_ac > 0 ? q.pv_kw_ac : null);
+        setPvPhases(q.pv_phases ?? 0);
+        setEvPhases(q.ev_phases ?? 0);
+        setFuse(q.fuse_a > 0 ? q.fuse_a : null);
         // an answer on the envelope scenario, opened where the envelopes are off: the form meets
         // today's grid, so the answer shows as one to ask again
         if (q.baseline === "doe" && !envelopes) setBaseline("static");
@@ -251,7 +269,7 @@ export default function Request() {
       map.addLayer({
         id: "houses", type: "fill-extrusion", source: "houses",
         paint: {
-          "fill-extrusion-color": ["coalesce", ["feature-state", "color"], tk.borderStrong],
+          "fill-extrusion-color": ["coalesce", ["feature-state", "color"], tk.houseNone],
           "fill-extrusion-height": ["case", ["boolean", ["feature-state", "sel"], false], ["*", ["get", "height"], 1.8], ["get", "height"]],
           "fill-extrusion-opacity": 0.95,
         },
@@ -267,8 +285,8 @@ export default function Request() {
     houses.forEach((h: any) => {
       const c = h.properties.cid;
       const s = status.get(c);
-      // firm and envelope houses in the colours the plan and the house table give them
-      const color = c === cid ? tk.accent : s === "firm" ? tk.dynamic : s === "nonfirm" ? tk.warningFill : tk.borderStrong;
+      // each status in the colour every screen gives it (lib/houses.ts)
+      const color = c === cid ? tk.accent : statusColor(tk, s);
       map.setFeatureState({ source: "houses", id: c }, { color, sel: c === cid });
     });
   }, [houses, status, cid]);
@@ -301,14 +319,14 @@ export default function Request() {
   };
 
   const evaluate = async () => {
-    if (cid === null) return;
+    if (cid === null || !body) return;
     stopRunning();
     const run = runRef.current;
     setUrlJob(null);
     setJob({ id: "", stages: {}, result: null, error: null });
     let r: Response;
     try {
-      r = await apiWrite("/requests", { cid, pv_kwp: pv, ev_kw: ev, hp, bat_kwh: batSent, baseline });
+      r = await apiWrite("/requests", body);
     } catch {
       if (run === runRef.current) fail(t("req.dropped"));
       return;
@@ -329,7 +347,7 @@ export default function Request() {
     const { id } = await r.json();
     const current = () => run === runRef.current;
     // the output window keeps what the stages said, which the panel shows for a moment only
-    const asked = { cid, pv_kwp: pv, ev_kw: ev, hp, bat_kwh: batSent };
+    const asked = body;
     const where = houses.find((h: any) => h.properties.cid === cid)?.properties.address || t("dt.unnamed", { id: cid });
     log.info(t("log.req.start", { house: where, what: describeRequest(t, f, asked) }));
     let spent = 0;
@@ -370,6 +388,14 @@ export default function Request() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => () => stopRunning(), []);
 
+  // the answer's own "ask again with the fuse it needs": the form holds that fuse now, so it is asked
+  useEffect(() => {
+    if (!againRef.current) return;
+    againRef.current = false;
+    void evaluate();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fuse]);
+
   if (net.isError || meta.isError) return <Missing of={[net, meta]} />;
   if (!net.data || !meta.data || asm.isLoading) return <SplitSkeleton wide />;
   const year = meta.data.reference_year;
@@ -377,10 +403,9 @@ export default function Request() {
   const running = !!job && !job.result && !job.error;
   // an answer to a request that has since changed is cancelled, not removed
   const asked = res?.request;
-  const stale = !!asked && (asked.cid !== cid || asked.baseline !== baseline || asked.pv_kwp !== pv || asked.ev_kw !== ev
-    || !!asked.hp !== hp || (asked.bat_kwh ?? 0) !== batSent);
+  const stale = !!asked && (!body || !sameRequest(asked, body));
   const evLabel = (v: number) => (v === 0 ? t("req.none") : `${f(v, v % 1 ? 1 : 0)} kW`);
-  const nothing = pv === 0 && ev === 0 && !hp;
+  const nothing = !body || (body.pv_kwp === 0 && body.ev_kw === 0 && !body.hp && body.fuse_a === 0);
   // a lite data bundle shows every result but cannot evaluate: say so instead of failing
   const live = health.data?.parts?.requests;
   const liveOff = live?.ready === false;
@@ -395,7 +420,9 @@ export default function Request() {
               <Legend items={[
                 ...(shown.has("firm") ? [{ key: "firm", color: tokens().dynamic, label: <Term id="firm">{t("twin.status.firm")}</Term> }] : []),
                 ...(shown.has("nonfirm") ? [{ key: "nonfirm", color: tokens().warningFill, label: <Term id="nonfirm">{t("twin.status.nonfirm")}</Term> }] : []),
-                ...(shown.has("none") ? [{ color: tokens().borderStrong, label: t("twin.status.none") }] : []),
+                ...(shown.has("static") ? [{ key: "static", color: tokens().neutralSeries, label: t("twin.status.static") }] : []),
+                ...(shown.has("hourly") ? [{ key: "hourly", color: tokens().goodFill, label: t("twin.status.hourly") }] : []),
+                ...(shown.has("none") ? [{ color: tokens().houseNone, label: t("twin.status.none") }] : []),
                 { color: tokens().accent, label: t("req.house") },
               ]} />
             </div>
@@ -456,30 +483,62 @@ export default function Request() {
               {status.get(house.cid) !== "none" && <p className="caption-muted">{t("req.hadpv")}</p>}
             </div>
 
+            {/* in the order of an installer's notice: the connection's fuse, what is produced, what is consumed */}
             <fieldset className="stack form-group">
-              <legend>{t("req.size")}</legend>
-              <div className="field">
-                <label htmlFor="pv">{t("req.pv")}</label>
-                <output htmlFor="pv">{f(pv)} kWp</output>
-                <input id="pv" type="range" min={0} max={pvMax} step={1} value={Math.min(pv, pvMax)} onChange={(e) => setPv(Number(e.target.value))} />
-                <span className="field-ends"><span>0</span><span>{t("req.roofEnd", { k: f(pvMax) })}</span></span>
-              </div>
-              <div className="stack">
-                <span className="field-label" id="ev-label">{t("req.ev")}</span>
-                <div className="seg" role="group" aria-labelledby="ev-label">
-                  {evOptions.map((v) => (
-                    <button key={v} aria-pressed={ev === v} onClick={() => setEv(v)}>{evLabel(v)}</button>
+              <legend>{t("req.sec.fuse")}</legend>
+              <div className="req-row">
+                <label htmlFor="fuse">{t("req.fuse.asked")}</label>
+                <select id="fuse" value={fuse ?? Number(house.fuse_a)} onChange={(e) => {
+                  const a = Number(e.target.value);
+                  setFuse(a === Number(house.fuse_a) ? null : a);
+                }}>
+                  {[...new Set([Number(house.fuse_a), ...fuseSizes])].sort((x, y) => x - y).map((a) => (
+                    <option key={a} value={a}>
+                      {a === Number(house.fuse_a) ? t("req.fuse.own", { a: f(a) }) : t("req.fuse.other", { a: f(a), kva: f(3 * 230 * a / 1000, 1) })}
+                    </option>
                   ))}
-                </div>
+                </select>
               </div>
-              <div className="stack">
-                <span className="field-label" id="hp-label">{t("req.hp")}</span>
-                <div className="seg" role="group" aria-labelledby="hp-label" aria-describedby={house.has_hp ? "hp-has" : undefined}>
-                  <button aria-pressed={!hp} onClick={() => setHp(false)}>{t("req.none")}</button>
-                  <button aria-pressed={hp} disabled={!!house.has_hp} onClick={() => setHp(true)}>{t("req.hp.add")}</button>
-                </div>
-                {house.has_hp && <p className="caption-muted" id="hp-has">{t("req.hp.has")}</p>}
+              {fuse !== null && (
+                <p className="caption-muted">{t(fuse > Number(house.fuse_a) ? "req.fuse.up" : "req.fuse.down", { from: f(Number(house.fuse_a)), to: f(fuse) })}</p>
+              )}
+            </fieldset>
+
+            <fieldset className="stack form-group">
+              <legend>{t("req.sec.production")}</legend>
+              <div className="req-grid">
+                <label htmlFor="pv">
+                  <span>{t("req.pv.panels")}</span>
+                  <span className="unit-input">
+                    <input id="pv" type="number" inputMode="decimal" min={0} max={40} step={0.5} value={pv}
+                      aria-describedby="pv-note" onChange={(e) => setPv(clamp(Number(e.target.value), 0, 40))} />
+                    <span>kWp</span>
+                  </span>
+                </label>
+                <label htmlFor="inv">
+                  <span>{t("req.pv.inverter")}</span>
+                  <span className="unit-input">
+                    <input id="inv" type="number" inputMode="decimal" min={0} max={40} step={0.1} disabled={pv === 0}
+                      value={inverter ?? ""} placeholder={pv > 0 ? f(pv / ratio, 1) : ""}
+                      onChange={(e) => setInverter(e.target.value === "" ? null : clamp(Number(e.target.value), 0, 40) || null)} />
+                    <span>kW</span>
+                  </span>
+                </label>
+                <label htmlFor="pv-phases">
+                  <span>{t("req.phases")}</span>
+                  <select id="pv-phases" value={pvPhases} disabled={pv === 0} onChange={(e) => setPvPhases(Number(e.target.value))}>
+                    <option value={0}>{t("req.phases.auto")}</option>
+                    <option value={1}>{t("req.phases.one")}</option>
+                    <option value={3}>{t("req.phases.three")}</option>
+                  </select>
+                </label>
               </div>
+              <p className="caption-muted" id="pv-note">
+                {pv === 0 ? t("req.pv.none")
+                  : pv > house.kwp + 0.5 ? t("req.pv.aboveRoof", { k: f(house.kwp, 1) })
+                    : inverter !== null && inverter > pv / ratio + 0.05 ? t("req.pv.inverterAbove", { kw: f(pv / ratio, 1), r: f(ratio, 2) })
+                      : t("req.pv.note", { k: f(house.kwp, 1), kw: f(inverter ?? pv / ratio, 1) })}
+              </p>
               {batMax > 0 && (
                 <div className="field">
                   <label htmlFor="bat">{t("req.bat")}</label>
@@ -490,6 +549,44 @@ export default function Request() {
                   <p className="caption-muted field-note" id="bat-note">{pv === 0 ? t("req.bat.needPv") : t("req.bat.note")}</p>
                 </div>
               )}
+            </fieldset>
+
+            <fieldset className="stack form-group">
+              <legend>{t("req.sec.consumption")}</legend>
+              <div className="stack">
+                <span className="field-label" id="ev-label">{t("req.ev")}</span>
+                <div className="seg" role="group" aria-labelledby="ev-label">
+                  {evOptions.map((v) => (
+                    <button key={v} aria-pressed={ev === v} onClick={() => setEv(v)}>{evLabel(v)}</button>
+                  ))}
+                </div>
+                <div className="req-grid">
+                  <label htmlFor="ev-kw">
+                    <span>{t("req.ev.power")}</span>
+                    <span className="unit-input">
+                      <input id="ev-kw" type="number" inputMode="decimal" min={0} max={22} step={0.1} value={ev}
+                        onChange={(e) => setEv(clamp(Number(e.target.value), 0, 22))} />
+                      <span>kW</span>
+                    </span>
+                  </label>
+                  <label htmlFor="ev-phases">
+                    <span>{t("req.phases")}</span>
+                    <select id="ev-phases" value={evPhases} disabled={ev === 0} onChange={(e) => setEvPhases(Number(e.target.value))}>
+                      <option value={0}>{t("req.phases.auto")}</option>
+                      <option value={1}>{t("req.phases.one")}</option>
+                      <option value={3}>{t("req.phases.three")}</option>
+                    </select>
+                  </label>
+                </div>
+              </div>
+              <div className="stack">
+                <span className="field-label" id="hp-label">{t("req.hp")}</span>
+                <div className="seg" role="group" aria-labelledby="hp-label" aria-describedby={house.has_hp ? "hp-has" : undefined}>
+                  <button aria-pressed={!hp} onClick={() => setHp(false)}>{t("req.none")}</button>
+                  <button aria-pressed={hp} disabled={!!house.has_hp} onClick={() => setHp(true)}>{t("req.hp.add")}</button>
+                </div>
+                {house.has_hp && <p className="caption-muted" id="hp-has">{t("req.hp.has")}</p>}
+              </div>
             </fieldset>
 
             <fieldset className="stack form-group">
@@ -582,7 +679,8 @@ export default function Request() {
               </div>
             )}
             <AnswerActions id={res.id ?? job?.id ?? ""} seal={res.seal} />
-            <Result res={res} year={year} lang={lang} envelopes={envelopes} />
+            <Result res={res} year={year} lang={lang} envelopes={envelopes}
+              onFuse={stale || running ? undefined : (a) => { setFuse(a); againRef.current = true; }} />
             {/* connect now on an envelope or wait for the reinforcement: a case only the envelopes make */}
             {envelopes && !stale && res.id && res.request?.pv_kwp > 0 && !Object.values(res.static ?? {}).every((v: any) => v?.approved) && <OwnerCase id={res.id} />}
             {!stale && res.id && queue && (
@@ -699,7 +797,11 @@ function History({ current, onOpen }: { current: string | null; onOpen: (item: a
 
 
 // memo: the form above re-renders on every step of the PV slider, the answer does not change
-const Result = memo(function Result({ res, year, lang, envelopes }: { res: any; year: number; lang: string; envelopes: boolean }) {
+const Result = memo(function Result({ res, year, lang, envelopes, onFuse }: {
+  res: any; year: number; lang: string; envelopes: boolean;
+  /** ask again with this main fuse: offered where the house's own is too small for what was asked */
+  onFuse?: (a: number) => void;
+}) {
   const t = useT();
   const f = useFmt();
   const sum = res.summary;
@@ -846,14 +948,35 @@ const Result = memo(function Result({ res, year, lang, envelopes }: { res: any; 
         </div>
       )}
 
-      {res.fuse && (
+      {(res.fuse || res.fuse_upgrade) && (
         <div className="verdicts">
-          <div className="verdict">
-            <span className="v-method">{t("req.fuse.title")}</span>
-            {res.fuse.ok ? <Status kind="good">{t("req.fuse.ok")}</Status> : <Status kind="warning">{t("req.fuse.over")}</Status>}
-            <span className="v-detail">{fuseText(t, f, res.fuse)}</span>
-            <span className="caption-muted">{t("req.fuse.caption", { year })}</span>
-          </div>
+          {res.fuse && (
+            <div className="verdict">
+              <span className="v-method">{t("req.fuse.title")}</span>
+              {res.fuse.ok ? <Status kind="good">{t("req.fuse.ok")}</Status> : <Status kind="warning">{t("req.fuse.over")}</Status>}
+              <span className="v-detail">{fuseText(t, f, res.fuse)}</span>
+              <span className="caption-muted">{t("req.fuse.caption", { year })}</span>
+              {/* the answer need not end here: the same request with the fuse it needs is one press away */}
+              {!res.fuse.ok && res.fuse.fuse_needed_a != null && onFuse && (
+                <button className="btn ghost small" data-again-fuse onClick={() => onFuse(res.fuse.fuse_needed_a)}>
+                  {t("req.fuse.again", { a: f(res.fuse.fuse_needed_a) })}
+                </button>
+              )}
+            </div>
+          )}
+          {res.fuse_upgrade && (
+            <div className="verdict">
+              <span className="v-method">{t("req.upgrade.title")}</span>
+              {res.fuse_upgrade.added_kva <= 0 || res.fuse_upgrade.entitlement_fits_hourly
+                ? <Status kind="good">{t("req.upgrade.ok")}</Status>
+                : res.fuse_upgrade.entitlement_fits_hourly === false
+                  ? <Status kind="warning">{t("req.upgrade.beyond")}</Status>
+                  : <span className="status measured">{t("req.upgrade.unknown")}</span>}
+              <span className="v-big">{f(res.fuse_upgrade.from_a)} → {f(res.fuse_upgrade.to_a)} A</span>
+              <span className="v-detail">{fuseUpgradeText(t, f, res.fuse_upgrade)}</span>
+              <span className="caption-muted">{t("req.upgrade.caption")}</span>
+            </div>
+          )}
         </div>
       )}
 

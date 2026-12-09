@@ -47,6 +47,10 @@ export function ProjectTree({ onFold, onLeaf }: {
   const view = useStore((s) => s.view);
   const screen = useStore((s) => s.screen);
   const selectedCid = useStore((s) => s.selectedCid);
+  // the screen on show may key the houses its own way (the request's grid situation): the tree follows it
+  const shownStatus = useStore((s) => s.houseStatus);
+  const statusOf = (node: { cid?: number; status?: string }): string =>
+    (node.cid !== undefined ? shownStatus?.get(node.cid) : undefined) ?? node.status ?? "none";
   const [open, setOpen] = useState<Set<string>>(() => remembered ?? new Set());
   // the row in the tab order: the one last focused, or the screen on show
   const [active, setActive] = useState<string | null>(null);
@@ -157,7 +161,7 @@ export function ProjectTree({ onFold, onLeaf }: {
               aria-expanded={parent ? open.has(node.id) : undefined}
               aria-current={node.id === current ? "page" : undefined}
               aria-selected={house ? node.cid === selectedCid : undefined}
-              aria-label={house ? `${node.label}, ${t(`twin.status.${node.status}`)}` : node.count !== undefined ? `${node.label}, ${t("tree.houses", { n: node.count })}` : undefined}
+              aria-label={house ? `${node.label}, ${t(`twin.status.${statusOf(node)}`)}` : node.count !== undefined ? `${node.label}, ${t("tree.houses", { n: node.count })}` : undefined}
               tabIndex={node.id === tabStop ? 0 : -1}
               onClick={() => { setActive(node.id); act(node); }}
               onFocus={() => setActive(node.id)}
@@ -165,7 +169,7 @@ export function ProjectTree({ onFold, onLeaf }: {
             >
               <span className="tree-twist">{parent && <Icon name="next" size={14} />}</span>
               {node.kind === "screen" && node.screen && <Icon name={node.screen} size={15} />}
-              {house && <i className={`house-key ${node.status === "none" ? "" : node.status}`} aria-hidden="true" />}
+              {house && <i className={`house-key ${statusOf(node) === "none" ? "" : statusOf(node)}`} aria-hidden="true" />}
               <span className="tree-label">{node.label}</span>
               {node.count !== undefined && <span className="tree-count num">{node.count}</span>}
             </div>

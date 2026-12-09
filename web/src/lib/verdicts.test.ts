@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bindingLimit, curveMarks, hourlyGain, hourlyVerdict, staticIsStrict, staticNoteKey, uncontrolledPasses, type Verification } from "./verdicts";
+import { bindingLimit, curveMarks, gainKind, hourlyGain, hourlyVerdict, staticIsStrict, staticNoteKey, uncontrolledPasses, type Verification } from "./verdicts";
 
 // The reference network: without control the envelope deployment overloads the transformer 148 h
 // while the voltage stays below its limit (results/showcase.json, 6 Nov 2026).
@@ -114,5 +114,18 @@ describe("which static study the gain is measured against", () => {
     expect(staticIsStrict({ max_loading_pct: 80 })).toBe(false);
     expect(staticIsStrict({ v_rise_limit_pct: 3 })).toBe(false);
     expect(staticIsStrict({ load_rule: "fixed_per_customer" })).toBe(false);
+  });
+});
+
+describe("how the gain is said", () => {
+  it("is the same where every order gives both studies one figure, never 0 % more", () => {
+    expect(gainKind({ median: 0, lo: 0, hi: 0, n: 4 })).toBe("same");
+    expect(gainKind({ median: 0.01, lo: -0.02, hi: 0.03, n: 4 })).toBe("same");
+  });
+
+  it("is more or less by its median once any order differs", () => {
+    expect(gainKind({ median: 43, lo: 37, hi: 123, n: 4 })).toBe("more");
+    expect(gainKind({ median: 0, lo: 0, hi: 12, n: 4 })).toBe("more");
+    expect(gainKind({ median: -13, lo: -20, hi: -5, n: 4 })).toBe("less");
   });
 });

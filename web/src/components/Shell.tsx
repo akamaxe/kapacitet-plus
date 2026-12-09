@@ -5,6 +5,7 @@ import { useFmt } from "../lib/format";
 import { LANGS, LANG_NAMES, useT } from "../lib/i18n";
 import type { Menu } from "../lib/menus";
 import { useProjectT } from "../lib/project";
+import { runStanding, useRun } from "../lib/run";
 import { useStore } from "../lib/store";
 import { Mark, Status } from "./bits";
 import { Dialog } from "./Dialog";
@@ -165,6 +166,21 @@ export function MenuSheet({ open, onClose, menus }: { open: boolean; onClose: ()
  * figures are for, the output window's last line (which opens it), which data are surveyed and
  * which assumed, the language and the key sheet. Quiet, and the same on every screen.
  */
+/** A run that is computing, said in the bar whichever screen is on show; pressing it opens the run. */
+function RunLight() {
+  const t = useT();
+  const f = useFmt();
+  const run = useRun().data;
+  if (run?.state !== "running") return null;
+  const s = runStanding(run);
+  return (
+    <button type="button" className="sb-run" onClick={() => useStore.setState({ frameIntent: "run" })}>
+      <span className="sb-run-dot" aria-hidden="true" />
+      {t("sb.run", { n: f(Math.min(s.done + 1, s.total)), total: f(s.total) })}
+    </button>
+  );
+}
+
 export function StatusBar({ onKeys }: { onKeys: () => void }) {
   const t = useT();
   const f = useFmt();
@@ -189,6 +205,7 @@ export function StatusBar({ onKeys }: { onKeys: () => void }) {
         {health.isError ? <Status kind="critical">{t("sb.down")}</Status> : <span>{t(health.data ? "sb.ok" : "sb.wait")}</span>}
         {health.data?.version && <span className="sb-version num">v{health.data.version}</span>}
       </span>
+      <RunLight />
       {view === "work" && meta.data && (
         <span className="sb-project">
           <span className="sb-name">{meta.data.site}</span>

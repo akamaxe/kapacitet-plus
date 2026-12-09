@@ -225,6 +225,11 @@ interface State {
   openStudy: (study: string) => void;
   /** the project the start window was asked to show on arriving (the search found it) */
   startPick: string | null;
+  /** a screen asks the frame for one of its dialogs (the study's criteria, a run): the frame opens it */
+  frameIntent: "run" | "criteria" | "cases" | null;
+  /** each house's status as the screen on show paints it, where that differs from the project's
+      own (the request screen: the grid situation a request meets); the tree keys its houses by it */
+  houseStatus: Map<number, string> | null;
   /** the project tree is open beside the screen (a wide window), not folded to its rail */
   treeOpen: boolean;
   setTreeOpen: (open: boolean) => void;
@@ -285,6 +290,8 @@ export const useStore = create<State>((set) => ({
   notFound: initial.notFound ?? null,
   startIntent: null,
   startPick: null,
+  frameIntent: null,
+  houseStatus: null,
   treeOpen: readLS("kap.tree", "open") !== "rail",
   setTreeOpen: (treeOpen) => {
     writeLS("kap.tree", treeOpen ? "open" : "rail");

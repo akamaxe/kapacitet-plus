@@ -9,6 +9,7 @@ import { responseRefusal } from "./lib/errors";
 import { TREE_BESIDE, TREE_RAIL, useMedia } from "./lib/media";
 import { buildMenus } from "./lib/menus";
 import { lastScreen, projectFileUrl } from "./lib/projects";
+import { useRunWatcher } from "./lib/run";
 import { settleOn, whenThere } from "./lib/scroll";
 import { PageSkeleton, SplitSkeleton } from "./components/Skeleton";
 import { Dialog, modalOpen } from "./components/Dialog";
@@ -195,6 +196,17 @@ function Main() {
     setDialogsWanted(true);
     setDialog(d);
   };
+  // a screen asks for one of them (the criteria from the capacity screen's header, say)
+  const frameIntent = useStore((s) => s.frameIntent);
+  useEffect(() => {
+    if (!frameIntent) return;
+    useStore.setState({ frameIntent: null });
+    openDialog(frameIntent);
+  }, [frameIntent]);
+  // a dialog belongs to the view it was opened on: leaving for the start window or a study closes it
+  useEffect(() => setDialog(null), [view]);
+  // a run started from the app goes on while its dialog is closed: say when it ends (lib/run.ts)
+  useRunWatcher();
 
   // The menus: one list for the bar, for the sheet a narrow window shows instead, and for the
   // actions the search finds (lib/menus.ts).
@@ -202,6 +214,7 @@ function Main() {
   const theme = useStore((s) => s.theme);
   const canProjects = useCan("datasets").ok;
   const ready = !!health.data && !setupNeeded;
+  const hasNetwork = !!health.data?.parts?.network?.ready;
   // The project tree: beside the screen on a wide window, where it is the tree or its rail of
   // icons as the reader left it; a rail alone on a middling one; and on any window that cannot
   // hold it open, a drawer. It belongs to a project that has something to show.
@@ -238,7 +251,7 @@ function Main() {
       st().setScreen(to);
       whenThere(id, (el) => settleOn(el, 72));
     };
-    return buildMenus(t, { view, screen, ready, canProjects, theme, lang, treeOpen: treeShown, outputOpen,
+    return buildMenus(t, { view, screen, ready, hasNetwork, canProjects, theme, lang, treeOpen: treeShown, outputOpen,
       screens: shown, label: (s) => screenLabel(t, s, features, envView), envelopes: features.envelopes }, {
       screen: (s) => st().setScreen(s),
       start: () => { if (st().view !== "start") st().setView("start"); },
@@ -299,6 +312,9 @@ function Main() {
       theme: (th) => st().setTheme(th),
       lang: (l) => void st().setLang(l),
       computation: () => openDialog("computation"),
+      runStudy: () => openDialog("run"),
+      criteria: () => openDialog("criteria"),
+      cases: () => openDialog("cases"),
       search: () => setPalette(true),
       networkCheck: () => toSection("method", "import"),
       settings: () => toSection("operation", "settings"),
@@ -311,7 +327,7 @@ function Main() {
       manual: () => window.open(MANUAL, "_blank", "noopener,noreferrer"),
       about: () => openDialog("about"),
     });
-  }, [t, view, screen, ready, canProjects, theme, lang, treeShown, outputOpen, shown.join(), features.envelopes, envView]);
+  }, [t, view, screen, ready, hasNetwork, canProjects, theme, lang, treeShown, outputOpen, shown.join(), features.envelopes, envView]);
   const toggleTreeRef = useRef(toggleTree);
   toggleTreeRef.current = toggleTree;
 
@@ -462,7 +478,8 @@ function Main() {
       </Dialog>
       {dialogsWanted && (
         <Suspense fallback={null}>
-          <FrameDialogs which={dialog} onClose={() => setDialog(null)} onStart={() => useStore.getState().setView("start")} />
+          <FrameDialogs which={dialog} onClose={() => setDialog(null)} onStart={() => useStore.getState().setView("start")}
+            onOpen={(d) => setDialog(d)} />
         </Suspense>
       )}
       <Toasts />

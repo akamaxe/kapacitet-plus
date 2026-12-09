@@ -118,6 +118,7 @@
   --red-wash: #fbe2df;
   --blue-line: #2b67b0;
   --pencil: #8a939b;
+  --pencil-faint: #d5d9dd;
 
   /* production mix, searched for colour-vision separation */
   --cat-1: #24508a;  /* hydro */
@@ -175,6 +176,7 @@
   --red-wash: #3a1b18;
   --blue-line: #6f9fdc;
   --pencil: #737c85;
+  --pencil-faint: #353b42;
   --cat-1: #5b9be0;
   --cat-2: #d46fa8;
   --cat-3: #7fd0b8;
@@ -226,6 +228,7 @@
     --red-wash: #3a1b18;
     --blue-line: #6f9fdc;
     --pencil: #737c85;
+    --pencil-faint: #353b42;
     --cat-1: #5b9be0;
     --cat-2: #d46fa8;
     --cat-3: #7fd0b8;
@@ -285,6 +288,9 @@
   --danger-quiet: var(--red-wash);
   --danger-fill: var(--red);
   --neutral-series: var(--pencil);
+  /* a house with nothing connected, on a map: well lighter than the grey of what the static study
+     connects, which it used to be told from by a shade nobody could see */
+  --house-none: var(--pencil-faint);
   --shadow-popover: var(--float-shadow);
   --night: var(--night-tint);
 }

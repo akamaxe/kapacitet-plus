@@ -21,7 +21,7 @@ import { responseRefusal } from "../lib/errors";
 import { useFmt } from "../lib/format";
 import { useT } from "../lib/i18n";
 import { log } from "../lib/log";
-import { RUN_STEPS, runChoices, stepDone, stepReady, type RunStep, type StationRow, type StudyDetail } from "../lib/studies";
+import { buildStanding, RUN_STEPS, runChoices, stepDone, stepReady, type RunStep, type StationRow, type StudyDetail } from "../lib/studies";
 import { useStore } from "../lib/store";
 
 const STATE_KIND: Record<string, "good" | "warning" | "critical" | undefined> = { ready: "good", failed: "critical" };
@@ -32,6 +32,7 @@ export default function Study({ id }: { id: string }) {
   const qc = useQueryClient();
   const can = useCan("studies");
   const canSign = useCan("sign_study");
+  const canOpen = useCan("datasets");
   const [busy, setBusy] = useState<string | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
   const [runId, setRunId] = useState<string | null>(null);
@@ -109,6 +110,45 @@ export default function Study({ id }: { id: string }) {
     }
   };
 
+  // a station of a study is opened as a project of its own: its map, its feeders, its requests.
+  // The first time its network is kept as a project and built; after that the same project is found.
+  const openStation = async (s: StationRow) => {
+    setBusy("open");
+    try {
+      const r = await apiWrite(`/studies/${id}/stations/${s.id}/project`, { quick: s.quick ?? true });
+      if (!r.ok) {
+        const why = await responseRefusal(t, r);
+        log.error(t("study.station.failed", { name: s.name, why }));
+        toast.error(why);
+        return;
+      }
+      const out = await r.json();
+      log.ok(t(out.created ? "study.station.made" : "study.station.found", { name: s.name }));
+      await refresh();
+      // the start window has the project's build, its facts and the way in
+      useStore.setState({ startPick: out.project.id });
+      useStore.getState().setView("start");
+    } catch {
+      toast.error(t("ui.offline"));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  // a figure and, under it, the limit that binds it: one column where there were two
+  const withLimit = (kw: number | null, limit: string | null, more?: string | null) => (kw === null ? "–" : (
+    <span className="cell-2">
+      <span>{f(kw)}</span>
+      {(limit || more) && <small>{[more, limit ? t(`study.limit.${limit}`) : null].filter(Boolean).join(" · ")}</small>}
+    </span>
+  ));
+  const units = (s: StationRow): string | null => {
+    const u = s.consumption_units;
+    if (!u) return null;
+    return t(u.device === "ev" || u.device === "hp" ? `study.units.${u.device}` : "study.units.flat",
+      { n: f(u.count), kw: f(u.kw_each, Number.isInteger(u.kw_each) ? 0 : 1) });
+  };
+
   const cols: Col<StationRow>[] = useMemo(() => [
     { key: "name", label: t("study.col.station"), value: (s) => s.name, cell: (s) => <strong>{s.name}</strong> },
     { key: "customers", label: t("study.col.customers"), value: (s) => s.customers, numeric: true,
@@ -119,18 +159,14 @@ export default function Study({ id }: { id: string }) {
     { key: "dso", label: t("study.col.dso"), value: (s) => s.dso_static?.gen_bias_kw ?? null, numeric: true, unit: "kW",
       cell: (s) => (s.dso_static?.gen_bias_kw == null ? "–" : f(s.dso_static.gen_bias_kw, 1)) },
     { key: "gen", label: t("study.col.generation"), value: (s) => s.generation_kw, numeric: true, unit: "kW",
-      cell: (s) => (s.generation_kw === null ? "–" : f(s.generation_kw)) },
-    { key: "genLimit", label: t("study.col.genLimit"), value: (s) => s.generation_limit,
-      cell: (s) => (s.generation_limit ? t(`study.limit.${s.generation_limit}`) : "–") },
+      cell: (s) => withLimit(s.generation_kw, s.generation_limit) },
     { key: "cons", label: t("study.col.consumption"), value: (s) => s.consumption_kw, numeric: true, unit: "kW",
-      cell: (s) => (s.consumption_kw === null ? "–" : f(s.consumption_kw)) },
-    { key: "consLimit", label: t("study.col.consLimit"), value: (s) => s.consumption_limit,
-      cell: (s) => (s.consumption_limit ? t(`study.limit.${s.consumption_limit}`) : "–") },
+      cell: (s) => withLimit(s.consumption_kw, s.consumption_limit, units(s)) },
     { key: "margin", label: t("study.col.margin"), value: (s) => s.margin_kw, numeric: true, unit: "kW",
       cell: (s) => (s.margin_kw === null ? "–" : f(s.margin_kw)) },
     { key: "seconds", label: t("study.col.seconds"), value: (s) => s.steps.seconds, numeric: true, unit: "s",
       cell: (s) => (s.steps.seconds === null ? "–" : f(Math.round(s.steps.seconds))) },
-  ], [t, f]);
+  ], [t, f]);           // withLimit and units read nothing but t and f
 
   if (detail.isError) {
     return (
@@ -173,7 +209,13 @@ export default function Study({ id }: { id: string }) {
             <button className="btn ghost" disabled={!can.ok || isBuilding || !!busy} title={can.reason}
               onClick={() => void act("import", "/import")}>{t("study.build.check")}</button>
           </div>
-          {d.log.length > 0 && isBuilding && <pre className="study-log" aria-label={t("study.build.log")}>{d.log.slice(-4).join("\n")}</pre>}
+          {isBuilding && <BuildStanding stations={d.stations} />}
+          {d.log.length > 0 && isBuilding && (
+            <details className="study-log-more">
+              <summary>{t("study.build.log")}</summary>
+              <pre className="study-log">{d.log.slice(-8).join("\n")}</pre>
+            </details>
+          )}
           <RoleNote action="studies" />
         </section>
 
@@ -208,22 +250,14 @@ export default function Study({ id }: { id: string }) {
         {d.stations.length === 0 ? (
           <p className="caption">{t("study.stations.none")}</p>
         ) : (
-          <div className="study-layout">
-            <nav className="study-tree" aria-label={t("study.tree")}>
-              <ul>
-                {d.stations.map((s) => (
-                  <li key={s.id}>
-                    <button aria-current={picked === s.id || undefined} onClick={() => setPicked(s.id)}>
-                      <span className="study-dot" data-state={s.status} aria-hidden="true" />{s.name}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </nav>
+          <>
             <DataTable className="study-table" rows={d.stations} cols={cols} rowKey={(s) => s.id}
               caption={t("study.stations.caption", { n: f(d.stations.length) })} searchLabel={t("study.stations.search")}
-              search={d.stations.length > 8} selected={picked} onSelect={(s) => setPicked(s.id)} />
-          </div>
+              search={d.stations.length > 8} selected={picked} onSelect={(s) => setPicked(s.id)}
+              onOpen={(s) => { if (canOpen.ok && !busy) void openStation(s); }} />
+            <StationSheet s={d.stations.find((s) => s.id === picked) ?? null} busy={!!busy} can={canOpen}
+              onOpen={(s) => void openStation(s)} />
+          </>
         )}
         <p className="caption-muted">{t("study.stations.note")}</p>
       </section>
@@ -281,6 +315,49 @@ export default function Study({ id }: { id: string }) {
           </div>
         )}
       </section>
+    </div>
+  );
+}
+
+/** The build in one line: how many substations are built, which is being built and at what step. */
+function BuildStanding({ stations }: { stations: StationRow[] }) {
+  const t = useT();
+  const f = useFmt();
+  const b = buildStanding(stations);
+  return (
+    <p className="study-standing" role="status">
+      <strong>{t("study.build.standing", { done: f(b.done), total: f(b.total) })}</strong>
+      {b.current.map((s) => (
+        <span key={s.id}>
+          {s.steps.running
+            ? t("study.build.at", { name: s.name, step: t(`study.buildStep.${s.steps.running}`), done: f(s.steps.done + 1), total: f(s.steps.total) })
+            : t("study.build.starting", { name: s.name })}
+        </span>
+      ))}
+      {b.failed > 0 && <span className="danger-text">{t("study.build.failedSoFar", { n: f(b.failed) })}</span>}
+      {b.etaS !== null && <span className="caption-muted">{t("study.build.eta", { min: f(Math.max(1, Math.round(b.etaS / 60))) })}</span>}
+    </p>
+  );
+}
+
+/** The substation picked in the table: what opening it does, and the way in. */
+function StationSheet({ s, busy, can, onOpen }: {
+  s: StationRow | null; busy: boolean; can: { ok: boolean; reason?: string }; onOpen: (s: StationRow) => void;
+}) {
+  const t = useT();
+  if (!s) return <p className="caption-muted">{t("study.station.pick")}</p>;
+  const p = s.project;
+  const state = !p ? "none" : p.building || p.status === "building" || p.status === "uploaded" ? "building"
+    : p.status === "ready" ? "ready" : p.status === "failed" ? "failed" : "building";
+  return (
+    <div className="station-sheet" role="region" aria-label={s.name}>
+      <div className="station-sheet-text">
+        <h3>{s.name}</h3>
+        <p className="caption">{t(`study.station.lead.${state}`)}</p>
+      </div>
+      <button className="btn" disabled={busy || !can.ok} title={can.reason} onClick={() => onOpen(s)}>
+        <Icon name="twin" size={15} />{t(p ? "study.station.openExisting" : "study.station.open")}
+      </button>
     </div>
   );
 }

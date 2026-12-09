@@ -28,6 +28,52 @@ export function houseStatus(p: HouseProps, envelopes: boolean): HouseStatus {
     ? p.hourly_status : "none";
 }
 
+/** The colour tokens a status is painted with (lib/colors.ts): one meaning per colour on every screen. */
+export interface StatusColors {
+  dynamic: string;
+  goodFill: string;
+  warningFill: string;
+  neutralSeries: string;
+  houseNone: string;
+}
+
+/**
+ * The colour of a house's status, the same on the capacity map, the request map and the tree:
+ * grey is what the static study connects, green what the hourly study adds (or, with the envelopes,
+ * a firm connection), amber a connection with a condition, and a light grey no solar.
+ */
+export function statusColor(tk: StatusColors, status: string | undefined): string {
+  switch (status) {
+    case "firm": return tk.dynamic;
+    case "hourly": return tk.goodFill;
+    case "static": return tk.neutralSeries;
+    case "nonfirm":
+    case "static_only": return tk.warningFill;
+    default: return tk.houseNone;
+  }
+}
+
+/**
+ * The status of each house in the grid situation a request meets. Where the envelopes are on: firm
+ * or on an envelope, as the situation and the queue have them. Where they are off: connected by the
+ * static study (the situation's houses) or by the hourly study (the queue's approvals), in the
+ * words and colours of the capacity screen.
+ */
+export function situationStatus(cids: number[], base: { firm_cids: number[]; nonfirm_cids?: number[] } | undefined,
+  queued: { cid: number; decision: string }[], envelopes: boolean): Map<number, HouseStatus> {
+  const m = new Map<number, HouseStatus>();
+  if (!base) return m;
+  const firm = new Set<number>(base.firm_cids);
+  const nonfirm = new Set<number>(base.nonfirm_cids ?? []);
+  const approved = new Set<number>(queued.filter((q) => q.decision === "firm").map((q) => q.cid));
+  queued.filter((q) => q.decision === "nonfirm").forEach((q) => nonfirm.add(q.cid));
+  cids.forEach((c) => {
+    if (envelopes) m.set(c, firm.has(c) || approved.has(c) ? "firm" : nonfirm.has(c) ? "nonfirm" : "none");
+    else m.set(c, firm.has(c) ? "static" : approved.has(c) ? "hourly" : "none");
+  });
+  return m;
+}
+
 /**
  * The hourly study's deployment, asked where the envelopes are off. The server computes it the first
  * time (seconds), and once it is there /network is asked again, so each house carries its place.

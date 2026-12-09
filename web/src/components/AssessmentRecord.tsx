@@ -4,7 +4,7 @@ import { Logo } from "./Logo";
 import { dateTime, pct1, useFmt, monthNames } from "../lib/format";
 import { useT } from "../lib/i18n";
 import { useProjectT } from "../lib/project";
-import { fuseText, phaseText, phaseVerdict, reasonText, staticNumbers } from "../lib/reasons";
+import { fuseText, fuseUpgradeText, phaseText, phaseVerdict, reasonText, staticNumbers } from "../lib/reasons";
 import { useStore } from "../lib/store";
 import { useEnvelopeView } from "../lib/features";
 import { hourlyVerdict } from "../lib/verdicts";
@@ -138,6 +138,14 @@ export function AssessmentRecord({ res, baselineLabel }: { res: any; baselineLab
             ))}
             {res.fuse && (
               <tr><th>{t("req.fuse.title")}</th><td>{res.fuse.ok ? t("req.fuse.ok") : t("req.fuse.over")}</td><td>{fuseText(t, f, res.fuse)}</td></tr>
+            )}
+            {res.fuse_upgrade && (
+              <tr>
+                <th>{t("req.upgrade.title")}</th>
+                <td>{res.fuse_upgrade.added_kva <= 0 || res.fuse_upgrade.entitlement_fits_hourly ? t("req.upgrade.ok")
+                  : res.fuse_upgrade.entitlement_fits_hourly === false ? t("req.upgrade.beyond") : t("req.upgrade.unknown")}</td>
+                <td>{fuseUpgradeText(t, f, res.fuse_upgrade)}</td>
+              </tr>
             )}
             {res.verification?.import && (
               <tr><th>{t(envelopes ? "rec.importVerified" : "rec.importVerifiedCapacity")}</th><td>{f(res.verification.import.violations_after)} {t("rec.violations")}</td><td>{t(envelopes ? "rec.importVerifiedDetail" : "rec.importVerifiedDetailCapacity", { n: f(res.verification.import.hours_checked) })}</td></tr>

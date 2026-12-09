@@ -8,6 +8,7 @@ import { Meter, Status, Tile, Missing } from "../components/bits";
 import { Icon } from "../components/Icon";
 import { Term } from "../components/Term";
 import { useApi, useGridState } from "../lib/api";
+import { usePref } from "../lib/prefs";
 import { loadingColor, powerColor, rampCss, tokens, voltageColor } from "../lib/colors";
 import { hoursInYear, hourLabel, useFmt } from "../lib/format";
 import { useT } from "../lib/i18n";
@@ -757,8 +758,18 @@ const MapLegend = memo(function MapLegend({ colorBy }: { colorBy: ColorBy; theme
   const seqGrad = rampCss((x) => loadingColor(tk, x * 100));
   // power is drawn on the voltage poles (powerColor), so both scales share one bar
   const divGrad = rampCss((x) => voltageColor(tk, 1 + (2 * x - 1) * V_SPAN, V_SPAN));
+  // the key lies low along the map's edge and folds away: the map is what the screen is for
+  const [shown, setShown] = usePref("kap.twin.key", "open");
+  const open = shown === "open";
+  const bodyId = useId();
   return (
-    <div className="map-legend">
+    <div className={`map-legend map-key${open ? "" : " is-folded"}`}>
+      <button type="button" className="map-key-toggle" aria-expanded={open} aria-controls={bodyId}
+        onClick={() => setShown(open ? "folded" : "open")}>
+        <Icon name={open ? "down" : "up"} size={13} />
+        <span>{t("twin.legend.title")}</span>
+      </button>
+      <div className="map-key-body" id={bodyId} hidden={!open}>
       <div className="scale">
         <span>{t("twin.legend.cable")}</span>
         <div className="scale-bar" style={{ background: seqGrad }} />
@@ -797,6 +808,7 @@ const MapLegend = memo(function MapLegend({ colorBy }: { colorBy: ColorBy; theme
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 });

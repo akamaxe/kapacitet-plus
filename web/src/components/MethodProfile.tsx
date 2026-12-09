@@ -34,7 +34,10 @@ interface Doc {
 }
 const RULES: Rule[] = ["min_daytime_summer", "no_load", "fixed_per_customer"];
 
-export function MethodProfile() {
+export function MethodProfile({ onRun }: {
+  /** where the figures can be computed again at once: offered after a save in place of the command */
+  onRun?: () => void;
+} = {}) {
   const t = useT();
   const f = useFmt();
   const qc = useQueryClient();
@@ -121,7 +124,9 @@ export function MethodProfile() {
       {saved && (
         <div className="stack">
           <p className="caption"><Icon name="check" size={14} /> {t("mp.later")}</p>
-          <CommandLine command={saved} />
+          {onRun
+            ? <div className="answer-actions"><button className="btn" onClick={onRun}><Icon name="play" size={15} />{t("menu.study.run")}</button></div>
+            : <CommandLine command={saved} />}
         </div>
       )}
       <RoleNote action="method_profile" />

@@ -31,6 +31,7 @@ function readTokens() {
     goodFill: tk("--good-fill"),
     goodQuiet: tk("--good-quiet"),
     neutralSeries: tk("--neutral-series"),
+    houseNone: tk("--house-none"),
     warning: tk("--warning"),
     warningQuiet: tk("--warning-quiet"),
     warningFill: tk("--warning-fill"),

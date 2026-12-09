@@ -18,7 +18,8 @@ import { Term } from "./Term";
 import { useApi } from "../lib/api";
 import { useFmt } from "../lib/format";
 import { useT } from "../lib/i18n";
-import { hourlyGain, staticIsStrict } from "../lib/verdicts";
+import { useStore } from "../lib/store";
+import { gainKind, hourlyGain, staticIsStrict } from "../lib/verdicts";
 
 export interface Stops {
   staticKw: number;
@@ -102,8 +103,9 @@ export function CapacityStops() {
         </li>
       </ol>
       {gain && (
-        <p className={gain.median >= 0 ? "answer-ratio" : "answer-ratio is-less"} data-stop="ratio">
-          {t(gain.median >= 0 ? "cmp.gain" : "cmp.gain.less", { med: pct(gain.median), lo: f(gain.lo), hi: f(gain.hi), n: gain.n })}
+        <p className={gainKind(gain) === "less" ? "answer-ratio is-less" : gainKind(gain) === "same" ? "answer-ratio is-same" : "answer-ratio"} data-stop="ratio">
+          {t(gainKind(gain) === "more" ? "cmp.gain" : gainKind(gain) === "less" ? "cmp.gain.less" : "cmp.gain.same",
+            { med: pct(gain.median), lo: f(gain.lo), hi: f(gain.hi), n: gain.n })}
         </p>
       )}
       <p className="answer-basis" data-stop="basis">
@@ -112,6 +114,11 @@ export function CapacityStops() {
         {band && band.length > 1
           ? t("cmp.band", { lo: f(band[0], 2), hi: f(band[band.length - 1], 2), a: highBinds, n: summary.n_orders })
           : band && band.length === 1 ? t("cmp.band.single", { v: f(band[0], 2) }) : null}
+        {" "}
+        {/* the criteria are the lever that moves this comparison most: one press away, not a page away */}
+        <button type="button" className="link-btn" data-stop="criteria" onClick={() => useStore.setState({ frameIntent: "criteria" })}>
+          {t("menu.study.criteria")}
+        </button>
       </p>
     </>
   );

@@ -84,7 +84,7 @@ export function NetworkMap() {
         id: "net-houses", type: "fill-extrusion", source: "net-houses",
         paint: {
           "fill-extrusion-color": ["match", ["get", "status"], "firm", tk.goodFill, "nonfirm", tk.warningFill,
-            "hourly", tk.goodFill, "static", tk.neutralSeries, "static_only", tk.warningFill, tk.borderStrong],
+            "hourly", tk.goodFill, "static", tk.neutralSeries, "static_only", tk.warningFill, tk.houseNone],
           "fill-extrusion-height": ["get", "height"],
           "fill-extrusion-opacity": 0.92,
         },

@@ -12,6 +12,7 @@ function actions(): MenuActions {
   return {
     screen: vi.fn(), start: vi.fn(), newProject: vi.fn(), newStudy: vi.fn(), report: vi.fn(), importFile: vi.fn(), exportProject: vi.fn(),
     properties: vi.fn(), print: vi.fn(), fullscreen: vi.fn(), theme: vi.fn(), lang: vi.fn(), computation: vi.fn(),
+    runStudy: vi.fn(), criteria: vi.fn(), cases: vi.fn(),
     search: vi.fn(), networkCheck: vi.fn(), settings: vi.fn(), keys: vi.fn(), tour: vi.fn(), manual: vi.fn(),
     about: vi.fn(),
   };
@@ -103,6 +104,19 @@ describe("what a menu cannot do now", () => {
     for (const id of ["file.export", "file.report", "file.print", "tools.check", "tools.settings", "help.tour"]) expect(off.has(id), id).toBe(true);
     // what does not need results stays
     for (const id of ["file.new", "file.open", "study.status", "tools.keys", "help.about"]) expect(off.has(id), id).toBe(false);
+  });
+
+  it("offers the run and the criteria to a project with a network, before its first results too", () => {
+    const run = (s: MenuState) => buildMenus(t, s, actions()).flatMap((m) => m.items).find((i) => i.id === "study.run")!;
+    expect(run({ ...work, ready: false, hasNetwork: true }).disabled).toBe(false);
+    expect(run({ ...work, ready: false, hasNetwork: false }).disabled).toBe(true);
+    expect(run(work).disabled).toBe(false);
+    const menus = buildMenus(t, work, actions());
+    const study = menus.find((m) => m.id === "study")!.items.map((i) => i.id);
+    expect(study.slice(-3)).toEqual(["study.run", "study.criteria", "study.status"]);
+    // the cases kept are results: they need some
+    const cases = (s: MenuState) => buildMenus(t, s, actions()).flatMap((m) => m.items).find((i) => i.id === "results.cases")!;
+    expect([cases(work).disabled, cases({ ...work, ready: false }).disabled]).toEqual([false, true]);
   });
 
   it("is there, disabled: a role that may not make projects", () => {

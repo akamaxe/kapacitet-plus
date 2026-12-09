@@ -39,7 +39,9 @@ export function ConsumptionRegion({ c }: { c: ConsumptionDoc | undefined }) {
       ) : (
         <>
           <div className="tiles cols-3">
-            <Tile label={t("cons.ev", { kw })} value={f(k.ev.adopters.median, 1)} unit={t("cons.unit.chargers")} note={range(k.ev)} />
+            {/* in chargers and in kW of their rating: a study of many substations gives its figure in kW */}
+            <Tile label={t("cons.ev", { kw })} value={f(k.ev.adopters.median, 1)} unit={t("cons.unit.chargers")}
+              note={k.ev.device_kw ? `${t("cons.asKw", { kw: f(k.ev.adopters.median * k.ev.device_kw) })} ${range(k.ev)}` : range(k.ev)} />
             <Tile label={t("cons.hp")} value={f(k.hp.adopters.median, 1)} unit={t("cons.unit.hp")} note={range(k.hp)} />
             <Tile label={t("cons.flat", { kw })} value={f(k.flat.adopters.median, 1)} unit={t("cons.unit.chargers")}
               note={t("cons.flatNote", { kw })} />

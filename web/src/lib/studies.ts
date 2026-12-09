@@ -41,6 +41,29 @@ export interface StationRow {
   static_kw: number | null;
   /** model − DSO per customer, as the station's last validation compared them */
   dso_static: { matched: number; gen_bias_kw: number | null; gen_mae_kw: number | null; load_bias_kw: number | null } | null;
+  /** the consumption capacity as a count of the device it was computed with (an 11 kW charger by default) */
+  consumption_units?: { device: string | null; kw_each: number; count: number } | null;
+  /** the project this station was opened as, if it was */
+  project?: { id: string; status: string | null; building: boolean } | null;
+}
+
+/**
+ * Where a study's build stands, for one line: how many substations are built, which are being built
+ * now, and about how long is left. The estimate is the mean time of the substations already built
+ * times those still to build, shared among those building at once; there is none before one is built.
+ */
+export function buildStanding(stations: StationRow[]): {
+  done: number; total: number; failed: number; current: StationRow[]; etaS: number | null;
+} {
+  const done = stations.filter((s) => s.status === "ready").length;
+  const failed = stations.filter((s) => s.status === "failed").length;
+  const current = stations.filter((s) => s.status === "building");
+  const times = stations.filter((s) => s.status === "ready" && s.steps.seconds != null).map((s) => s.steps.seconds as number);
+  const left = stations.length - done - failed;
+  const etaS = times.length && left > 0
+    ? (times.reduce((a, b) => a + b, 0) / times.length) * left / Math.max(1, current.length)
+    : null;
+  return { done, total: stations.length, failed, current, etaS };
 }
 
 export interface RunState {

@@ -8,6 +8,7 @@ import { Dialog } from "./Dialog";
 import { Icon } from "./Icon";
 import { Logo } from "./Logo";
 import { ProjectFacts, useKind } from "./ProjectFacts";
+import { CasesSheet, CriteriaSheet, RunSheet } from "./RunStudy";
 import { Bar } from "./Skeleton";
 import { useApi } from "../lib/api";
 import { dateTime, duration, useFmt } from "../lib/format";
@@ -16,7 +17,7 @@ import { DATA_LICENSE, LICENSE, REPOSITORY } from "../lib/links";
 import { projectFileUrl, projectsOf, useProjects } from "../lib/projects";
 import { useStore } from "../lib/store";
 
-export type FrameDialog = "properties" | "computation" | "about";
+export type FrameDialog = "properties" | "computation" | "about" | "run" | "criteria" | "cases";
 
 const TITLE = "frame-dialog-title";
 
@@ -74,7 +75,7 @@ const PARTS = ["network", "results", "extra", "requests", "envelopes"] as const;
  * The studies run from the command line; this says so instead of offering a button that would
  * hold the browser for an hour.
  */
-function Computation({ onClose, onStart }: { onClose: () => void; onStart: () => void }) {
+function Computation({ onClose, onStart, onRun }: { onClose: () => void; onStart: () => void; onRun: () => void }) {
   const t = useT();
   const f = useFmt();
   const lang = useStore((s) => s.lang);
@@ -133,6 +134,7 @@ function Computation({ onClose, onStart }: { onClose: () => void; onStart: () =>
           </table>
           <Close onClose={onClose}>
             {imported && <button className="btn ghost" onClick={() => { onClose(); onStart(); }}>{t("start.go")}</button>}
+            <button className="btn ghost" onClick={onRun}><Icon name="play" size={15} />{t("menu.study.run")}</button>
           </Close>
         </>
       )}
@@ -165,16 +167,23 @@ function About({ onClose }: { onClose: () => void }) {
   );
 }
 
-export default function FrameDialogs({ which, onClose, onStart }: {
+const WIDTH: Record<FrameDialog, number> = { properties: 620, computation: 760, about: 480, run: 680, criteria: 720, cases: 920 };
+
+export default function FrameDialogs({ which, onClose, onStart, onOpen }: {
   which: FrameDialog | null; onClose: () => void;
   /** to the start window, where a project is built again */
   onStart: () => void;
+  /** from one dialog to another: the criteria from the run, the run from the criteria */
+  onOpen: (d: FrameDialog) => void;
 }) {
   return (
-    <Dialog open={which !== null} onClose={onClose} labelledBy={TITLE} width={which === "computation" ? 760 : which === "about" ? 480 : 620}>
+    <Dialog open={which !== null} onClose={onClose} labelledBy={TITLE} width={which ? WIDTH[which] : 620}>
       {which === "properties" && <Properties onClose={onClose} />}
-      {which === "computation" && <Computation onClose={onClose} onStart={onStart} />}
+      {which === "computation" && <Computation onClose={onClose} onStart={onStart} onRun={() => onOpen("run")} />}
       {which === "about" && <About onClose={onClose} />}
+      {which === "run" && <RunSheet titleId={TITLE} onClose={onClose} onCriteria={() => onOpen("criteria")} onCases={() => onOpen("cases")} />}
+      {which === "criteria" && <CriteriaSheet titleId={TITLE} onClose={onClose} onRun={() => onOpen("run")} />}
+      {which === "cases" && <CasesSheet titleId={TITLE} onClose={onClose} onRun={() => onOpen("run")} />}
     </Dialog>
   );
 }

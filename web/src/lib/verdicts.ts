@@ -144,6 +144,16 @@ export function hourlyGain(rows: OrderRow[] | null | undefined): Gain | null {
   return { median, lo: pct[0], hi: pct[pct.length - 1], n: pct.length };
 }
 
+/**
+ * How the gain is said: more than the static study, less (a static method that admits houses some
+ * hour does not carry), or the same in every adoption order, where the hourly study adds nothing
+ * and a percentage would say so badly.
+ */
+export function gainKind(gain: Gain): "more" | "less" | "same" {
+  const flat = Math.abs(gain.lo) < 0.05 && Math.abs(gain.hi) < 0.05;
+  return flat ? "same" : gain.median >= 0 ? "more" : "less";
+}
+
 /** hosting_summary.static_definition, as far as the screens read it. */
 export interface StaticDefinition {
   pv_factor?: number;

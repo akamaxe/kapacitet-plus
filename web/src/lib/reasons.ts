@@ -66,11 +66,62 @@ export function fuseText(t: T, f: F, fuse: any): string {
 /** What a request asks for, in a line: "10 kWp · 11 kW charger · heat pump". */
 export function describeRequest(t: (k: string) => string, f: (v: number | null | undefined, d?: number) => string, q: any): string {
   return [
-    q.pv_kwp > 0 ? `${f(q.pv_kwp)} kWp` : null,
+    q.fuse_a > 0 ? `${f(q.fuse_a)} A ${t("req.fuseShort")}` : null,
+    q.pv_kwp > 0 ? `${f(q.pv_kwp, q.pv_kwp % 1 ? 1 : 0)} kWp${q.pv_kw_ac > 0 ? ` (${f(q.pv_kw_ac, q.pv_kw_ac % 1 ? 1 : 0)} kW)` : ""}` : null,
     q.ev_kw > 0 ? `${f(q.ev_kw, q.ev_kw % 1 ? 1 : 0)} kW ${t("req.evShort")}` : null,
     q.hp ? t("req.hpShort") : null,
     q.bat_kwh > 0 ? `${f(q.bat_kwh)} kWh ${t("req.batShort")}` : null,
   ].filter(Boolean).join(" · ");
+}
+
+/** The fields of a request as the form holds them: what is sent, and what an answer is compared with. */
+export interface RequestForm {
+  pv: number;
+  /** the inverter's AC rating, kW; null for the panels' kWp over the DC/AC ratio */
+  inverter: number | null;
+  pvPhases: number;
+  ev: number;
+  evPhases: number;
+  hp: boolean;
+  bat: number;
+  /** the main fuse asked for, A; null for the house's own */
+  fuse: number | null;
+}
+
+/** The body of POST /requests for a form: a fuse equal to the house's own is no request for one. */
+export function requestBody(form: RequestForm, cid: number, ownFuse: number, baseline: string) {
+  return {
+    cid,
+    pv_kwp: form.pv,
+    pv_kw_ac: form.pv > 0 && form.inverter ? form.inverter : 0,
+    pv_phases: form.pv > 0 ? form.pvPhases : 0,
+    ev_kw: form.ev,
+    ev_phases: form.ev > 0 ? form.evPhases : 0,
+    hp: form.hp,
+    bat_kwh: form.pv > 0 ? form.bat : 0,
+    fuse_a: form.fuse !== null && form.fuse !== ownFuse ? form.fuse : 0,
+    baseline,
+  };
+}
+
+/** Whether an answer was given to the question the form now asks (else it shows as one to ask again). */
+export function sameRequest(asked: any, body: ReturnType<typeof requestBody>): boolean {
+  const n = (v: unknown) => Number(v ?? 0);
+  return asked.cid === body.cid && asked.baseline === body.baseline && n(asked.pv_kwp) === body.pv_kwp
+    && n(asked.pv_kw_ac) === body.pv_kw_ac && n(asked.pv_phases) === body.pv_phases && n(asked.ev_kw) === body.ev_kw
+    && n(asked.ev_phases) === body.ev_phases && !!asked.hp === body.hp && n(asked.bat_kwh) === body.bat_kwh
+    && n(asked.fuse_a) === body.fuse_a;
+}
+
+/** What a request for another main fuse adds, set against the room at the connection point (engine fuse_upgrade). */
+export function fuseUpgradeText(t: T, f: F, up: any): string {
+  const base = { from: f(up.from_a), to: f(up.to_a), kva: f(Math.abs(up.added_kva), 1) };
+  if (up.added_kva <= 0) return t("req.upgrade.smaller", base);
+  if (up.room_hourly_kw == null) return t("req.upgrade.noStudy", base);
+  const room = { ...base, kw: f(up.added_kw, 1), hourly: f(up.room_hourly_kw, 1), st: f(up.room_static_kw, 1) };
+  if (up.entitlement_fits_hourly && up.entitlement_fits_static) return t("req.upgrade.fits", room);
+  if (up.entitlement_fits_hourly) return t("req.upgrade.fitsHourly", room);
+  return t("req.upgrade.over", room);
 }
 
 /** A reason the automatic rule gave for sending an application to a person (engine/rules.py). */

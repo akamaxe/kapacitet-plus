@@ -101,7 +101,7 @@ export function isAssumed(summary: Summary): boolean {
   return summary.assumptions.some((a) => a.weighty);
 }
 
-export type OriginKind = "reference" | "csv" | "template" | "project_file";
+export type OriginKind = "reference" | "csv" | "template" | "project_file" | "station";
 
 /** Where a network came from (datasets.clean_origin). */
 export interface Origin {
@@ -111,6 +111,9 @@ export interface Origin {
   generator?: string;
   synthetic?: boolean;
   synthetic_parts?: string[];
+  /** with kind "station": the study and the substation the project was opened from */
+  study?: string;
+  station?: string;
 }
 
 export interface BuildStep {

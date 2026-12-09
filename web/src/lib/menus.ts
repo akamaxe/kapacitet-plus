@@ -37,6 +37,8 @@ export interface MenuState {
   screen: Screen;
   /** the project in use has results, so its screens have something to show */
   ready: boolean;
+  /** the project in use has a network, so it can be computed (with or without results yet) */
+  hasNetwork?: boolean;
   /** the signed-in role may make, open and change projects */
   canProjects: boolean;
   /** whether this role may make and build studies (undefined: it may) */
@@ -72,6 +74,10 @@ export interface MenuActions {
   theme: (t: Theme) => void;
   lang: (l: Lang) => void;
   computation: () => void;
+  /** Study > Run, the study's criteria and the cases kept (components/RunStudy.tsx) */
+  runStudy: () => void;
+  criteria: () => void;
+  cases: () => void;
   search: () => void;
   networkCheck: () => void;
   settings: () => void;
@@ -161,10 +167,20 @@ export function buildMenus(t: TFn, s: MenuState, a: MenuActions): Menu[] {
   const study: Menu = {
     id: "study",
     label: t("menu.study"),
-    items: [...screens("study"), { id: "study.status", label: t("menu.study.status"), run: a.computation, sep: true }],
+    items: [
+      ...screens("study"),
+      // a project with a network can be computed, with results on show or before its first ones
+      { id: "study.run", label: t("menu.study.run"), run: a.runStudy, disabled: !(s.hasNetwork ?? s.ready), sep: true },
+      { id: "study.criteria", label: t("menu.study.criteria"), run: a.criteria, disabled: !(s.hasNetwork ?? s.ready) },
+      { id: "study.status", label: t("menu.study.status"), run: a.computation },
+    ],
   };
 
-  const results: Menu = { id: "results", label: t("menu.results"), items: screens("results") };
+  const results: Menu = {
+    id: "results",
+    label: t("menu.results"),
+    items: [...screens("results"), { id: "results.cases", label: t("menu.results.cases"), run: a.cases, disabled: !s.ready, sep: true }],
+  };
 
   const tools: Menu = {
     id: "tools",

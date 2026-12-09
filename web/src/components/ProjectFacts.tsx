@@ -22,6 +22,10 @@ export function useKind() {
     if (p.reference) return t("proj.kind.reference");
     if (p.origin.kind === "template") return t("proj.kind.template", { name: p.origin.name ?? p.origin.template ?? "" });
     if (p.origin.kind === "project_file") return t(p.origin.synthetic ? "proj.kind.fileSynthetic" : "proj.kind.file");
+    if (p.origin.kind === "station") {
+      return t(p.origin.synthetic ? "proj.kind.stationSynthetic" : "proj.kind.station",
+        { station: p.origin.station ?? "", name: p.origin.name ?? p.origin.study ?? "" });
+    }
     return t("proj.kind.csv");
   };
 }
