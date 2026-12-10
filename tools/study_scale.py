@@ -40,12 +40,13 @@ PER_RING = 12
 
 
 def networks() -> list[tuple[str, str, Callable]]:
-    """(short name, how pandapower makes it, the maker): the product's example networks
+    """(short name, how pandapower makes it, the maker): the product's low-voltage example networks
     (importer/templates.py), every benchmark LV network that passes the contract's check with more
-    than one customer."""
+    than one customer. The medium-voltage example is left out: it is a project of its own and does
+    not go through the contract a station of a study is imported by."""
     from kapacitet.importer.templates import TEMPLATES
 
-    return [(t.id, t.generator, t.make) for t in TEMPLATES]
+    return [(t.id, t.generator, t.make) for t in TEMPLATES if not t.medium_voltage]
 
 
 def place(k: int, lat: float, lon: float) -> tuple[float, float]:
