@@ -96,7 +96,7 @@ def _envelopes(model: NetModel, p_rest: np.ndarray, q_rest: np.ndarray, flex: np
         PT, QT = -pb.sum(axis=0), -qb.sum(axis=0)
         PbarT = np.sqrt(np.maximum(model.trafo_s_max_kw ** 2 - QT ** 2, 0.0))
         Amat = np.vstack([Sv, phi[keep], np.ones((1, len(idx)))])
-        b0 = np.vstack([v0 - model.v_min, Pbar - P0, (PbarT - PT)[None, :]])
+        b0 = np.vstack([v0 - model.v_low[:, None], Pbar - P0, (PbarT - PT)[None, :]])
         ub = corner[idx][:, crit]
         shrink = np.ones(len(crit))
         for it in range(1, max_iter + 1):

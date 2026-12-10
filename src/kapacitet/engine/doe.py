@@ -323,6 +323,14 @@ def compute(model: NetModel, arrays: dict[str, np.ndarray], nonfirm: np.ndarray,
     if N == 0:
         return _finish(model, arrays, DoeResult(nonfirm, np.zeros(0, int), np.zeros((0, 0)), desired, cap,
                                                 np.zeros((0, H)), **nothing_bound), vm_slack, verify)
+    from .scenario import pv_tan_phi
+
+    if pv_tan_phi() > 0.0:
+        # an envelope limits the active power; the reactive power an inverter absorbs then falls with
+        # it, and the arrays hold it at the full output: a limit verified on them would count on
+        # absorption the limited inverter no longer gives
+        raise ValueError("the envelope studies are computed with the inverters at cos φ 1: set pv_power_factor to 1, "
+                         "or compute the capacity alone (compute --part capacity)")
 
     # 1) Critical hours: every non-firm customer exporting as desired violates a limit
     #    (linear screen, confirmed with the nonlinear power flow).
@@ -398,7 +406,7 @@ def compute(model: NetModel, arrays: dict[str, np.ndarray], nonfirm: np.ndarray,
         v_lin = v0 + Sv @ E
         over = v_nl > model.v_max + 1e-6
         m_v += np.where(over, np.maximum(v_nl - v_lin, 0.0) + EPS_V, 0.0)
-        ll = res.line_loading[line_idx] / model.thermal
+        ll = res.line_loading[line_idx] / model.line_limit_pct[line_idx, None]
         m_l += np.where(ll > 1.0 + 1e-6, (ll - 1.0) * model.line_s_max_kw[line_idx, None] + EPS_KW, 0.0)
         tl = res.trafo_loading / model.thermal
         m_t += np.where(tl > 1.0 + 1e-6, (tl - 1.0) * model.trafo_s_max_kw + EPS_KW, 0.0)[None, :]

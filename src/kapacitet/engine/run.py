@@ -358,6 +358,12 @@ def compute_all(quick: bool = False, workers: int = 6, parts=PARTS) -> None:
     needs the static and the hourly study of each, which come back the same), so it runs as well
     after the capacity part as with it."""
     parts = tuple(p for p in PARTS if p in set(parts))
+    if "envelopes" in parts:
+        from .scenario import pv_tan_phi
+
+        if pv_tan_phi() > 0.0:
+            raise ValueError("the envelope studies are computed with the inverters at cos φ 1: set pv_power_factor "
+                             "to 1 in the study criteria, or compute the capacity alone (compute --part capacity)")
     if not parts:
         raise ValueError(f"no part to compute: name one of {', '.join(PARTS)}")
     envelopes = "envelopes" in parts

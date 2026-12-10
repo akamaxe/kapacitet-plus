@@ -77,6 +77,17 @@ _CASES_AFTER_TRAFO = [
     ("static_pv", "Solar output in the static snapshot", "×0.9", {}, {"static_pv_factor": 0.9}),
     ("household", "Household demand", "−20 %", {}, {"household_load_factor": 0.8}),
     ("household", "Household demand", "+20 %", {}, {"household_load_factor": 1.2}),
+    # the DSO's options of a study, each on its own: what a warm cable costs, what a reactive setting
+    # of the inverters gives and what admitting brief overloads of the transformer gives (findings
+    # P8, P9 and P13 of the review of 8-12-2026)
+    ("conductor_temp", "Conductor temperature", "40 °C", {}, {"conductor_temperature_c": 40.0}),
+    ("conductor_temp", "Conductor temperature", "60 °C", {}, {"conductor_temperature_c": 60.0}),
+    ("pv_pf", "Inverters' power factor (absorbing)", "cos φ 0.95", {}, {"pv_power_factor": 0.95}),
+    ("pv_pf", "Inverters' power factor (absorbing)", "cos φ 0.90", {}, {"pv_power_factor": 0.90}),
+    ("overload", "Brief overloads of the transformer admitted", "10 h/yr, up to 120 %", {},
+     {"overload_hours_per_year": 10, "overload_cap_pct": 120.0}),
+    ("overload", "Brief overloads of the transformer admitted", "50 h/yr, up to 120 %", {},
+     {"overload_hours_per_year": 50, "overload_cap_pct": 120.0}),
 ]
 
 
@@ -107,7 +118,9 @@ def _tornado_case(args) -> dict:
         row = {"key": key, "label": label, "level": level, "static_kw": float(cap[order[:ms]].sum()),
                "timeseries_kw": float(cap[order[:mts]].sum()), "static_adopters": ms, "timeseries_adopters": mts,
                "binding_mv_pu": band["binding_mv_pu"]}
-        if envelopes:
+        from .scenario import pv_tan_phi
+
+        if envelopes and pv_tan_phi() == 0.0:      # the envelope studies are computed at cos φ 1 only
             m = next(iter(models.values())) if single else NetModel(**model_kw)
             at = band["by_end"].get(round(float(m.vm_slack), 4))
             if at is None:
@@ -856,6 +869,26 @@ def consumption(years, n_orders: int, workers: int = 4) -> None:
     charging = [scenario("static_convention", static_rows,
                          "every new charger at a fixed share of its rating in every hour, the static study's "
                          "convention", coincidence=coincidence, kw_per_charger=flat_kw * coincidence)]
+    from . import velander
+
+    if velander.rule() == "velander":
+        # the DSO's own static study, reproduced: Velander's peak section by section on the customers'
+        # annual energy, each new charger at the share of its rating the DSO counts (V3 of the review)
+        m = _import_model()
+        energy = velander.annual_energy(hp=hp, ev=ev)
+        each = np.full(C, flat_kw * coincidence)
+        mine = []
+        for o in range(n_orders):
+            r = velander.import_adopters(m, hosting.new_devices(adoption_order(o, C), "ev", hp, ev), each, energy)
+            mine.append({"order": o, "adopters": max(r["adopters"], 0), "binding": r["binding"]})
+        k1, k2 = velander.constants()
+        row = scenario("static_velander", mine,
+                       "the DSO's static method: Velander's peak of the customers behind each section, each new "
+                       "charger at a fixed share of its rating", coincidence=coincidence,
+                       kw_per_charger=flat_kw * coincidence, k1=k1, k2=k2,
+                       today_ok=bool(velander.sweep(m, energy, k1, k2)["ok"][0]),
+                       today_peak_kw=float(velander.peak_kw(energy.sum(), k1, k2)))
+        charging.insert(0, row)
     for rule in ("night_start", "on_arrival", "night_spread"):
         mine = [r for r in every if r["device"] == "ev" and r["charging"] == rule]
         charging.append(scenario(rule, mine, CHARGING_RULES[rule]))
@@ -1115,7 +1148,6 @@ def validation() -> None:
     import pandas as pd
     import pvlib
 
-    from ..grid.builder import load_net
     from ..ingest import smhi
     from ..profiles.weather import diffuse_closure_check, load_weather
     from .run import model
@@ -1124,8 +1156,10 @@ def validation() -> None:
     m = model()
     out: dict = {}
 
-    # Z-bus vs pandapower Newton-Raphson on random operating points of our network
-    net = load_net()
+    # Z-bus vs pandapower Newton-Raphson on random operating points of our network (the one the
+    # studies solve: at their conductor temperature)
+    from .netmodel import study_net
+    net = study_net()
     rng = np.random.default_rng(3)
     C = m.C
     tanphi = np.tan(np.arccos(A("load_power_factor")))

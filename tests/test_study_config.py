@@ -100,10 +100,11 @@ def test_an_override_that_would_change_nothing_in_a_station_is_refused():
 
 
 def test_the_keys_refused_in_a_study_are_those_no_station_step_reads():
-    """BUILDER_ONLY is every assumption named only by grid/builder.build and what it calls, the
-    OSM build a station never runs; DOCUMENTED_ONLY every one no code names. A key named anywhere
-    else (the importer, the profiles, the engine, the builder's add_zero_sequence that every
-    network is loaded with) takes effect in a station's build."""
+    """BUILDER_ONLY is every assumption named only by grid/builder.build and what it calls and by the
+    protection design of the network it builds (grid/design.py), the two steps of the OSM build a
+    station never runs; DOCUMENTED_ONLY every one no code names. A key named anywhere else (the
+    importer, the profiles, the engine, the builder's add_zero_sequence that every network is loaded
+    with) takes effect in a station's build."""
     import ast
     from pathlib import Path
 
@@ -117,7 +118,7 @@ def test_the_keys_refused_in_a_study_are_those_no_station_step_reads():
     elsewhere: set[str] = set()
     for f in src.rglob("*.py"):
         rel = f.relative_to(src).as_posix()
-        if rel not in ("study/config.py", "grid/builder.py"):
+        if rel not in ("study/config.py", "grid/builder.py", "grid/design.py"):
             elsewhere |= named(ast.parse(f.read_text(encoding="utf-8")))
     tree = ast.parse((src / "grid" / "builder.py").read_text(encoding="utf-8"))
     funcs = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
@@ -128,6 +129,7 @@ def test_the_keys_refused_in_a_study_are_those_no_station_step_reads():
                 closure.add(c.func.id)
                 todo.append(c.func.id)
     in_build = named(*(funcs[name] for name in closure))
+    in_build |= named(ast.parse((src / "grid" / "design.py").read_text(encoding="utf-8")))
     rest_of_builder = named(*(n for n in tree.body if not (isinstance(n, ast.FunctionDef) and n.name in closure)))
     assert set(BUILDER_ONLY) == in_build - rest_of_builder - elsewhere
     assert set(DOCUMENTED_ONLY) == keys - in_build - rest_of_builder - elsewhere

@@ -76,6 +76,9 @@ MESSAGES = {
     "cable_type_unknown_assumed": ("sections whose cable type is not in the library: {types}. The default cable "
                                    "{cable} is assumed for them, as asked, and the project says so"),
     "cable_length_missing": "sections with a missing or non-positive length",
+    "line_fuse_not_positive": "sections whose fuse_a is zero or negative; leave it blank where a section has no fuse",
+    "line_fuse_above_cable": ("sections whose fuse is rated above their cable's own rating (the fuse limits "
+                              "nothing there and does not protect the cable), for example {example}"),
     "cable_length_units": ("the sections are {median} m long at the median, which reads like kilometres in "
                            "length_m: the contract's lengths are metres"),
     "cable_length_long": "sections longer than {m} m, which is unusual at low voltage and often means metres and feet are mixed",
@@ -522,6 +525,19 @@ def _check_electrical_data(data: dict[str, pd.DataFrame], report: Report, defaul
     bad_length = int((length <= 0).sum())          # a blank or a word is said by _check_values
     if bad_length:
         report.add(ERROR, "cable length", "cable_length_missing", bad_length)
+    if "fuse_a" in lines.columns:
+        fuse = _numbers(lines["fuse_a"])
+        bad_fuse = int((fuse <= 0).sum())          # a blank is a section without a fuse
+        if bad_fuse:
+            report.add(ERROR, "cable fuse", "line_fuse_not_positive", bad_fuse)
+        if "max_i_ka" in lines.columns:
+            rating = _numbers(lines["max_i_ka"]) * 1000.0 * (_numbers(lines["parallel"]).fillna(1.0)
+                                                             if "parallel" in lines.columns else 1.0)
+            above = (fuse > rating) & (rating > 0)
+            if above.any():
+                first = lines.loc[above].iloc[0]
+                report.add(WARNING, "cable fuse", "line_fuse_above_cable", int(above.sum()),
+                           example=f"{first['line_id']} ({float(fuse[above].iloc[0]):g} A)")
     positive = length[length > 0]
     if len(positive):
         median = float(positive.median())

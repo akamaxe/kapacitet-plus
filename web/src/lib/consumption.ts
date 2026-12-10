@@ -26,7 +26,7 @@ export interface Device {
 
 /** New chargers under one way of charging: the static convention, or the cars' own sessions on a start rule. */
 export interface ChargingScenario {
-  key: "static_convention" | "night_start" | "on_arrival" | "night_spread";
+  key: "static_convention" | "static_velander" | "night_start" | "on_arrival" | "night_spread";
   text: string;
   adopters: Spread;
   /** the static convention's share of the rating per charger, and what that is in kW */

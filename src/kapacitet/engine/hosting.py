@@ -26,7 +26,7 @@ from ..cache import memo
 from ..config import A, settings
 from ..timeindex import local_standard, year_index
 from .netmodel import NetModel, planning_loading_limit, planning_rise_limit
-from .scenario import Scenario, customers, existing_pv_kw, year_profiles
+from .scenario import Scenario, customers, existing_pv_kw, pv_tan_phi, year_profiles
 
 log = logging.getLogger(__name__)
 
@@ -154,7 +154,7 @@ def summer_snapshot(pv_mask: np.ndarray, pv_kw: np.ndarray | None = None) -> tup
     pv = np.where(pv_mask & (ex <= 0), (cap_kw() if pv_kw is None else pv_kw), ex) * A("static_pv_factor")
     # (cap_kw follows the DC/AC ratio, so the static method sees the same inverters)
     tanphi = np.tan(np.arccos(A("load_power_factor")))
-    return pv - load, -load * tanphi
+    return pv - load, -load * tanphi - pv * pv_tan_phi()
 
 
 def winter_snapshot(hp_mask: np.ndarray, ev_mask: np.ndarray, extra_kw: np.ndarray | None = None):
@@ -178,10 +178,11 @@ def nodal_pv_hc(model: NetModel, base_pv: np.ndarray | None = None, max_kw: floa
     base_vm = np.abs(model.solve(p0[:, None], q0[:, None]).v[model.cust_bus_row, 0])
     lo, hi = np.zeros(C), np.full(C, max_kw)
     eye = np.eye(C)
+    pv_tan = pv_tan_phi()
     for _ in range(24):
         mid = (lo + hi) / 2.0
         P = p0[:, None] + eye * (factor * mid)[None, :]
-        Q = np.repeat(q0[:, None], C, axis=1)
+        Q = q0[:, None] - eye * (factor * mid * pv_tan)[None, :]
         ok = static_ok(model, model.solve(P, Q), P, base_vm)
         lo = np.where(ok, mid, lo)
         hi = np.where(ok, hi, mid)
@@ -220,8 +221,9 @@ def static_adopters(model: NetModel, order: np.ndarray, hp_mask: np.ndarray, ev_
     load = min_daytime_load()
     tanphi = np.tan(np.arccos(A("load_power_factor")))
     firm = existing_pv_kw() * A("static_pv_factor")
-    P = np.where(masks, (cap_kw() * A("static_pv_factor"))[:, None], 0.0) + (firm - load)[:, None]
-    Q = np.repeat((-load * tanphi)[:, None], n + 1, axis=1)
+    new = np.where(masks, (cap_kw() * A("static_pv_factor"))[:, None], 0.0)
+    P = new + (firm - load)[:, None]
+    Q = (-load * tanphi - firm * pv_tan_phi())[:, None] - new * pv_tan_phi()
     res = model.solve(P, Q)
     # column 0 is the snapshot with nobody added: the voltage a rise is measured from
     ok_summer = static_ok(model, res, P, np.abs(res.v[model.cust_bus_row, 0]))
@@ -244,12 +246,27 @@ def export_breaking_hours(model: NetModel, pv_mask: np.ndarray, hp_mask: np.ndar
     review of 8-12-2026)."""
     arr = Scenario(year=year, pv=pv_mask, hp=hp_mask, ev=ev_mask).arrays()
     p, q = arr["p_net"].astype(float), arr["q"].astype(float)
-    hours = model.export_critical_hours(p, q)
+    # less the brief overloads the DSO admits, counted over this year (netmodel.overload_allowance)
+    hours = _beyond_allowance(model, p, q, model.export_critical_hours(p, q), "export")
     if planning_rise_limit() > 0.0 and hasattr(model, "rise_critical_hours"):
         base = Scenario(year=year, pv=np.zeros(len(pv_mask), dtype=bool), hp=hp_mask, ev=ev_mask).arrays()
         hours = np.union1d(hours, model.rise_critical_hours(p, q, base["p_net"].astype(float),
                                                             base["q"].astype(float))).astype(int)
     return hours
+
+
+def _beyond_allowance(model, p: np.ndarray, q: np.ndarray, hours: np.ndarray, side: str) -> np.ndarray:
+    """`hours` (one weather year's hours that break a limit on `side`) less the brief overloads the
+    DSO admits; a model without the allowance (the unbalanced one) admits none."""
+    beyond = getattr(model, "beyond_allowance", None)
+    return hours if beyond is None else beyond(p, q, hours, side)
+
+
+def import_breaking_hours(model: NetModel, p: np.ndarray, q: np.ndarray) -> np.ndarray:
+    """The hours of one weather year in which the state (p, q) breaks what the hourly study of the
+    consumption holds: an import-side limit of the model, less the brief overloads the DSO admits
+    (counted over this year). The screen names the candidates and the nonlinear flow confirms."""
+    return _beyond_allowance(model, p, q, model.import_critical_hours(p, q), "import")
 
 
 def uncontrolled_ok(model: NetModel, pv_mask: np.ndarray, hp_mask: np.ndarray, ev_mask: np.ndarray,
@@ -381,7 +398,7 @@ def import_candidate_hours(model: NetModel, p: np.ndarray, q: np.ndarray,
     per_kw = np.hypot(1.0, tanphi)
     v_lin = (model.v_noload[:, None] - model.dv_dp @ np.clip(-p, 0.0, None)
              + model.dv_dq @ np.clip(q, None, 0.0))
-    room_v = np.clip(v_lin - model.v_min, 0.0, None)                       # (check point, H) pu
+    room_v = np.clip(v_lin - model.v_low[:, None], 0.0, None)                       # (check point, H) pu
     drop = np.clip(model.dv_dp + model.dv_dq * tanphi, 1e-12, None)        # (check point, C) pu/kW
     room_l = np.clip(model.line_s_max_kw[:, None] - np.hypot(model.phi @ p, model.phi @ q), 0.0, None) / per_kw
     room_t = np.clip(model.trafo_s_max_kw - np.hypot(p.sum(axis=0), q.sum(axis=0)), 0.0, None) / per_kw
@@ -555,7 +572,11 @@ def verified_import_adopters(model: NetModel, order: np.ndarray, device: str = "
         bad = 0
         for y in years:
             p, q = import_state(y, new[:n], device, hp_mask, ev_mask, flat_kw=flat_kw, charging=charging)
-            bad += int(model.violations(model.solve(p, q), p).import_side.sum())
+            res = model.solve(p, q)
+            broken = model.violations(res, p).import_side
+            if broken.any():        # every hour of the year solved: the admitted overloads counted on it
+                broken = broken & ~model.brief_overloads(res, p, "import")
+            bad += int(broken.sum())
             if bad:
                 break
         if not bad:
@@ -590,7 +611,7 @@ def ts_import_adopters(model: NetModel, order: np.ndarray, device: str = "ev", h
     def ok(m: int) -> bool:
         for i, y in enumerate(years):
             p, q = import_state(y, new[:m], device, hp_mask, ev_mask, flat_kw=flat_kw, charging=charging)
-            if len(model.import_critical_hours(p, q)):
+            if len(import_breaking_hours(model, p, q)):
                 years.insert(0, years.pop(i))          # the year that failed is tried first next time
                 return False
         return True

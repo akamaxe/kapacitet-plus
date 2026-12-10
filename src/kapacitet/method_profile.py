@@ -17,6 +17,25 @@ The first four describe the summer snapshot, which only the static study assumes
 the DSO's criteria, and both studies hold them: the static study on its snapshot and the hourly
 study on every hour of the record (finding P4 of the review of 8-12-2026; they used to bind the
 static study alone, which made the hourly study look better than the DSO's own criteria allow).
+
+The DSO's options of a study, each off by default (findings P8, P9 and P13 of that review):
+
+    conductor_temperature_c   the temperature the cable resistances are taken at (20: the data sheet's)
+    pv_power_factor           the power factor it requires of solar inverters, absorbing (1: none)
+    overload_hours_per_year,  the brief overloads of the transformer it admits in the hourly study:
+      overload_cap_pct        hours a year, up to a ceiling
+    line_overload_hours_per_year, line_overload_cap_pct     the same for a cable section
+    resolution_margin         the lower voltage limit's margin for what an hourly mean hides: measured
+                              on the households' 10-minute profiles, or the fixed one
+
+and its static method for consumption (V3 of that review):
+
+    consumption_rule          the existing load: the model's own peak hour (hourly_peak), or Velander's
+                              formula on the customers' annual energy, section by section (velander)
+    velander_k1, velander_k2  with velander, the DSO's constants (they have no default)
+    ev_coincidence            the share of its rating a new charger counts for
+    base_load_floor_kw        a floor under each household's synthetic load (0: none)
+
     source             who set the profile, and when: a profile that changes anything needs one
 
 The default profile changes nothing: it is today's static study. A project keeps its profile in
@@ -50,12 +69,33 @@ class MethodProfile(BaseModel):
     v_rise_limit_pct: float | None = Field(None, gt=0.0, le=10.0,
                                            description="largest voltage rise at a connection point, % (none: the band)")
     max_loading_pct: float = Field(100.0, ge=50.0, le=100.0, description="highest loading of a cable or the transformer")
+    conductor_temperature_c: float = Field(20.0, ge=-20.0, le=90.0,
+                                           description="temperature the cable resistances are taken at, °C")
+    pv_power_factor: float = Field(1.0, ge=0.8, le=1.0,
+                                   description="power factor required of solar inverters, absorbing (1: none)")
+    overload_hours_per_year: int = Field(0, ge=0, le=500,
+                                         description="hours a year the transformer may be above its loading limit")
+    overload_cap_pct: float = Field(120.0, ge=100.0, le=200.0, description="ceiling of such an hour, % of the rating")
+    line_overload_hours_per_year: int = Field(0, ge=0, le=500,
+                                              description="hours a year a cable section may be above its loading limit")
+    line_overload_cap_pct: float = Field(110.0, ge=100.0, le=200.0, description="ceiling of such an hour, % of the rating")
+    resolution_margin: Literal["measured", "fixed"] = Field(
+        "measured", description="the lower voltage limit's margin for what an hourly mean hides")
+    consumption_rule: Literal["hourly_peak", "velander"] = Field(
+        "hourly_peak", description="the existing load in the static study of consumption")
+    velander_k1: float | None = Field(None, ge=0.0, le=0.01, description="with velander: kW per kWh a year")
+    velander_k2: float | None = Field(None, ge=0.0, le=1.0, description="with velander: kW per √(kWh a year)")
+    ev_coincidence: float = Field(1.0, gt=0.0, le=1.0,
+                                  description="share of its rating a new charger counts for in the static study")
+    base_load_floor_kw: float = Field(0.0, ge=0.0, le=5.0, description="floor under each household's synthetic load, kW")
     source: str = Field("", max_length=200, description="who set the profile, and when")
 
     @model_validator(mode="after")
     def _complete(self):
         if self.load_rule == "fixed_per_customer" and self.fixed_load_kw is None:
             raise ValueError("a fixed load per customer needs its figure (fixed_load_kw): it has no default")
+        if self.consumption_rule == "velander" and not ((self.velander_k1 or 0.0) > 0.0 or (self.velander_k2 or 0.0) > 0.0):
+            raise ValueError("Velander's formula needs the DSO's constants (velander_k1, velander_k2): they have no default")
         if self.overrides() and not self.source.strip():
             raise ValueError("a method profile that changes the static study needs its source (who set it, and when)")
         return self
@@ -72,6 +112,21 @@ class MethodProfile(BaseModel):
                                    "static_max_loading_pct": float(self.max_loading_pct)}
         if self.load_rule == "fixed_per_customer":
             want["static_fixed_load_kw"] = float(self.fixed_load_kw or 0.0)
+        want.update({"conductor_temperature_c": float(self.conductor_temperature_c),
+                     "pv_power_factor": float(self.pv_power_factor),
+                     "overload_hours_per_year": int(self.overload_hours_per_year),
+                     "line_overload_hours_per_year": int(self.line_overload_hours_per_year),
+                     "voltage_resolution_margin": self.resolution_margin,
+                     "static_consumption_rule": self.consumption_rule,
+                     "static_ev_coincidence": float(self.ev_coincidence),
+                     "household_base_load_floor_kw": float(self.base_load_floor_kw)})
+        # a ceiling means something only with hours to admit, and the constants only with the rule
+        if self.overload_hours_per_year:
+            want["overload_cap_pct"] = float(self.overload_cap_pct)
+        if self.line_overload_hours_per_year:
+            want["line_overload_cap_pct"] = float(self.line_overload_cap_pct)
+        if self.consumption_rule == "velander":
+            want.update(static_velander_k1=float(self.velander_k1 or 0.0), static_velander_k2=float(self.velander_k2 or 0.0))
         return {k: v for k, v in want.items() if base[k].value != v}
 
 

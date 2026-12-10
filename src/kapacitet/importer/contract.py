@@ -84,6 +84,10 @@ LINES = Table(
                fallback="looked up from std_type"),
         Column("parallel", "-", "Cables in parallel on this section.", required=False,
                fallback="1", count=True),
+        Column("fuse_a", "A", "Rated current of the fuse at the substation end of this section, where it has one: a "
+               "feeder's head fuse at the substation, a fused branch in a cabinet. Below the cable's rating, the fuse "
+               "is the section's limit in every study.", required=False,
+               fallback="no fuse on record: the cable's own rating is the section's limit"),
     ],
 )
 

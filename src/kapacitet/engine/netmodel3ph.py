@@ -21,10 +21,10 @@ import pandas as pd
 
 from ..cache import memo
 from ..config import A
-from ..grid.builder import load_net, load_tables
+from ..grid.builder import load_tables
 from ..paths import processed
-from .netmodel import (Violations, at_hours, outside_voltage_bounds, planning_loading_limit, screen_bounds,
-                       slack_per_hour, unsolved)
+from .netmodel import (Violations, at_hours, fuse_pct, line_limits, outside_voltage_bounds, planning_loading_limit,
+                       screen_bounds, slack_per_hour, study_net, unsolved)
 from .phases import THREE_PHASE, phase_of
 from .powerflow import require_finite
 from .powerflow3ph import A_OP, PF3Result, PowerFlow3Ph
@@ -58,7 +58,7 @@ class NetModel3Ph:
     def __init__(self, phase: np.ndarray | None = None, rule: str | None = None,
                  vm_slack: float | None = None, tap_pos: int | None = None,
                  trafo_type: str | None = None):
-        self.net = load_net()
+        self.net = study_net()
         if tap_pos is not None:
             self.net.trafo["tap_pos"] = tap_pos
         if trafo_type is not None:
@@ -72,7 +72,6 @@ class NetModel3Ph:
 
         self.vm_slack = A("mv_voltage_pu") if vm_slack is None else vm_slack
         self.v_max = A("v_max_pu") - A("v_margin_pu")
-        self.v_min = A("v_min_pu") + A("v_margin_pu")
         self.thermal = planning_loading_limit()
         self.unbalance_limit = A("vuf_limit_pct")      # negative over positive sequence
 
@@ -82,6 +81,17 @@ class NetModel3Ph:
         buses = np.unique(self.cust_bus_row)
         self.check_buses = buses
         self.check_rows = (3 * buses[:, None] + np.arange(3)).ravel()
+        # each check point's own lower limit, as the balanced model has it (netmodel.resolution_margin):
+        # the margin of a bus, on each of its three phases. The margin comes from sensitivities at
+        # 1 pu, so the balanced model at any MV voltage has it.
+        from .netmodel import get_model
+
+        balanced = get_model(tap_pos=tap_pos, trafo_type=trafo_type)
+        by_bus = dict(zip(balanced.check_rows.tolist(), balanced.v_low_margin.tolist()))
+        self.v_low_margin = np.repeat([by_bus[int(b)] for b in buses], 3)
+        self.v_low_basis = balanced.v_low_basis
+        self.v_low = A("v_min_pu") + self.v_low_margin
+        self.v_min = float(self.v_low.min())
 
         self._build_sensitivities()
         self._build_incidence()
@@ -160,7 +170,10 @@ class NetModel3Ph:
         imax = self.pf.line_imax_ka
         # at the nominal voltage of each cable's own bus, as netmodel.NetModel rates them
         line_vn_kv = self.net.bus.loc[self.net.line["from_bus"], "vn_kv"].to_numpy(dtype=float)
-        three_phase_kva = np.sqrt(3) * line_vn_kv * imax * 1000.0 * self.thermal / 100.0
+        # each section's own limit: the study's, or its fuse's where it has one (netmodel.line_limits);
+        # a fuse is per phase, as the loading of this model is
+        self.line_limit_pct, self.line_fused = line_limits(self.lines, imax, self.thermal)
+        three_phase_kva = np.sqrt(3) * line_vn_kv * imax * 1000.0 * self.line_limit_pct / 100.0
         self.line_s_max_kw = three_phase_kva
         self.line_s_max_phase_kw = three_phase_kva / 3.0
         self.trafo_s_max_kw = self.pf.trafo_sn_mva * 1000.0 * self.thermal / 100.0
@@ -191,7 +204,7 @@ class NetModel3Ph:
         q = np.asarray(q_kvar, dtype=float)
         vs, v_hi, v_lo, k = self._screen_bounds(p, q, vm_slack)
         cand = v_hi.max(axis=0) > self.v_max - screen_v
-        cand |= outside_voltage_bounds(v_hi, v_lo, self.v_min, self.v_max, IMPORT_SCREEN_V_3PH,
+        cand |= outside_voltage_bounds(v_hi, v_lo, self.v_low, self.v_max, IMPORT_SCREEN_V_3PH,
                                        EXPORT_SCREEN_V_3PH)
         pl, ql = self._phase_flows(p, q)
         sl = np.hypot(pl, ql) / self.line_s_max_phase_kw[None, :, None] * k[None, None, :]
@@ -208,8 +221,8 @@ class NetModel3Ph:
         p = np.asarray(p_kw, dtype=float)
         q = np.asarray(q_kvar, dtype=float)
         vs, v_hi, v_lo, k = self._screen_bounds(p, q, vm_slack)
-        cand = v_lo.min(axis=0) < self.v_min + screen_v
-        cand |= outside_voltage_bounds(v_hi, v_lo, self.v_min, self.v_max, IMPORT_SCREEN_V_3PH,
+        cand = (v_lo - self.v_low[:, None]).min(axis=0) < screen_v
+        cand |= outside_voltage_bounds(v_hi, v_lo, self.v_low, self.v_max, IMPORT_SCREEN_V_3PH,
                                        EXPORT_SCREEN_V_3PH)
         pl, ql = self._phase_flows(p, q)
         sl = np.hypot(pl, ql) / self.line_s_max_phase_kw[None, :, None] * k[None, None, :]
@@ -252,7 +265,7 @@ class NetModel3Ph:
                    tol_pct: float = 1e-4) -> Violations:
         vm = res.vm[self.check_rows]
         vmax, vmin = vm.max(axis=0), vm.min(axis=0)
-        over_line = res.line_loading > self.thermal + tol_pct
+        over_line = res.line_loading > self.line_limit_pct[:, None] + tol_pct
         if p_kw is not None:
             toward_sub = (self.phi @ np.asarray(p_kw, dtype=float)) > 0
             line_rev = (over_line & toward_sub).any(axis=0)
@@ -261,7 +274,7 @@ class NetModel3Ph:
         trafo_over = res.trafo_loading > self.thermal + tol_pct
         return Violations(
             over_v=vmax > self.v_max + tol_v,
-            under_v=vmin < self.v_min - tol_v,
+            under_v=(vm < self.v_low[:, None] - tol_v).any(axis=0),
             line=over_line.any(axis=0),
             trafo=trafo_over,
             line_rev=line_rev,
@@ -269,7 +282,7 @@ class NetModel3Ph:
             vmax=vmax, vmin=vmin,
             max_line_loading=res.line_loading.max(axis=0),
             trafo_loading=res.trafo_loading,
-            nonconverged=unsolved(res),
+            nonconverged=unsolved(res), fuse_pct=fuse_pct(res.line_loading, self.line_limit_pct, self.line_fused),
         )
 
     def unbalance(self, res: PF3Result) -> Unbalance:

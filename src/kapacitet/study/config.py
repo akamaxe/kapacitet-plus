@@ -54,19 +54,25 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 # The version of the station method this code computes. A study pins one in [dso]; a study pinned
 # to another version is computed by the code that implements it, never silently by this one.
-METHOD_VERSION = "1.3.0"      # 1.1.0: the phases step (ingest/phase_id.py) is part of a station build
+METHOD_VERSION = "1.4.0"      # 1.1.0: the phases step (ingest/phase_id.py) is part of a station build
                               # 1.2.0: the three-phase check in capacity.json and the publication
                               # 1.3.0: the hourly study has no floor at the static one, the DSO's
                               #        criteria (planning loading, voltage rise) hold in both studies,
                               #        and the solar profile takes the losses that hold at the peak
                               #        (the review of 8-12-2026: a station's figures move)
+                              # 1.4.0: the margin under the lower voltage limit is measured point by
+                              #        point on the households' 10-minute profiles, and a section's
+                              #        fuse is its limit (the same review, P7 and P14); the DSO's
+                              #        options of a study (conductor temperature, the inverters'
+                              #        power factor, brief overloads, Velander) are off by default
 
 # Assumptions an override of which would change nothing in a station, so it is refused
 # (tests/test_study_config.py keeps both lists in step with the code): those read only by the
 # network builder on OpenStreetMap (grid/builder.build), which a study's stations never run since
 # their networks are imported, and those no code reads, which document a value fixed in the code.
 BUILDER_ONLY = ("cabinet_max_services", "cabinet_reach_m", "cable_design_utilisation", "feeder_max_customers",
-                "fuse_thresholds_m2", "main_cable_type", "trafo_design_margin", "trafo_tap_pos", "trafo_types")
+                "fuse_thresholds_m2", "main_cable_type", "main_cable_upgrade_types", "trafo_design_margin",
+                "trafo_tap_pos", "trafo_types")
 DOCUMENTED_ONLY = ("hp_cop_model",)
 NOT_IN_A_STUDY = BUILDER_ONLY + DOCUMENTED_ONLY
 

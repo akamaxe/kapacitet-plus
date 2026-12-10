@@ -117,9 +117,22 @@ def violating_hours(model: NetModel, p: np.ndarray, q: np.ndarray, side: str) ->
     """The hours of (p, q) that break a limit on `side`, every one solved with the nonlinear flow.
     What a station publishes is checked this way, never by the linear screens alone: near the
     voltage limit at a deep drop the import screen's linear estimate can sit above the flow's by
-    more than its margin (seen on the tiny grid at 1.02 pu, 0.91 pu at the far end)."""
-    v = model.violations(model.solve(p, q), p)
-    return np.flatnonzero(v.export_side if side == "export" else v.import_side)
+    more than its margin (seen on the tiny grid at 1.02 pu, 0.91 pu at the far end). (p, q) is one
+    weather year: the brief overloads the DSO admits are counted over it and left out
+    (netmodel.overload_allowance)."""
+    res = model.solve(p, q)
+    v = model.violations(res, p)
+    broken = np.asarray(v.export_side if side == "export" else v.import_side, dtype=bool)
+    if broken.any():
+        broken = broken & ~_admitted(model, res, p, side)
+    return np.flatnonzero(broken)
+
+
+def _admitted(model, res, p: np.ndarray, side: str) -> np.ndarray:
+    """(H,) the hours of one solved year whose only breach is a brief overload the DSO admits; none
+    on a model without the allowance (the unbalanced one)."""
+    brief = getattr(model, "brief_overloads", None)
+    return np.zeros(p.shape[1], dtype=bool) if brief is None else brief(res, p, side)
 
 
 def limit_of(model: NetModel, states, side: str) -> dict:
@@ -158,13 +171,23 @@ def verify(model: NetModel, states, side: str, base_states=None) -> dict:
     """Every hour of every year solved with the nonlinear flow: the violating hours on `side` (an
     hour without an answer counts) and the hours that did not converge. With `base_states` (the same
     years with nobody added) an hour that raises a customer's voltage more than the DSO's limit above
-    its base state counts too (`rise_violations` says how many of the violating hours do)."""
-    bad = nonconv = hours = risen = 0
+    its base state counts too (`rise_violations` says how many of the violating hours do). Where the
+    DSO admits brief overloads, the hours it admits (counted year by year) are no violation and are
+    said beside them (`admitted_overload_hours`, with the highest loading among them)."""
+    bad = nonconv = hours = risen = admitted = 0
+    admitted_max = 0.0
     limit = model.rise_limit if base_states is not None else 0.0
     bases = iter(base_states) if limit > 0.0 else None
     for _y, p, q in states:
-        v = model.violations(model.solve(p, q), p)
+        res = model.solve(p, q)
+        v = model.violations(res, p)
         broken = np.asarray(v.export_side if side == "export" else v.import_side, dtype=bool)
+        if broken.any():
+            brief = _admitted(model, res, p, side)
+            if brief.any():
+                admitted += int(brief.sum())
+                admitted_max = max(admitted_max, float(np.max(np.maximum(v.trafo_loading, v.max_line_loading)[brief])))
+                broken = broken & ~brief
         if bases is not None:
             _yb, p0, q0 = next(bases)
             over = model.rise(p, q, p0, q0) > limit + 1e-9
@@ -176,6 +199,8 @@ def verify(model: NetModel, states, side: str, base_states=None) -> dict:
     out = {"full_year_violations": bad, "nonconverged_hours": nonconv, "hours_checked": hours}
     if bases is not None:
         out["rise_violations"] = risen
+    if admitted:
+        out.update(admitted_overload_hours=admitted, admitted_overload_max_pct=admitted_max)
     return out
 
 
@@ -403,10 +428,17 @@ def _load_states(new: np.ndarray, n: int, device: str, hp, ev, years):
 
 
 def static_import_adopters(model: NetModel, new: np.ndarray, device: str, hp, ev) -> int:
-    """How many of `new`, one after another, the static winter snapshot carries with the device
-    added: a charger at its full rating, a heat pump at its own draw in the snapshot's hour."""
+    """How many of `new`, one after another, the static study carries with the device added: a
+    charger at its full rating, a heat pump at its own draw in the winter snapshot's hour, on that
+    snapshot; or, where the DSO's method is Velander's (static_consumption_rule), on its section by
+    section study, the charger at the share of its rating the DSO counts (engine/velander.py)."""
     w = hosting.winter_design_load()
     extra = np.full(model.C, float(A("ev_charger_kw"))) if device == "ev" else w["hp"]
+    from . import velander
+
+    if velander.rule() == "velander":
+        each = extra * float(A("static_ev_coincidence")) if device == "ev" else extra
+        return velander.import_adopters(model, new, each, velander.annual_energy(hp=hp, ev=ev))["adopters"]
     p0, q0 = hosting.winter_snapshot(hp, ev)
     tanphi = np.tan(np.arccos(A("load_power_factor")))
     n = len(new)

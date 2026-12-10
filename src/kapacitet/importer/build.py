@@ -211,9 +211,15 @@ def _create_lines(net, lines_in, index, note, assumed: dict[str, int] | None = N
                 assumed[name] = assumed.get(name, 0) + 1
             li = pp.create_line(net, f, t, length_km=km, std_type=default_type, parallel=parallel)
             used = default_type
-        rows.append(dict(line=li, from_bus=f, to_bus=t, kind="main", std_type=used,
-                         length_m=float(r.length_m), parallel=parallel, feeder=0,
-                         downstream=0, coords=None))
+        row = dict(line=li, from_bus=f, to_bus=t, kind="main", std_type=used,
+                   length_m=float(r.length_m), parallel=parallel, feeder=0,
+                   downstream=0, coords=None)
+        if "fuse_a" in lines_in.columns:
+            # the fuse at the section's substation end, where the export records one: the section's
+            # limit in every study where it is below the cable's rating (netmodel.line_limits)
+            fuse = pd.to_numeric(pd.Series([getattr(r, "fuse_a", None)]), errors="coerce").iloc[0]
+            row["fuse_a"] = float(fuse) if pd.notna(fuse) and float(fuse) > 0 else float("nan")
+        rows.append(row)
     return rows
 
 

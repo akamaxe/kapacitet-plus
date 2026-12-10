@@ -17,7 +17,12 @@ from .. import method_profile as mp
 
 router = APIRouter(prefix="/api/v1", tags=["method"])
 KEYS = ("static_pv_factor", "static_load_rule", "static_min_load_factor", "static_fixed_load_kw",
-        "static_v_rise_limit_pct", "static_max_loading_pct")
+        "static_v_rise_limit_pct", "static_max_loading_pct",
+        # the DSO's options of a study and its static method for consumption
+        "conductor_temperature_c", "pv_power_factor", "overload_hours_per_year", "overload_cap_pct",
+        "line_overload_hours_per_year", "line_overload_cap_pct", "voltage_resolution_margin",
+        "static_consumption_rule", "static_velander_k1", "static_velander_k2", "static_ev_coincidence",
+        "household_base_load_floor_kw")
 
 
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"

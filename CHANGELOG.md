@@ -8,6 +8,39 @@ Changes before 12 November 2026 are only in that history.
 
 ### Added
 
+- **The DSO's options of a study.** Four questions a DSO asks of its own network are now inputs of
+  the study criteria, each off by default so that the study is the one published before them
+  (findings P8, P9 and P13 of the review of 8 December): the conductor temperature the cable
+  resistances are taken at (`conductor_temperature_c`; a warm cable has more resistance, and where
+  the voltage binds it carries less), the power factor it requires of solar inverters
+  (`pv_power_factor`, absorbing reactive power in both studies), and the brief overloads it admits
+  in the hourly study (`overload_hours_per_year` and its ceiling for the transformer, and the same
+  pair for a cable section): hours of each weather year above the loading limit, counted per element,
+  never above the ceiling and never where a voltage limit is broken too. The sensitivity shows what
+  each gives on the network: 40 and 60 °C, cos φ 0.95 and 0.90, 10 and 50 hours a year up to 120 %.
+  The envelope studies are computed with the inverters at cos φ 1 only, and a computation asked for
+  them below it is refused with what to do.
+- **The DSO's static method for consumption: Velander.** A Swedish network information system sizes
+  a low-voltage network section by section, each at Velander's peak for the customers behind it
+  (`P = k1·W + k2·√W`, on their annual energy). With `static_consumption_rule = "velander"` and the
+  DSO's own constants (they have no default; the file carries two published pairs as a starting
+  point), the consumption capacity has a row for the DSO's count of new chargers beside the hourly
+  study's (`static_velander` in `consumption.json`), and a study's station takes it as its static
+  reference (`engine/velander.py`).
+- **The protection design of a network built here.** `kapacitet design`, after the profiles and
+  inside `kapacitet all`, fits each feeder's head fuse to the largest gG rating that protects its
+  cable and melts within 5 s at the feeder's lowest single-phase fault current, and checks it carries
+  the feeder's peak (today's load in every hour of the record, at the low end of the MV band, with the
+  builder's own margin); where it does not, the feeder's main cable is laid in the next size of
+  `main_cable_upgrade_types`. The reference network failed the check a planner makes first: five of
+  its eleven feeders cleared a far-end fault in time (finding P14). What was decided, feeder by
+  feeder, is in `grid/design.json`.
+- **A section's fuse is its limit.** The cable table takes the fuse at a section's substation end
+  (`fuse_a`, optional in `lines.csv` of the export contract, and written by the design): where it is
+  below the cable's rating, every study, every check of a request and the envelopes hold the section
+  to it, the protection check reads the fuse on record, and a request that breaks it says it is the
+  feeder fuse. `kapacitet check` refuses a fuse of zero or below and warns of one above its cable.
+
 - **Today's grid as the situation a request meets.** Where a network comes with its equipment
   records, the requests stage also computes the grid as it is today (`existing`: the solar on
   record, and nobody added), at each end of the MV band. The request form opens on it (*As connected
@@ -103,6 +136,17 @@ Changes before 12 November 2026 are only in that history.
 
 ### Changed
 
+- **The margin under the lower voltage limit is measured, point by point.** The limit holds for
+  10-minute means and the studies compute hourly ones; the margin for the difference was 0.01 pu at
+  every point. It is now, at each connection point, the largest drop the households' 10-minute load
+  causes inside an hour beyond that hour's mean, over the pool year, through the network's own
+  sensitivities (`voltage_resolution_margin = "measured"`; "fixed" keeps the old figure). On the
+  reference network it runs from 0.31 % near the transformer to 0.96 % at the far end of a long
+  feeder (finding P7). A heat pump's cycling and a charger starting inside an hour are not in the
+  10-minute profiles, and there is no 10-minute solar, so the upper limit keeps the fixed margin; a
+  data folder without the 10-minute pool keeps it below too, and its results say which.
+- **The station method is version 1.4.0.** The measured margin and the fuses as limits move a
+  station's figures, so a study pinned to 1.3.0 is refused until its `study.toml` names 1.4.0.
 - **The station method is version 1.3.0.** The hourly study without a floor at the static one, the
   DSO's criteria in both studies and the solar peak on the losses that hold at the peak move a
   station's figures, so the method a study pins moved with them: a study pinned to 1.2.0 is refused

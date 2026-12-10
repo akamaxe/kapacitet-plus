@@ -37,8 +37,19 @@ label = "Planning margin on voltage limits"
 label_sv = "Planeringsmarginal på spänningsgränserna"
 source = "Covers the gap between hourly simulation and the 10-minute means of EIFS 2023:3"
 url = ""
-note = "Same margin for every method. Varied in the tornado chart."
-note_sv = "Samma marginal för alla metoder. Varieras i tornadodiagrammet."
+note = "Same margin for every method, on the upper limit; on the lower limit where voltage_resolution_margin is \"fixed\" or the data folder has no 10-minute household profiles. Varied in the tornado chart."
+note_sv = "Samma marginal för alla metoder, på den övre gränsen; på den undre gränsen där voltage_resolution_margin är \"fixed\" eller datamappen saknar hushållens 10-minutersprofiler. Varieras i tornadodiagrammet."
+
+[voltage_resolution_margin]
+value = "measured"
+unit = ""
+tag = "team-assumption"
+label = "How the lower voltage limit allows for what an hourly mean hides"
+label_sv = "Hur den undre spänningsgränsen tar höjd för det som ett timmedelvärde döljer"
+source = "The limit holds for 10-minute means (EIFS 2023:3) and the studies compute hourly ones. \"measured\": at each connection point, the largest drop the households' 10-minute load causes inside an hour beyond that hour's mean, over the pool year, through the network's own sensitivities; \"fixed\": v_margin_pu at every point"
+url = ""
+note = "Measured for the households' own appliances: a heat pump's cycling and a charger that starts inside an hour are not in the 10-minute profiles, and there is no 10-minute solar, so the upper limit keeps the fixed margin (v_margin_pu). A data folder without the 10-minute household pool uses the fixed margin, and its results say so."
+note_sv = "Mätt för hushållens egna apparater: en värmepumps till- och frånslag och en laddare som startar mitt i en timme finns inte i 10-minutersprofilerna, och det finns ingen 10-minuterssol, så den övre gränsen behåller den fasta marginalen (v_margin_pu). En datamapp utan hushållens 10-minutersprofiler använder den fasta marginalen, och dess resultat säger det."
 
 [thermal_limit_pct]
 value = 100.0
@@ -1084,6 +1095,85 @@ url = ""
 note = "Held by both studies and by every check of a request: the lower of this and thermal_limit_pct is the loading limit of the network model."
 note_sv = "Gäller i båda studierna och i varje kontroll av en ansökan: det lägre av detta och thermal_limit_pct är nätmodellens belastningsgräns."
 
+# ---------------------------------------------------------------- the DSO's options of a study
+# Each is off by default: the study is then the one published before them (findings P8, P9 and P13
+# of the review of 8-12-2026). A DSO sets them in its study criteria (the method profile).
+[conductor_temperature_c]
+value = 20.0
+unit = "°C"
+tag = "team-assumption"
+label = "Conductor temperature the cable resistances are taken at"
+label_sv = "Ledartemperatur som kabelresistanserna räknas vid"
+source = "20 °C by default, the temperature a cable's data sheet states its resistance at (IEC 60228); a DSO sets its own design temperature in its study criteria"
+url = ""
+note = "A warmer conductor has more resistance (conductor_alpha_per_k): more voltage rise and drop for the same power, in both studies and in every check of a request. The fault currents of the protection check keep their own end-of-fault temperature."
+note_sv = "En varmare ledare har högre resistans (conductor_alpha_per_k): större spänningshöjning och spänningsfall för samma effekt, i båda studierna och i varje kontroll av en ansökan. Skyddskontrollens felströmmar behåller sin egen sluttemperatur."
+
+[conductor_alpha_per_k]
+value = 0.00403
+unit = "1/K"
+tag = "library"
+label = "Temperature coefficient of the conductors' resistance, from 20 °C"
+label_sv = "Temperaturkoefficient för ledarnas resistans, från 20 °C"
+source = "pandapower standard types: alpha = 0.00403 per K for the aluminium cables (NAYY); copper is 0.00393 per K"
+url = "https://pandapower.readthedocs.io/en/latest/std_types/basic.html"
+note = "One coefficient for every cable; with copper conductors the correction is 2.5 % smaller. Only read when conductor_temperature_c is not 20."
+note_sv = "En koefficient för alla kablar; med kopparledare blir korrektionen 2,5 % mindre. Läses bara när conductor_temperature_c inte är 20."
+
+[pv_power_factor]
+value = 1.0
+unit = "cos φ"
+tag = "team-assumption"
+label = "Power factor the DSO requires of solar inverters (absorbing reactive power)"
+label_sv = "Effektfaktor som nätbolaget kräver av solcellsväxelriktare (reaktiv effekt tas upp)"
+source = "1 by default: no reactive power. EN 50549-1 requires that an inverter can run under-excited down to cos φ 0.9; whether a DSO asks for a setting is its own connection requirement"
+url = ""
+note = "Below 1, every solar inverter, existing and new, absorbs reactive power in proportion to its output (Q = P·tan φ) in both studies: the voltage rises less, and the cables and the transformer carry more current. The inverter is taken to deliver its full active rating with the reactive power on top, which is the heavier case for the network. The experimental envelope studies are computed at cos φ 1 only."
+note_sv = "Under 1 tar varje solcellsväxelriktare, befintlig som ny, upp reaktiv effekt i proportion till sin produktion (Q = P·tan φ) i båda studierna: spänningen stiger mindre, och kablarna och transformatorn för mer ström. Växelriktaren antas leverera hela sin aktiva märkeffekt med den reaktiva effekten ovanpå, vilket är det tyngre fallet för nätet. De experimentella studierna med driftsramar beräknas bara vid cos φ 1."
+
+[overload_hours_per_year]
+value = 0
+unit = "h/yr"
+tag = "team-assumption"
+label = "Hours a year the transformer may run above its loading limit, in the hourly study"
+label_sv = "Timmar per år som transformatorn får gå över sin belastningsgräns, i timstudien"
+source = "0 by default: no hour above the limit. A DSO that admits brief overloads of its transformers (IEC 60076-7 is the loading guide for oil-immersed units) sets the hours and their ceiling in its study criteria"
+url = ""
+note = "Counted in each weather year on its own, up to overload_cap_pct. Read by the hourly studies of the capacity alone (generation, and consumption counted device by device); the static snapshot, a single house's own capacity, a request and the envelopes hold the limit in every hour."
+note_sv = "Räknas i varje väderår för sig, upp till overload_cap_pct. Läses bara av kapacitetens timstudier (produktion, och förbrukning räknad apparat för apparat); den statiska ögonblicksbilden, ett enskilt hus egen kapacitet, en ansökan och driftsramarna håller gränsen i varje timme."
+
+[overload_cap_pct]
+value = 120.0
+unit = "%"
+tag = "team-assumption"
+label = "Ceiling of a brief overload of the transformer"
+label_sv = "Tak för en kortvarig överlast av transformatorn"
+source = "Our placeholder, read only with overload_hours_per_year above 0; IEC 60076-7 gives 150 % of rated current as the limit of normal cyclic loading of a distribution transformer. The DSO's own figure replaces it"
+url = ""
+note = "An hour above this ceiling is never admitted, whatever the hours allowed."
+note_sv = "En timme över detta tak godtas aldrig, oavsett hur många timmar som tillåts."
+
+[line_overload_hours_per_year]
+value = 0
+unit = "h/yr"
+tag = "team-assumption"
+label = "Hours a year a cable may run above its loading limit, in the hourly study"
+label_sv = "Timmar per år som en kabel får gå över sin belastningsgräns, i timstudien"
+source = "0 by default: no hour above the limit. A DSO that admits brief overloads of its cables sets the hours and their ceiling in its study criteria"
+url = ""
+note = "Counted per cable section and weather year, up to line_overload_cap_pct. A section whose limit is its fuse is never admitted above it."
+note_sv = "Räknas per kabelsträcka och väderår, upp till line_overload_cap_pct. En sträcka vars gräns är dess säkring godtas aldrig över den."
+
+[line_overload_cap_pct]
+value = 110.0
+unit = "%"
+tag = "team-assumption"
+label = "Ceiling of a brief overload of a cable"
+label_sv = "Tak för en kortvarig överlast av en kabel"
+source = "Our placeholder, read only with line_overload_hours_per_year above 0; the DSO's own figure replaces it"
+url = ""
+note = ""
+
 # ---------------------------------------------------------------- sensitivity factors (1 = base case)
 [static_min_load_factor]
 value = 1.0
@@ -1126,6 +1216,38 @@ source = "Base case 1.0: every new charger at full power in every hour, the stri
 url = ""
 note = "It moves the static-convention row of the consumption capacity only; the rows by charging behaviour simulate each car's own sessions."
 note_sv = "Det flyttar bara raden för den statiska konventionen i förbrukningskapaciteten; raderna per laddbeteende simulerar varje bils egna laddtillfällen."
+
+[static_consumption_rule]
+value = "hourly_peak"
+unit = ""
+tag = "team-assumption"
+label = "How the static study of consumption takes the existing load"
+label_sv = "Hur den statiska förbrukningsstudien räknar den befintliga lasten"
+source = "\"hourly_peak\" by default: the simulated load of the record's peak hour. \"velander\": the DSO's own method, Velander's formula on the customers' annual energy section by section (engine/velander.py), with its constants static_velander_k1 and static_velander_k2"
+url = ""
+note = "With \"velander\" the DSO's count of new devices stands beside the others in the consumption capacity, and a study's station takes it as its static reference."
+note_sv = "Med \"velander\" står nätbolagets antal nya apparater bredvid de övriga i förbrukningskapaciteten, och en station i en studie tar det som sin statiska referens."
+
+[static_velander_k1]
+value = 0.0
+unit = "kW/kWh"
+tag = "team-assumption"
+label = "The DSO's Velander constant, energy term, for its static study of consumption"
+label_sv = "Nätbolagets Velanderkonstant, energitermen, för dess statiska förbrukningsstudie"
+source = "No default (0 means not stated): the DSO's own constant for its customer category. Published pairs for houses with and without electric heating are velander_elvarme_k1/_k2 and velander_k1/_k2 in this file"
+url = ""
+note = "Read only with static_consumption_rule = \"velander\", which is refused without constants."
+note_sv = "Läses bara med static_consumption_rule = \"velander\", som avvisas utan konstanter."
+
+[static_velander_k2]
+value = 0.0
+unit = "kW/√kWh"
+tag = "team-assumption"
+label = "The DSO's Velander constant, square-root term, for its static study of consumption"
+label_sv = "Nätbolagets Velanderkonstant, rottermen, för dess statiska förbrukningsstudie"
+source = "No default (0 means not stated): the DSO's own constant for its customer category"
+url = ""
+note = ""
 
 # ---------------------------------------------------------------- home batteries (connection requests)
 [battery_ac2bat_eff]
@@ -1377,3 +1499,14 @@ label_sv = "Ett hushålls diskonteringsränta för värdet av dess solel över �
 source = "Modelling assumption, not a published figure; the owner's case shows the undiscounted sum beside it"
 url = ""
 note = ""
+
+[main_cable_upgrade_types]
+value = ["AXQJ 4x240/72"]
+unit = ""
+tag = "team-assumption"
+label = "Larger main cables the synthetic design may lay, in order"
+label_sv = "Grövre huvudkablar som den syntetiska dimensioneringen får lägga, i ordning"
+source = "Modelling choice for the synthetic topology: where the head fuse that clears a far-end fault cannot carry a feeder's peak, its main cable is laid in the next type of this list, from the Swedish catalogue (config/cable_types_se.toml)"
+url = ""
+note = "Read by the protection design of a network this package builds (grid/design.py); an imported network keeps the DSO's cables."
+note_sv = "Läses av skyddsdimensioneringen för ett nät som det här paketet bygger (grid/design.py); ett importerat nät behåller nätbolagets kablar."

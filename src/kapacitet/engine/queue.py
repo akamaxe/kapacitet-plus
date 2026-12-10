@@ -426,7 +426,9 @@ def _reserve(model, hp: np.ndarray, ev: np.ndarray, ctx: rq.Context, r: rq.Reque
         d = detail[y]
         if decision == "firm":       # no envelope: everything it asked for, as the static study approved
             demand = d["load"] + d["hp"] + d["ev_want"]
-            p, q = d["pv"] - demand, -demand * tanphi
+            from .scenario import pv_tan_phi
+
+            p, q = d["pv"] - demand, -demand * tanphi - d["pv"] * pv_tan_phi()
         else:
             p, q = rq._injection(d), rq._reactive(d)
         inj[y] = (np.asarray(p, dtype=np.float32), np.asarray(q, dtype=np.float32))

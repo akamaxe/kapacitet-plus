@@ -34,6 +34,7 @@ Low-voltage cables and overhead spans, one row per section. The sections must fo
 | `c_nf_per_km` | nF/km | no | Positive-sequence capacitance. | looked up from std_type |
 | `max_i_ka` | kA | no | Continuous current rating. | looked up from std_type |
 | `parallel` | - | no | Cables in parallel on this section. | 1 |
+| `fuse_a` | A | no | Rated current of the fuse at the substation end of this section, where it has one: a feeder's head fuse at the substation, a fused branch in a cabinet. Below the cable's rating, the fuse is the section's limit in every study. | no fuse on record: the cable's own rating is the section's limit |
 
 ## `transformer.csv`
 

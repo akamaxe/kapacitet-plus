@@ -340,4 +340,6 @@ def test_the_transformer_cases_are_the_networks_own_neighbours(tiny):
     # the MV voltage held at each end of its band and at the nominal value between them, in place of the band
     assert labels[:5] == ["mv_voltage"] * 3 + ["v_margin", "v_margin"] and labels[5] == "trafo"
     assert [c[3]["vm_slack"] for c in cases[:3]] == [0.98, 1.0, 1.06]
-    assert labels[6:] == ["dcac", "dcac", "minload", "minload", "static_pv", "static_pv", "household", "household"]
+    assert labels[6:] == ["dcac", "dcac", "minload", "minload", "static_pv", "static_pv", "household", "household",
+                          # the DSO's options of a study, each on its own
+                          "conductor_temp", "conductor_temp", "pv_pf", "pv_pf", "overload", "overload"]

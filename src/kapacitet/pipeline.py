@@ -4,6 +4,7 @@ Commands
   fetch     download and cache all external data (with provenance manifest)
   build     build the synthetic LV network on the OSM neighbourhood
   profiles  build hourly weather, PV, household, heat-pump and EV profiles
+  design    the synthetic network's protection design: head fuses and, where needed, a larger main cable
   compute   hosting capacity, DOE, risk, scenarios and UI payloads
   compliance  audit trail and annual filing for a computed year
   forecast  what the published envelopes owe to perfect foresight
@@ -21,7 +22,7 @@ Commands
   bundle    pack the computed data (and optionally web/dist) to run elsewhere
   unbundle  unpack such a bundle into data/ (and web/dist), checking every file
   study     a DSO's study of many secondary substations: init, demo, fetch, import, check, build, status
-  all       fetch + build + profiles + compute
+  all       fetch + build + profiles + design + compute
 """
 
 from __future__ import annotations
@@ -178,6 +179,26 @@ def cmd_profiles(args: argparse.Namespace) -> None:
 
     with step("Profiles"):
         build.build_all(quick=args.quick)
+
+
+def cmd_design(args: argparse.Namespace) -> None:
+    """The protection design of the synthetic network (grid/design.py): each feeder's head fuse and,
+    where the fuse that clears a far-end fault cannot carry the feeder, a larger main cable. After the
+    profiles, whose peak it sizes for; the capacity is computed on the network it leaves."""
+    import json
+
+    from .grid import design
+    from .paths import processed_ro
+
+    summary = processed_ro("grid", "summary.json")
+    if summary.is_file() and json.loads(summary.read_text(encoding="utf-8")).get("imported"):
+        raise SystemExit("this network was imported: it keeps the DSO's own cables and fuses (lines.csv takes a "
+                         "fuse_a column), and the protection design is for a network built here")
+    with step("Protection design"):
+        out = design.design_and_save()
+    s = out["summary"]
+    print(f"{s['clear']} of {s['feeders']} feeders clear a far-end fault within {out['rule']['disconnect_s']:g} s; "
+          f"{s['carry_peak']} carry their peak ({out['rule']['peak_basis']}); {s['upgraded']} laid in a larger cable")
 
 
 def cmd_compute(args: argparse.Namespace) -> None:
@@ -488,6 +509,7 @@ def cmd_all(args: argparse.Namespace) -> None:
     cmd_fetch(args)
     cmd_build(args)
     cmd_profiles(args)
+    cmd_design(args)
     cmd_compute(argparse.Namespace(**{**vars(args), "only": "", "stage": "all"}))
 
 
@@ -925,6 +947,10 @@ def main(argv: list[str] | None = None) -> None:
     p = sub.add_parser("build", help="build the synthetic LV network")
     p.set_defaults(func=cmd_build)
 
+    p = sub.add_parser("design", help="the synthetic network's protection design: head fuses that clear a "
+                                      "far-end fault and carry the feeder's peak (after the profiles)")
+    p.set_defaults(func=cmd_design)
+
     for name, func in (("profiles", cmd_profiles), ("compute", cmd_compute)):
         p = sub.add_parser(name)
         p.add_argument("--quick", action="store_true", help="fewer years/orders for a fast run")
@@ -1088,7 +1114,7 @@ def main(argv: list[str] | None = None) -> None:
     from .study.cli import register as register_study    # `study ...` and the hidden `station build`
     register_study(sub)
 
-    p = sub.add_parser("all", help="fetch + build + profiles + compute")
+    p = sub.add_parser("all", help="fetch + build + profiles + design + compute")
     p.add_argument("--only", default="",
                    help=f"fetch only these sources (comma list of {','.join(FETCH_SOURCES)}); the rest still runs whole")
     p.add_argument("--refresh", action="store_true", help="ignore the download cache")

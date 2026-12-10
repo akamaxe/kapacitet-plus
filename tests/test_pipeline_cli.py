@@ -22,6 +22,7 @@ def calls(monkeypatch):
     monkeypatch.setattr(pipeline, "cmd_fetch", lambda a: seen.append(("fetch", a.only)))
     monkeypatch.setattr(pipeline, "cmd_build", lambda a: seen.append(("build",)))
     monkeypatch.setattr(pipeline, "cmd_profiles", lambda a: seen.append(("profiles", a.quick)))
+    monkeypatch.setattr(pipeline, "cmd_design", lambda a: seen.append(("design",)))
     monkeypatch.setattr(run, "compute_all", lambda quick=False, workers=6, parts=None:
                         seen.append(("all", quick, workers) if parts is None else ("all", quick, workers, parts)))
     monkeypatch.setattr(run, "compute_extra",
@@ -37,7 +38,8 @@ def _exit_code(argv: list[str]) -> int:
 
 def test_all_with_a_fetch_filter_computes_everything(calls):
     pipeline.main(["all", "--only", "prices"])
-    assert calls == [("fetch", "prices"), ("build",), ("profiles", False), ("all", False, 6)]
+    # the protection design sizes for the profiles' peak, and the capacity is computed on what it leaves
+    assert calls == [("fetch", "prices"), ("build",), ("profiles", False), ("design",), ("all", False, 6)]
 
 
 def test_all_passes_its_workers_and_quick_on(calls):

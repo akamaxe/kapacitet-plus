@@ -2,9 +2,10 @@
 
 The check every LV planner makes and the README listed as missing. For each feeder:
 
-1. the head fuse is the largest standard gG rating the main cable allows: I_n <= I_z, and the
-   conventional fusing current 1.6·I_n within 1.45·I_z (IEC 60364-4-43, 433.1), where I_z is the
-   cable's rating times its parallel runs;
+1. the head fuse is the one on record for the feeder's head section (`fuse_a` of the cable table:
+   the synthetic design's, grid/design.py, or a DSO's own); without one, the largest standard gG
+   rating the main cable allows: I_n <= I_z, and the conventional fusing current 1.6·I_n within
+   1.45·I_z (IEC 60364-4-43, 433.1), where I_z is the cable's rating times its parallel runs;
 2. the minimum single-phase fault current along the feeder (pandapower `calc_sc`, IEC 60909, case
    "min", conductors at their end-of-fault temperature) must reach the current at which that fuse
    is certain to melt within the permitted disconnection time, 5 s for a distribution circuit in a
@@ -57,6 +58,18 @@ def feeder_fuse(i_z_a: float, ratings: list[float], conventional: float, overloa
     return float(fits[-1]) if fits else None
 
 
+def clearing_fuse(i_z_a: float, ik_min_a: float, ratings: list[float], imax_5s: list[float],
+                  conventional: float, overload: float) -> float | None:
+    """The largest standard rating that protects the cable (`feeder_fuse`) and melts within the
+    disconnection time at the feeder's lowest fault current `ik_min_a` (its 5 s gate at most that
+    current), or None when no rating does both: what a planner fits at the head of a feeder
+    (grid/design.py)."""
+    gates = dict(zip([float(r) for r in ratings], [float(i) for i in imax_5s]))
+    fits = [r for r in sorted(gates) if r <= i_z_a + 1e-9 and conventional * r <= overload * i_z_a + 1e-9
+            and gates[r] <= ik_min_a + 1e-9]
+    return float(fits[-1]) if fits else None
+
+
 def gate_5s(rating_a: float, ratings: list[float], imax_5s: list[float]) -> tuple[float, bool]:
     """The current at which a gG fuse of this rating melts within 5 s, and whether that is a bound:
     a rating the table does not list takes the next larger row, which it melts before (16 and
@@ -79,17 +92,25 @@ def assess(net, lines: pd.DataFrame, cust: pd.DataFrame, ik: pd.Series | None = 
     rating_ka = net.line["max_i_ka"] * net.line["parallel"]
 
     feeders = []
+    recorded = "fuse_a" in lines.columns
     for f, group in lines[lines["kind"] == "main"].groupby("feeder"):
         i_z = float(rating_ka.loc[group["line"]].min()) * 1000.0
-        fuse = feeder_fuse(i_z, ratings, conv, over)
+        # the head fuse on record (the design's, or a DSO's own); without one, the largest the cable allows
+        on_record = [float(v) for v in group["fuse_a"]] if recorded else []
+        on_record = [v for v in on_record if np.isfinite(v) and v > 0]
+        fuse = max(on_record) if on_record else feeder_fuse(i_z, ratings, conv, over)
         buses = pd.unique(group[["from_bus", "to_bus"]].to_numpy().ravel())
         currents = ik.reindex(buses).dropna()
         weakest_bus = int(currents.idxmin())
         ik_min = float(currents.min())
-        gate = gate_5s(fuse, ratings, imax)[0] if fuse is not None else None
+        try:
+            gate = gate_5s(fuse, ratings, imax)[0] if fuse is not None else None
+        except ValueError:          # a recorded fuse above the table: nothing to hold it to
+            gate = None
         types = sorted(set(net.line.loc[group["line"], "std_type"].astype(str)))
         feeders.append({
             "feeder": int(f), "cable": ", ".join(types), "i_z_a": round(i_z, 1), "fuse_a": fuse,
+            "fuse_source": "recorded" if on_record else "largest the cable allows",
             "weakest_bus": weakest_bus, "ik1_min_a": round(ik_min, 1), "gate_5s_a": gate,
             "ok": bool(gate is not None and ik_min >= gate), "margin": round(ik_min / gate, 3) if gate else None,
         })

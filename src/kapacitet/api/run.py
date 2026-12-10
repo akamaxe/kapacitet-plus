@@ -102,10 +102,24 @@ def _log_text() -> str:
 
 
 def parts_now() -> list[str]:
-    """What a run computes: the capacity, and the envelope studies where the folder has them."""
+    """What a run computes: the capacity, and the envelope studies where the folder has them and the
+    study criteria allow them (`envelopes_held`)."""
     from ..engine import run as engine
 
-    return ["capacity"] + (["envelopes"] if "envelopes" in engine.parts_on_disk() else [])
+    return ["capacity"] + (["envelopes"] if "envelopes" in engine.parts_on_disk() and not envelopes_held() else [])
+
+
+def envelopes_held() -> bool:
+    """Whether the study criteria keep a run from the envelope studies: they are computed with the
+    inverters at cos φ 1 only (engine/doe.py), so a profile that requires a power factor of them
+    computes the capacity alone, and the folder's envelope studies stay as an earlier run left them.
+    Read from the profile's file: the server's own values are those of its start."""
+    from .. import method_profile as mp
+
+    try:
+        return mp.load().pv_power_factor < 1.0
+    except (OSError, ValueError):
+        return False
 
 
 # both parts together, in the order engine/run.py runs them (compute_all, then compute_extra)
@@ -246,6 +260,8 @@ def state() -> dict:
         "log": [line for line in text.splitlines() if line.strip()][-8:] if running or rec.get("state") == "failed" else [],
         "command": "python -m kapacitet " + " ".join(command(parts_now(), default_quick())),
         "default_quick": default_quick(), "envelopes": "envelopes" in parts_now(),
+        # the folder has envelope studies this run will not compute again (cos φ below 1)
+        "envelopes_held": envelopes_held(),
         "can": {"ok": can_code is None, "code": can_code},
     }
 

@@ -53,6 +53,8 @@ def export_tables(include_phase: bool = True) -> dict[str, pd.DataFrame]:
             "length_m": lines["length_m"],
             "std_type": lines["std_type"],
             "parallel": lines["parallel"],
+            # the head fuses of the protection design, or the DSO's own, where the network has them
+            **({"fuse_a": lines["fuse_a"]} if "fuse_a" in lines.columns else {}),
         }),
         "transformer": _transformer(net, buses),
         "customers": _customers(cust, include_phase),

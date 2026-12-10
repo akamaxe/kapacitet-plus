@@ -111,6 +111,17 @@ def in_meter(year: int) -> np.ndarray:
     return rows if len(rows) == C else np.zeros(C, dtype=bool)
 
 
+def pv_tan_phi() -> float:
+    """The reactive power (kvar) a solar inverter absorbs per kW it produces, where the DSO requires
+    a power factor of its inverters (pv_power_factor, under-excited): tan φ, 0 at cos φ 1. A setting
+    of the inverter that costs nothing to install; what it gives a network is a study's question
+    (finding P13 of the review of 8-12-2026)."""
+    pf = float(A("pv_power_factor"))
+    if not 0.0 < pf <= 1.0:
+        raise ValueError(f"pv_power_factor must be above 0 and at most 1, not {pf:g}")
+    return float(np.tan(np.arccos(pf)))
+
+
 def adoption_order(seed: int, n: int | None = None) -> np.ndarray:
     """A random order in which customers adopt a technology (seeded, reproducible)."""
     n = n or len(customers())
@@ -164,5 +175,6 @@ class Scenario:
             "load": load.astype(np.float32),
             "pv": pv.astype(np.float32),
             "p_net": (pv - load).astype(np.float32),
-            "q": (-load * tanphi).astype(np.float32),
+            # the loads' reactive power, and what the inverters absorb where the DSO asks for it
+            "q": (-load * tanphi - pv * pv_tan_phi()).astype(np.float32),
         }

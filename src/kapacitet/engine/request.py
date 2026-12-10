@@ -388,7 +388,7 @@ def export_headroom(model: NetModel, st: dict, j: int) -> np.ndarray:
 def import_headroom(model: NetModel, st: dict, j: int) -> np.ndarray:
     """Residual import headroom for customer j (kW per hour, ≥ 0), with a 2 % margin."""
     s = model.dv_dp[:, j]
-    vhead = (1.0 + st["vdev"].astype(float)) - model.v_min
+    vhead = (1.0 + st["vdev"].astype(float)) - model.v_low[:, None]
     with np.errstate(divide="ignore", invalid="ignore"):
         ev_v = np.where(s[:, None] > 1e-9, vhead / s[:, None], np.inf).min(axis=0)
     lines = np.flatnonzero(model.phi[:, j] > 0)
@@ -412,7 +412,7 @@ def _headroom_all(model: NetModel, st: dict, side: str, chunk: int) -> np.ndarra
     pl, ql = st["pl"].astype(float), st["ql"].astype(float)
     pt, qt = st["pt"].astype(float), st["qt"].astype(float)
     sign = -1.0 if side == "export" else 1.0
-    vhead = (model.v_max - (1.0 + vdev)) if side == "export" else ((1.0 + vdev) - model.v_min)
+    vhead = (model.v_max - (1.0 + vdev)) if side == "export" else ((1.0 + vdev) - model.v_low[:, None])
     pbar = np.sqrt(np.maximum(model.line_s_max_kw[:, None] ** 2 - ql ** 2, 0.0)) + sign * pl     # (L, H)
     room_t = np.sqrt(np.maximum(model.trafo_s_max_kw ** 2 - qt ** 2, 0.0)) + sign * pt            # (H,)
     path = model.phi > 0                                         # (L, C)
@@ -478,8 +478,22 @@ def _injection(d: dict) -> np.ndarray:
     return out
 
 
+def _pv_out(d: dict) -> np.ndarray:
+    """The applicant's solar output after its export envelope: what the envelope cuts is cut from
+    the solar, so the inverter's reactive power follows the output it is left with."""
+    if "env" not in d:
+        return d["pv"]
+    return np.clip(d["pv"] - np.clip(_net(d) - d["env"], 0.0, None), 0.0, None)
+
+
 def _reactive(d: dict) -> np.ndarray:
-    return -(d["load"] + d["hp_s"] + d["ev_s"]) * np.tan(np.arccos(A("load_power_factor")))
+    """The applicant's reactive power: its loads at the load power factor, and what its inverter
+    absorbs where the DSO requires a power factor of the inverters (scenario.pv_tan_phi)."""
+    from .scenario import pv_tan_phi
+
+    tan = pv_tan_phi()
+    q = -(d["load"] + d["hp_s"] + d["ev_s"]) * np.tan(np.arccos(A("load_power_factor")))
+    return q - _pv_out(d) * tan if tan > 0.0 else q
 
 
 # The verifier holds the applicant to the limits themselves, with none of the 1e-6 pu (1e-4 %) slack
@@ -560,7 +574,8 @@ def _verify_import(model: NetModel, p0: np.ndarray, q0: np.ndarray, j: int, d: d
             mid = (lo + hi) / 2
             pc, qc = p[:, cols].copy(), q[:, cols].copy()
             pc[j] = base_inj - served[hb] * mid
-            qc[j] = -(d["load"][hb] + served[hb] * mid) * np.tan(np.arccos(A("load_power_factor")))
+            # the loads' reactive power follows the import served; the inverter's stays as it is
+            qc[j] = q[j, cols] + served[hb] * (1.0 - mid) * np.tan(np.arccos(A("load_power_factor")))
             okk = ~_worse(model, "import", pc, qc, p0h[:, cols], q0h[:, cols], ref=ref_c)
             lo = np.where(okk, mid, lo)
             hi = np.where(okk, hi, mid)
@@ -1251,7 +1266,16 @@ _REASONS = {
     "under_v": "Undervoltage {v:.3f} pu at the winter peak hour",
     "line": "Cable overload {v:.0f} % at the winter peak hour",
     "ok_winter": "Within limits at the winter peak hour",
+    "fuse_rev": "Feeder fuse at {v:.0f} % of its rating in the worst-case summer hour",
+    "fuse": "Feeder fuse at {v:.0f} % of its rating at the winter peak hour",
 }
+
+
+def _fuse_over(v, h: int) -> float | None:
+    """The loading of the fuse that is the hour's cable overload (% of its rating), or None when the
+    overloaded section is held by its cable's own rating."""
+    pct = getattr(v, "fuse_pct", None)
+    return float(pct[h]) if pct is not None and pct[h] > 100.0 else None
 
 
 def _reason(v, res, h: int, side: str) -> dict:
@@ -1262,7 +1286,8 @@ def _reason(v, res, h: int, side: str) -> dict:
         elif v.over_v[h]:
             code, val = "over_v", float(v.vmax[h])
         elif v.line_rev[h]:
-            code, val = "line_rev", float(v.max_line_loading[h])
+            fuse = _fuse_over(v, h)
+            code, val = ("fuse_rev", fuse) if fuse is not None else ("line_rev", float(v.max_line_loading[h]))
         else:
             code, val = "ok_summer", None
     elif v.trafo[h] and not v.trafo_rev[h]:
@@ -1270,7 +1295,8 @@ def _reason(v, res, h: int, side: str) -> dict:
     elif v.under_v[h]:
         code, val = "under_v", float(v.vmin[h])
     elif v.line[h]:
-        code, val = "line", float(v.max_line_loading[h])
+        fuse = _fuse_over(v, h)
+        code, val = ("fuse", fuse) if fuse is not None else ("line", float(v.max_line_loading[h]))
     else:
         code, val = "ok_winter", None
     return {"reason": _REASONS[code].format(v=val if val is not None else 0.0),

@@ -51,11 +51,33 @@ def pick(summary: dict) -> dict | None:
 
 
 def _counts(v, hours: np.ndarray | None = None) -> dict[str, int]:
-    """Hours of each export-side limit broken (a transformer, a cable, the voltage)."""
+    """Hours of each export-side limit broken (a transformer, a cable, the voltage); with `hours`
+    (a mask), among those hours only."""
     def n(mask) -> int:
         mask = np.asarray(mask, dtype=bool)
-        return int(mask.sum())
+        return int((mask if hours is None else mask & hours).sum())
     return {"trafo": n(v.trafo_rev), "line": n(v.line_rev), "voltage": n(v.over_v)}
+
+
+def study_options(model=None) -> dict:
+    """The DSO's options a study was computed with, as its results state them beside the limits: the
+    conductor temperature, the inverters' power factor, the brief overloads admitted (None: none)
+    and, with a model, how many cable sections are held by their fuse."""
+    from ..config import A
+    from .netmodel import overload_allowance
+
+    al = overload_allowance()
+    out = {"conductor_temperature_c": float(A("conductor_temperature_c")),
+           "pv_power_factor": float(A("pv_power_factor")),
+           "overload": al.as_dict() if al.active else None}
+    if model is not None and hasattr(model, "line_fused"):
+        out["fused_sections"] = int(np.asarray(model.line_fused).sum())
+    if model is not None and hasattr(model, "v_low_margin"):
+        # the margin under the lower voltage limit, point by point, and what it comes from
+        margin = np.asarray(model.v_low_margin, dtype=float)
+        out["v_low_margin"] = {"basis": str(model.v_low_basis), "min_pu": float(margin.min()),
+                               "median_pu": float(np.median(margin)), "max_pu": float(margin.max())}
+    return out
 
 
 def models_of(summary: dict) -> dict[float, object]:
@@ -91,8 +113,11 @@ def next_house(model, order: np.ndarray, k: int, years, hp: np.ndarray, ev: np.n
         if not len(hours):
             continue
         p, q = arr["p_net"][:, hours], arr["q"][:, hours]
-        v = model.violations(model.solve(p, q), p)
+        res = model.solve(p, q)
+        v = model.violations(res, p)
         broken = np.asarray(v.export_side, dtype=bool)
+        if broken.any():        # the screen's hours hold every breaking hour of the year
+            broken = broken & ~model.brief_overloads(res, p, "export")
         if broken.any():
             counts = _counts(v)
             binding = max(counts, key=counts.get)
@@ -133,18 +158,22 @@ def record_check(models: dict, order: np.ndarray, k: int, years, hp: np.ndarray,
 
     C = next(iter(models.values())).C
     mask = pv_mask(order, k, C)
-    total = bad = nonconv = 0
+    total = bad = nonconv = admitted = 0
     counts = {"trafo": 0, "line": 0, "voltage": 0}
     worst = {key: {"value": -np.inf} for key in ("voltage", "trafo", "line")}
     for y in years:
         arr = Scenario(year=int(y), pv=mask, hp=hp, ev=ev).arrays()
         p, q = arr["p_net"].astype(float), arr["q"].astype(float)
         for e, m in models.items():
-            v = m.violations(m.solve(p, q), p)
+            res = m.solve(p, q)
+            v = m.violations(res, p)
             total += p.shape[1]
-            bad += int(np.asarray(v.export_side, dtype=bool).sum())
+            broken = np.asarray(v.export_side, dtype=bool)
+            brief = m.brief_overloads(res, p, "export") if broken.any() else np.zeros_like(broken)
+            admitted += int(brief.sum())        # the brief overloads the DSO admits are no violation
+            bad += int((broken & ~brief).sum())
             nonconv += int(np.asarray(v.nonconverged, dtype=bool).sum())
-            for key, n in _counts(v).items():
+            for key, n in _counts(v, ~brief).items():
                 counts[key] += n
             for key, series in (("voltage", v.vmax), ("trafo", v.trafo_loading), ("line", v.max_line_loading)):
                 series = np.nan_to_num(np.asarray(series, dtype=float), nan=-np.inf)
@@ -152,7 +181,8 @@ def record_check(models: dict, order: np.ndarray, k: int, years, hp: np.ndarray,
                 if series[h] > worst[key]["value"]:
                     worst[key] = {"value": float(series[h]), "year": int(y), "hour": h, "mv_pu": float(e)}
     return {"years": [int(y) for y in years], "ends": [float(e) for e in models], "hours": total,
-            "violation_hours": bad, "nonconverged_hours": nonconv, "counts": counts,
+            "violation_hours": bad, "admitted_overload_hours": admitted, "nonconverged_hours": nonconv,
+            "counts": counts,
             "max_voltage_pu": worst["voltage"]["value"], "max_trafo_loading_pct": worst["trafo"]["value"],
             "max_line_loading_pct": worst["line"]["value"], "worst": worst}
 
@@ -196,8 +226,11 @@ def compute(summary: dict, record: bool = True) -> tuple[dict, tuple]:
     cids = customers()["cid"].to_numpy()
     caps = doe.customer_caps()
     years = summary.get("years") or list(cfg.weather_years)
-    by_end = {f"{e:.2f}": {"violation_hours": int(np.asarray(viol[e].export_side, dtype=bool).sum()),
-                           "counts": _counts(viol[e]),
+    # the brief overloads the DSO admits are no violation of the study (netmodel.overload_allowance)
+    brief = {e: models[e].brief_overloads(solved[e], arr["p_net"], "export") for e in ends}
+    by_end = {f"{e:.2f}": {"violation_hours": int((np.asarray(viol[e].export_side, dtype=bool) & ~brief[e]).sum()),
+                           "admitted_overload_hours": int(brief[e].sum()),
+                           "counts": _counts(viol[e], ~brief[e]),
                            "max_voltage_pu": float(np.max(viol[e].vmax)),
                            "max_trafo_loading_pct": float(np.max(viol[e].trafo_loading)),
                            "max_line_loading_pct": float(np.max(viol[e].max_line_loading))} for e in ends}
@@ -214,11 +247,12 @@ def compute(summary: dict, record: bool = True) -> tuple[dict, tuple]:
         # the limits the studies apply (the planning margin taken off the voltage band, the DSO's
         # loading limit where its criteria set one): what the figures below are held against
         "limits": {"v_max_pu": float(m.v_max), "v_min_pu": float(m.v_min), "loading_pct": float(m.thermal),
-                   "rise_pu": float(m.rise_limit) or None},
+                   "rise_pu": float(m.rise_limit) or None, **study_options(m)},
         "verification": {
             # the reference year at every end of the band: the worst of them, and each (`by_end`)
             "hours": len(year_index(y)),
             "violation_hours": int(sum(r["violation_hours"] for r in by_end.values())),
+            "admitted_overload_hours": int(sum(r["admitted_overload_hours"] for r in by_end.values())),
             "counts": {key: int(sum(r["counts"][key] for r in by_end.values())) for key in ("trafo", "line", "voltage")},
             "max_voltage_pu": max(r["max_voltage_pu"] for r in by_end.values()),
             "max_trafo_loading_pct": max(r["max_trafo_loading_pct"] for r in by_end.values()),
@@ -287,9 +321,13 @@ def report_data(model, res, v, arr, order: np.ndarray, ms: int, mts: int, year: 
         on = lines["feeder"].to_numpy() == f
         main = on & (lines["kind"].to_numpy() == "main") if "kind" in lines.columns else on
         top = int(np.flatnonzero(on)[np.argmax(line_max[on])]) if on.any() else None
+        fuses = lines.loc[on, "fuse_a"].dropna() if "fuse_a" in lines.columns else []
         feeders.append({
             "feeder": f, "customers": int(mine.sum()),
             "main_cable_m": float(lines.loc[main, "length_m"].sum()),
+            # the feeder's main cable and its head fuse, where the network has one on record
+            "main_cable": ", ".join(sorted(set(lines.loc[main, "std_type"].astype(str)))) if "std_type" in lines.columns else "",
+            "fuse_a": float(max(fuses)) if len(fuses) else None,
             "farthest_m": float(cust.loc[mine, "dist_m"].max()) if mine.any() else 0.0,
             "static_kw_ac": float(caps[mine & static_mask].sum()), "hourly_kw_ac": float(caps[mine & hourly_mask].sum()),
             "static_houses": int((mine & static_mask).sum()), "hourly_houses": int((mine & hourly_mask).sum()),

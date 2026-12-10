@@ -612,7 +612,8 @@ function tornadoLabel(t: (k: string) => string, c: { key: string; label: string 
 }
 
 function tornadoLevel(t: (k: string) => string, level: string): string {
-  return level.replace("(no load)", t("tor.noLoad")).replace("(the year's)", t("tor.theYears"));
+  return level.replace("(no load)", t("tor.noLoad")).replace("(the year's)", t("tor.theYears"))
+    .replace("h/yr, up to", t("tor.hoursUpTo"));
 }
 
 function measureLabel(t: (k: string, v?: any) => string, k: string, z: number) {
@@ -801,7 +802,9 @@ function tornadoOption(tk: Tokens, T: any, t: (k: string) => string, width: numb
   const name = key === "doe_kw" ? t("cmp.fig.doe") : t("m.timeseries");
   const compact = width < 520;
   const groups: Record<string, any[]> = {};
-  for (const c of T.cases) (groups[tornadoLabel(t, c)] ||= []).push(c);
+  // a case without the figure charted has no bar: the envelope studies are not computed for a case
+  // that asks a power factor of the inverters
+  for (const c of T.cases) if (c[key] != null) (groups[tornadoLabel(t, c)] ||= []).push(c);
   const labels = Object.keys(groups);
   const rng = (k: "doe_kw" | "timeseries_kw" | "static_kw") => labels.map((l) => {
     const vs = groups[l].map((c) => c[k]);

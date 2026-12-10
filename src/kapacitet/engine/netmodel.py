@@ -33,6 +33,9 @@ class Violations:
     # answer, so it counts as a violation on both sides: a NaN would otherwise compare False
     # with every limit and pass.
     nonconverged: np.ndarray
+    # (H,) the highest current of a section held by its fuse, in % of the fuse's rating (0 where the
+    # network has no such section); above 100, the cable overload of that hour is a fuse's
+    fuse_pct: np.ndarray | None = None
 
     @property
     def any(self) -> np.ndarray:
@@ -151,12 +154,64 @@ def screen_bounds(v_noload_unit: np.ndarray, dv_dp: np.ndarray, dv_dp_cross: np.
     return vs, v0 + rise * k[None, :], v_lo, k
 
 
-def outside_voltage_bounds(v_hi: np.ndarray, v_lo: np.ndarray, v_min: float, v_max: float,
+def outside_voltage_bounds(v_hi: np.ndarray, v_lo: np.ndarray, v_min, v_max: float,
                            import_screen_v: float, export_screen_v: float) -> np.ndarray:
     """(H,) the hours the linear bounds cannot place inside both voltage limits: both screens
     keep them, for an hour outside either limit may not converge (a violation on both sides)
-    and below v_min V_low no longer holds."""
-    return (v_lo.min(axis=0) < v_min + import_screen_v) | (v_hi.max(axis=0) > v_max - export_screen_v)
+    and below v_min V_low no longer holds. `v_min` is the lower limit, one figure or each check
+    point's own (rows,)."""
+    low = np.asarray(v_min, dtype=float)
+    low = low[:, None] if low.ndim == 1 else low
+    return ((v_lo - low).min(axis=0) < import_screen_v) | (v_hi.max(axis=0) > v_max - export_screen_v)
+
+
+RESOLUTION_MARGINS = ("measured", "fixed")
+MARGIN_CHUNK_HOURS = 24 * 30
+
+
+def resolution_margin(dv_dp: np.ndarray, dv_dq: np.ndarray, n_customers: int) -> tuple[np.ndarray, str]:
+    """(rows,) the margin (pu) kept above the lower voltage limit at each check point for what an
+    hourly mean hides, and its basis ("measured", or "fixed" with the reason).
+
+    The limit holds for 10-minute means and the studies compute hourly ones. The margin was one
+    figure for every point (v_margin_pu); the households' own 10-minute profiles say what it is at
+    each (finding P7 of the review of 8-12-2026). For every hour of the pool year, the drop the
+    households' 10-minute load causes at the point, through the network's own sensitivities (the
+    loads at their power factor), is compared with the drop of that hour's mean: the margin is the
+    largest excess of any hour, taken at the lower limit's voltage, where the same power is the most
+    current. A point near the transformer gets a small one and the far end of a long feeder a large
+    one, as the drop itself is.
+
+    It measures the households' appliances alone: a heat pump's cycling and a charger that starts
+    inside an hour are not in the 10-minute pool, and there is no 10-minute solar, so the upper
+    limit keeps the fixed margin. A data folder without the pool keeps the fixed margin and says so;
+    `voltage_resolution_margin = "fixed"` asks for it."""
+    rows = dv_dp.shape[0]
+    fixed = np.full(rows, float(A("v_margin_pu")))
+    rule = str(A("voltage_resolution_margin"))
+    if rule not in RESOLUTION_MARGINS:
+        raise ValueError(f"voltage_resolution_margin must be one of {RESOLUTION_MARGINS}, not {rule!r}")
+    if rule == "fixed":
+        return fixed, "fixed"
+    from ..profiles import household
+
+    try:
+        load = household.customer_base_load_10min(n_customers)
+    except (OSError, ValueError) as err:
+        log.warning("the 10-minute household pool cannot be read (%s): the fixed voltage margin is used", err)
+        load = None
+    if load is None:
+        return fixed, "fixed (no 10-minute household profiles in this data folder)"
+    tanphi = float(np.tan(np.arccos(A("load_power_factor"))))
+    drop = (np.clip(dv_dp, 0.0, None) + np.clip(dv_dq, 0.0, None) * tanphi) \
+        * (float(A("household_load_factor")) / float(A("v_min_pu")))               # (rows, C) pu per kW
+    hours = load.shape[1] // 6
+    excess = np.zeros(rows)
+    for h0 in range(0, hours, MARGIN_CHUNK_HOURS):
+        h1 = min(h0 + MARGIN_CHUNK_HOURS, hours)
+        x = (drop @ load[:, 6 * h0:6 * h1].astype(float)).reshape(rows, h1 - h0, 6)
+        excess = np.maximum(excess, (x.max(axis=2) - x.mean(axis=2)).max(axis=1))
+    return excess, "measured"
 
 
 def planning_loading_limit() -> float:
@@ -170,11 +225,67 @@ def planning_loading_limit() -> float:
     return min(float(A("thermal_limit_pct")), float(A("static_max_loading_pct")))
 
 
+def conductor_factor() -> float:
+    """What a conductor's resistance at the study's temperature (conductor_temperature_c) is of the
+    data sheet's 20 °C value: 1 at 20 °C, 1.16 for aluminium at 60 °C."""
+    return 1.0 + float(A("conductor_alpha_per_k")) * (float(A("conductor_temperature_c")) - 20.0)
+
+
+def study_net():
+    """The network every study solves: the one on disk with its cable resistances at the study's
+    conductor temperature (finding P9 of the review of 8-12-2026: the resistances were taken at
+    20 °C, and where the voltage binds a warm cable carries less). The zero-sequence resistance
+    follows, as the unbalanced model derives it from the same conductors. `load_net` reads the file
+    each time, so the scaling never compounds; the protection check and the export of the network
+    keep `load_net`, the data-sheet values."""
+    net = load_net()
+    f = conductor_factor()
+    if f <= 0.0:
+        raise ValueError(f"conductor_temperature_c {A('conductor_temperature_c')} gives a resistance factor of {f:g}")
+    if abs(f - 1.0) > 1e-12:
+        net.line["r_ohm_per_km"] = net.line["r_ohm_per_km"] * f
+        if "r0_ohm_per_km" in net.line.columns:
+            net.line["r0_ohm_per_km"] = net.line["r0_ohm_per_km"] * f
+    return net
+
+
 def planning_rise_limit() -> float:
     """The largest voltage rise (pu) new generation may cause at a connection point, over the same
     state without it; 0 when the DSO sets none (static_v_rise_limit_pct) and the voltage band alone
     decides."""
     return max(float(A("static_v_rise_limit_pct")), 0.0) / 100.0
+
+
+@dataclass(frozen=True)
+class Allowance:
+    """The brief overloads a DSO admits in the hourly study: `trafo_hours` hours of each weather year
+    with the transformer between its loading limit and `trafo_cap` (% of its rating), and
+    `line_hours` hours per cable section up to `line_cap`."""
+    trafo_hours: int = 0
+    trafo_cap: float = 100.0
+    line_hours: int = 0
+    line_cap: float = 100.0
+
+    @property
+    def active(self) -> bool:
+        return self.trafo_hours > 0 or self.line_hours > 0
+
+    def as_dict(self) -> dict:
+        return {"transformer_hours_per_year": self.trafo_hours, "transformer_cap_pct": self.trafo_cap,
+                "cable_hours_per_year": self.line_hours, "cable_cap_pct": self.line_cap}
+
+
+def overload_allowance() -> Allowance:
+    """The DSO's allowance for brief overloads (overload_hours_per_year and its ceiling, and the
+    cables' own pair); inactive by default: no hour above the limit.
+
+    A transformer takes an hour a little above its rating without harm, and a criterion of "no hour
+    above 100 %" lets one such hour of eleven years decide a connection (finding P8 of the review of
+    8-12-2026). What to admit is the DSO's to say, so it is an option of the study and never ours."""
+    t, lh = int(A("overload_hours_per_year")), int(A("line_overload_hours_per_year"))
+    if t < 0 or lh < 0:
+        raise ValueError("overload hours per year cannot be negative")
+    return Allowance(t, float(A("overload_cap_pct")), lh, float(A("line_overload_cap_pct")))
 
 
 class NotRadialError(ValueError):
@@ -198,10 +309,42 @@ def require_radial(lines: pd.DataFrame) -> None:
                              "section with its `parallel` count (`kapacitet check` on the export says the same)")
 
 
+def fuse_pct(line_loading: np.ndarray, limit_pct: np.ndarray, fused: np.ndarray) -> np.ndarray:
+    """(H,) the highest loading of a section held by its fuse, in % of the fuse's rating: 0 where no
+    section is. A fused section's limit is its fuse's share of the cable rating, so loading over
+    limit is current over the fuse's."""
+    H = line_loading.shape[1]
+    if not fused.any():
+        return np.zeros(H)
+    return 100.0 * (line_loading[fused] / limit_pct[fused, None]).max(axis=0)
+
+
+def line_limits(lines: pd.DataFrame, line_imax_ka: np.ndarray, thermal_pct: float) -> tuple[np.ndarray, np.ndarray]:
+    """Per cable section (pandapower's line order): its loading limit in % of the cable's rating,
+    and whether its fuse sets it. A section with a fuse at its sending end (`fuse_a` of the cable
+    table: a feeder's head fuse at the substation) carries no more than the fuse's rated current,
+    which is below the cable's wherever the fuse protects it; the study's own limit
+    (`planning_loading_limit`) holds for every other section, and for a fused one where it is the
+    lower of the two."""
+    L = len(line_imax_ka)
+    limit = np.full(L, float(thermal_pct))
+    fused = np.zeros(L, dtype=bool)
+    if "fuse_a" in lines.columns:
+        for r in lines.itertuples():
+            fuse = getattr(r, "fuse_a")
+            if fuse is None or not np.isfinite(float(fuse)) or float(fuse) <= 0:
+                continue
+            i = int(r.line)
+            by_fuse = 100.0 * float(fuse) / 1000.0 / float(line_imax_ka[i])
+            if by_fuse < limit[i]:
+                limit[i], fused[i] = by_fuse, True
+    return limit, fused
+
+
 class NetModel:
     def __init__(self, vm_slack: float | None = None, tap_pos: int | None = None,
                  trafo_type: str | None = None):
-        self.net = load_net()
+        self.net = study_net()
         if tap_pos is not None:
             self.net.trafo["tap_pos"] = tap_pos
         if trafo_type is not None:
@@ -212,7 +355,6 @@ class NetModel:
         self.pf = PowerFlowModel(self.net, self.cust["bus"].to_numpy())
         self.vm_slack = A("mv_voltage_pu") if vm_slack is None else vm_slack
         self.v_max = A("v_max_pu") - A("v_margin_pu")
-        self.v_min = A("v_min_pu") + A("v_margin_pu")
         self.thermal = planning_loading_limit()
 
         # Bus rows (pandapower order) used for voltage limits: customer connection points.
@@ -230,6 +372,13 @@ class NetModel:
         dq = np.zeros((len(self.net.bus), self.C))
         dq[mask] = self.pf.dv_dq[pos_ns[mask]]
         self.dv_dq = dq[self.check_rows]
+        # The lower voltage limit of each check point: the regulation's, plus the margin for what an
+        # hourly mean hides there (`resolution_margin`). `v_min` is the lowest of them: the voltage
+        # no customer is below while every point is inside its own limit, which is what the screens
+        # divide by; a check against the limit reads `v_low`, each point's own.
+        self.v_low_margin, self.v_low_basis = resolution_margin(self.dv_dp, self.dv_dq, self.C)
+        self.v_low = A("v_min_pu") + self.v_low_margin
+        self.v_min = float(self.v_low.min())
         v_nl = np.zeros(len(self.net.bus))
         v_nl[mask] = np.abs(self.pf.w0[pos_ns[mask]])
         # No-load voltage at 1 pu on the MV side. It is exactly linear in the MV voltage (w0 is),
@@ -252,7 +401,10 @@ class NetModel:
         # each cable's rating in kW at the nominal voltage of its own bus (the network's, which is
         # not always 0.4 kV; a figure written by hand here was finding P2 of the review of 8-12-2026)
         self.line_vn_kv = self.net.bus.loc[self.net.line["from_bus"], "vn_kv"].to_numpy(dtype=float)
-        self.line_s_max_kw = np.sqrt(3) * self.line_vn_kv * line_imax * 1000.0 * self.thermal / 100.0
+        # each section's own loading limit, % of its cable's rating: the study's limit, or what its
+        # fuse carries where the section has one below that (`line_fused`)
+        self.line_limit_pct, self.line_fused = line_limits(self.lines, line_imax, self.thermal)
+        self.line_s_max_kw = np.sqrt(3) * self.line_vn_kv * line_imax * 1000.0 * self.line_limit_pct / 100.0
         self.trafo_s_max_kw = self.pf.trafo_sn_mva * 1000.0 * self.thermal / 100.0
         self.dist_m = self.cust["dist_m"].to_numpy()
 
@@ -292,7 +444,7 @@ class NetModel:
         q = np.asarray(q_kvar, dtype=float)
         vs, v_hi, v_lo, k = self._screen_bounds(p, q, vm_slack)
         cand = v_hi.max(axis=0) > self.v_max - screen_v
-        cand |= outside_voltage_bounds(v_hi, v_lo, self.v_min, self.v_max, IMPORT_SCREEN_V, EXPORT_SCREEN_V)
+        cand |= outside_voltage_bounds(v_hi, v_lo, self.v_low, self.v_max, IMPORT_SCREEN_V, EXPORT_SCREEN_V)
         pl = self.phi @ p
         ql = self.phi @ q
         sl = np.hypot(pl, ql) / self.line_s_max_kw[:, None] * k[None, :]
@@ -346,7 +498,7 @@ class NetModel:
         vs, v_hi, v_lo, k = self._screen_bounds(p, q, vm_slack)
         added = self.dv_dp @ np.abs(p - p0) + np.abs(self.dv_dq) @ np.abs(q - q0)
         cand = (added * k[None, :]).max(axis=0) > limit - screen_v
-        cand |= outside_voltage_bounds(v_hi, v_lo, self.v_min, self.v_max, IMPORT_SCREEN_V, EXPORT_SCREEN_V)
+        cand |= outside_voltage_bounds(v_hi, v_lo, self.v_low, self.v_max, IMPORT_SCREEN_V, EXPORT_SCREEN_V)
         cand |= self._not_finite(p, q, vs) | self._not_finite(p0, q0, vs)
         hours = np.flatnonzero(cand)
         if not len(hours):
@@ -369,8 +521,8 @@ class NetModel:
         p = np.asarray(p_kw, dtype=float)
         q = np.asarray(q_kvar, dtype=float)
         vs, v_hi, v_lo, k = self._screen_bounds(p, q, vm_slack)
-        cand = v_lo.min(axis=0) < self.v_min + screen_v
-        cand |= outside_voltage_bounds(v_hi, v_lo, self.v_min, self.v_max, IMPORT_SCREEN_V, EXPORT_SCREEN_V)
+        cand = (v_lo - self.v_low[:, None]).min(axis=0) < screen_v
+        cand |= outside_voltage_bounds(v_hi, v_lo, self.v_low, self.v_max, IMPORT_SCREEN_V, EXPORT_SCREEN_V)
         pl = self.phi @ p
         ql = self.phi @ q
         sl = np.hypot(pl, ql) / self.line_s_max_kw[:, None] * k[None, :]
@@ -403,7 +555,7 @@ class NetModel:
         An hour without a converged, finite answer is a violation of every kind (`nonconverged`)."""
         vm = np.abs(res.v[self.check_rows])
         vmax, vmin = vm.max(axis=0), vm.min(axis=0)
-        over_line = res.line_loading > self.thermal + tol_pct            # (L, H)
+        over_line = res.line_loading > self.line_limit_pct[:, None] + tol_pct            # (L, H)
         mll = res.line_loading.max(axis=0)
         if p_kw is not None:
             toward_sub = (self.phi @ np.asarray(p_kw, dtype=float)) > 0  # (L, H)
@@ -413,13 +565,13 @@ class NetModel:
         trafo_over = res.trafo_loading > self.thermal + tol_pct
         return Violations(
             over_v=vmax > self.v_max + tol_v,
-            under_v=vmin < self.v_min - tol_v,
+            under_v=(vm < self.v_low[:, None] - tol_v).any(axis=0),
             line=over_line.any(axis=0),
             trafo=trafo_over,
             line_rev=line_rev,
             trafo_rev=trafo_over & (res.trafo_p_mw < 0),
             vmax=vmax, vmin=vmin, max_line_loading=mll, trafo_loading=res.trafo_loading,
-            nonconverged=unsolved(res),
+            nonconverged=unsolved(res), fuse_pct=fuse_pct(res.line_loading, self.line_limit_pct, self.line_fused),
         )
 
     def side_elements(self, res: PFResult, p_kw: np.ndarray, side: str, tol_v: float = 1e-6,
@@ -431,7 +583,7 @@ class NetModel:
         tolerances and flow directions as `violations` (the export side: overvoltage and overloads
         with power towards the substation; the import side: undervoltage and forward overloads)."""
         vm = np.abs(res.v[self.check_rows])
-        over_line = res.line_loading > self.thermal + tol_pct
+        over_line = res.line_loading > self.line_limit_pct[:, None] + tol_pct
         toward_sub = (self.phi @ np.asarray(p_kw, dtype=float)) > 0
         trafo_over = res.trafo_loading > self.thermal + tol_pct
         if side == "export":
@@ -439,11 +591,48 @@ class NetModel:
             line = over_line & toward_sub
             trafo = trafo_over & (res.trafo_p_mw < 0)
         else:
-            bus = vm < self.v_min - tol_v
+            bus = vm < self.v_low[:, None] - tol_v
             line = over_line & ~toward_sub
             trafo = trafo_over & ~(res.trafo_p_mw < 0)
         return {"bus": bus, "v": vm, "line": line, "loading": res.line_loading, "trafo": trafo,
                 "trafo_loading": res.trafo_loading, "nonconverged": unsolved(res)}
+
+    def brief_overloads(self, res: PFResult, p_kw: np.ndarray, side: str,
+                        allowance: Allowance | None = None) -> np.ndarray:
+        """(H,) bool: the hours of `res` whose every breach on `side` is a brief overload the DSO
+        admits (`overload_allowance`); all False without an allowance.
+
+        `res` must hold every hour of ONE weather year that breaks a limit on that side (the whole
+        year, or the hours a screen names): the hours are counted per element over it. An element
+        whose hours above its limit are more than its allowance has none admitted; an hour above
+        the ceiling, an hour that breaks the voltage, one without an answer and a section held by
+        its fuse are never admitted."""
+        al = overload_allowance() if allowance is None else allowance
+        H = res.v.shape[1]
+        if not al.active or H == 0:
+            return np.zeros(H, dtype=bool)
+        el = self.side_elements(res, p_kw, side)
+        hard = el["bus"].any(axis=0) | el["nonconverged"]
+        t_over = el["trafo"]
+        t_admit = t_over & (el["trafo_loading"] <= al.trafo_cap + 1e-9) & (int(t_over.sum()) <= al.trafo_hours)
+        l_over = el["line"]
+        l_admit = (l_over & (el["loading"] <= al.line_cap + 1e-9) & ~self.line_fused[:, None]
+                   & (l_over.sum(axis=1) <= al.line_hours)[:, None])
+        breach = hard | (t_over & ~t_admit) | (l_over & ~l_admit).any(axis=0)
+        return (t_over | l_over.any(axis=0)) & ~breach
+
+    def beyond_allowance(self, p_kw: np.ndarray, q_kvar: np.ndarray, hours: np.ndarray, side: str,
+                         vm_slack=None) -> np.ndarray:
+        """Of `hours`, every hour of ONE weather year that breaks a limit on `side` ("export" or
+        "import"), those that still count once the DSO's brief overloads are admitted: `hours`
+        itself without an allowance."""
+        al = overload_allowance()
+        hours = np.asarray(hours, dtype=int)
+        if not al.active or len(hours) == 0:
+            return hours
+        p, q = np.asarray(p_kw, dtype=float)[:, hours], np.asarray(q_kvar, dtype=float)[:, hours]
+        ok = self.brief_overloads(self.solve(p, q, at_hours(vm_slack, hours)), p, side, al)
+        return hours[~ok]
 
     def worsened(self, res: PFResult, p_kw: np.ndarray, ref: PFResult, ref_p_kw: np.ndarray, side: str,
                  tol_v: float = 1e-6, tol_pct: float = 1e-4, deeper_v: float = 1e-7,

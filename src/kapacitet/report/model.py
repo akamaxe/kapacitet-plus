@@ -220,7 +220,10 @@ def _local_hour(utc_iso: str, lang: str) -> str:
 # ------------------------------------------------------------------------------ the project's report
 
 CRITERIA = ("v_max_pu", "v_min_pu", "v_margin_pu", "thermal_limit_pct", "mv_voltage_band_pu",
-            "pv_peak_losses_pct", "pv_system_losses_pct", "pv_wind_speed_ms", "pv_dc_ac_ratio", "ev_charger_kw")
+            "pv_peak_losses_pct", "pv_system_losses_pct", "pv_wind_speed_ms", "pv_dc_ac_ratio", "ev_charger_kw",
+            "voltage_resolution_margin", "conductor_temperature_c", "pv_power_factor", "overload_hours_per_year",
+            "overload_cap_pct", "line_overload_hours_per_year", "line_overload_cap_pct", "static_consumption_rule",
+            "static_velander_k1", "static_velander_k2", "static_ev_coincidence")
 
 
 def project(data_dir: Path | None = None, lang: str = "sv") -> Report:
@@ -377,7 +380,7 @@ def project(data_dir: Path | None = None, lang: str = "sv") -> Report:
         profile = method_profile.load(root)
     except (OSError, ValueError):
         profile = method_profile.MethodProfile()
-    b.append(_criteria(static_def, profile, w, n, lang))
+    b.append(_criteria(static_def, profile, w, n, lang, (hourly or {}).get("limits") or {}))
     b.append(P(w("crit.profile", source=profile.source) if profile.source.strip() else w("crit.default"), "note"))
     b.append(P(w("crit.both"), "note"))
     plan = _plan(base, hourly, rep)
@@ -427,12 +430,16 @@ def project(data_dir: Path | None = None, lang: str = "sv") -> Report:
                    w("duration.caption"), 38.0))
     if rep.get("feeders"):
         b.append(H(w("h.feeders")))
-        b.append(T([w("f.feeder"), w("f.customers"), w("f.length"), w("f.static"), w("f.hourly"), w("f.loading"),
-                    w("f.vmax"), w("f.vmin")],
-                   [[str(f["feeder"] + 1), n(f["customers"]), n(f["main_cable_m"]), n(f["static_kw_ac"]),
+        fused = any(f.get("fuse_a") for f in rep["feeders"])       # a column for the head fuses, where on record
+        b.append(T([w("f.feeder"), w("f.customers"), w("f.length"), *([w("f.fuse")] if fused else []), w("f.static"),
+                    w("f.hourly"), w("f.loading"), w("f.vmax"), w("f.vmin")],
+                   [[str(f["feeder"] + 1), n(f["customers"]), n(f["main_cable_m"]),
+                     *([n(f.get("fuse_a")) if f.get("fuse_a") else "–"] if fused else []), n(f["static_kw_ac"]),
                      n(f["hourly_kw_ac"]), n(f["max_section_loading_pct"], 1), n(f["max_voltage_pu"], 3),
                      n(f["min_voltage_pu"], 3)] for f in rep["feeders"]],
-                   align=["l"] + ["r"] * 7, small=True))
+                   align=["l"] + ["r"] * (8 if fused else 7), small=True))
+        if fused:
+            b.append(P(w("f.fuse.note"), "note"))
 
     # ---------------------------------------------------------------- 4 detail, consumption, sensitivity
     b.append(H(w("h.detail"), 1))
@@ -596,8 +603,9 @@ def _verification(hourly: dict, rep: dict, w, n, assumed: dict) -> list:
     return out
 
 
-def _criteria(static_def: dict, profile, w, n, lang: str) -> T:
-    """The criteria and assumptions the figures rest on, each with its value and its basis."""
+def _criteria(static_def: dict, profile, w, n, lang: str, limits: dict | None = None) -> T:
+    """The criteria and assumptions the figures rest on, each with its value and its basis. `limits`
+    is what the hourly study states it applied (hourly.json), for the margin it measured."""
     from ..config import assumptions
 
     a = assumptions()
@@ -634,6 +642,33 @@ def _criteria(static_def: dict, profile, w, n, lang: str) -> T:
         [w("crit.dcac"), n(val("pv_dc_ac_ratio"), 2), basis("pv_dc_ac_ratio")],
         [w("crit.charger"), f"{n(val('ev_charger_kw'), 1)} kW", basis("ev_charger_kw")],
     ]
+    # the lower voltage limit's margin: measured point by point, or the fixed one
+    low = (limits or {}).get("v_low_margin") or {}
+    if str(low.get("basis", "")).startswith("measured"):
+        rows.insert(2, [w("crit.vlow"), w("crit.vlow.measured", lo=n(100 * low["min_pu"], 2), hi=n(100 * low["max_pu"], 2)),
+                        basis("voltage_resolution_margin")])
+    elif low:
+        rows.insert(2, [w("crit.vlow"), w("crit.vlow.fixed", v=n(val("v_margin_pu"), 2)), basis("voltage_resolution_margin")])
+    # the DSO's options of a study, each said as it stands (off by default)
+    temp = float(val("conductor_temperature_c"))
+    rows.append([w("crit.conductor"), f"{n(temp)} °C", basis("conductor_temperature_c")])
+    pf = float(val("pv_power_factor"))
+    rows.append([w("crit.pvpf"), w("crit.pvpf.none") if pf >= 1.0 else w("crit.pvpf.value", v=n(pf, 2)),
+                 basis("pv_power_factor")])
+    hours, line_hours = int(val("overload_hours_per_year")), int(val("line_overload_hours_per_year"))
+    if hours or line_hours:
+        parts = ([w("crit.overload.trafo", h=n(hours), cap=n(val("overload_cap_pct")))] if hours else []) + \
+                ([w("crit.overload.line", h=n(line_hours), cap=n(val("line_overload_cap_pct")))] if line_hours else [])
+        rows.append([w("crit.overload"), "; ".join(parts), basis("overload_hours_per_year" if hours
+                                                                 else "line_overload_hours_per_year")])
+    else:
+        rows.append([w("crit.overload"), w("crit.overload.none"), basis("overload_hours_per_year")])
+    if str(val("static_consumption_rule")) == "velander":
+        rows.append([w("crit.consrule"), w("crit.consrule.velander", k1=f"{float(val('static_velander_k1')):g}",
+                                           k2=f"{float(val('static_velander_k2')):g}"), basis("static_consumption_rule")])
+    else:
+        rows.append([w("crit.consrule"), w("crit.consrule.peak"), basis("static_consumption_rule")])
+    rows.append([w("crit.evco"), f"× {n(val('static_ev_coincidence'), 2)}", basis("static_ev_coincidence")])
     return T([w("t.criterion"), w("t.value"), w("t.basis")], rows, widths=[0.31, 0.2, 0.49], small=True)
 
 
@@ -649,7 +684,7 @@ def _tornado(tornado: dict, w) -> dict:
                      "static": [min(c["static_kw"] for c in cases), max(c["static_kw"] for c in cases)],
                      "hourly": [min(c["timeseries_kw"] for c in cases), max(c["timeseries_kw"] for c in cases)],
                      "levels": [c["level"].replace("(no load)", w("tor.noLoad")).replace("(the year's)", w("tor.theYears"))
-                                for c in cases]})
+                                .replace("h/yr, up to", w("tor.hoursUpTo")) for c in cases]})
     return {"rows": rows, "base": {"static": tornado["base"]["static_kw"], "hourly": tornado["base"]["timeseries_kw"]},
             "labels": {"static": w("bars.static"), "hourly": w("bars.hourly")}}
 

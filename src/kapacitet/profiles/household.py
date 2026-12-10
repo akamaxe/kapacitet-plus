@@ -138,6 +138,17 @@ def assignment(n_customers: int, load_seed: int = 0, n_pool: int | None = None) 
     return order[:n_customers]
 
 
+def customer_base_load_10min(n_customers: int, load_seed: int = 0) -> np.ndarray | None:
+    """(n_customers, 365·144) kW: each customer's household load of the pool year in 10-minute means
+    (the pool member `assignment` gives it), or None where the data folder has no 10-minute pool.
+    The hourly pool is the mean of these, six by six, so the two say the same energy."""
+    path = processed_ro("households", f"pool_10min_{POOL_YEAR}.npy")
+    if not path.is_file():
+        return None
+    pool = np.load(path, mmap_mode="r")
+    return np.asarray(pool[assignment(n_customers, load_seed, pool.shape[0])], dtype=np.float32)
+
+
 def metered_path(year: int):
     """Where profiles/metered.py writes the metered customers' load of a weather year."""
     return processed_ro("households", f"metered_{year}.npy")
