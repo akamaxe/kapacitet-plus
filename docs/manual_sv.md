@@ -53,6 +53,10 @@ exempelnät är syntetiskt och märks så i projektlistan, i statusraden och på
 *Exportera (.zip)* skriver ett projekt som en projektfil: dess tabeller och vad det är, utan
 resultat, som beräknas på nytt där filen öppnas.
 
+Startfönstret har två flikar, *Projekt* och *Studier av många stationer*. Kolumnen *Tim över
+statisk* i projekttabellen säger hur mycket mer solel timstudien ansluter än den statiska studien,
+som median och spann över anslutningsordningarna.
+
 Kabelnamn som programmet inte känner till stoppar kontrollen, med namnet och antalet sträckor. I
 steg 2 översätter du varje namn till en typ i katalogen över svenska kablar
 (`config/cable_types_se.toml`, där varje typ har sin tillverkares datablad), och översättningen sparas
@@ -65,6 +69,13 @@ solinstrålning från SMHI STRÅNG, temperaturen från den närmaste SMHI-statio
 och elområdets priser, och projektets kort säger varifrån väder, priser och hushåll kommer. Utan
 läge används referensplatsens väder och priser, och det sägs. Koordinater i SWEREF 99 TM räknas om
 till grader.
+
+Har exporten säkringarna i ledningarnas början (kolumnen `fuse_a` i `lines.csv`) används de, och
+studierna håller varje sådan sträcka till sin säkring. För ett nät som programmet själv har byggt
+dimensionerar `kapacitet design` säkringen i varje lednings början: den största säkringen som skyddar
+huvudkabeln och löser ut inom frånkopplingstiden vid ett fel längst ut. Räcker den inte för
+ledningens högsta last får ledningen nästa kabeltyp i `main_cable_upgrade_types`, och skyddsvyn säger
+vilka ledningar som ändrades. Ett importerat nät behåller nätbolagets egna kablar och säkringar.
 
 Bygget beräknar först projektets kapacitet: acceptansgränsen med den statiska studien och med
 timstudien, förbrukningskapaciteten, utgångsläget för en ansökan och kontrollerna. Projektet går att
@@ -126,6 +137,26 @@ anslutningspunkt och den högsta belastningen. De två sista gäller både den s
 timstudien. Skriv i fältet *Angiven av* var metoden kommer ifrån. En ändring gäller från nästa
 körning.
 
+Under **Nätbolagets val för studien** finns det som en planerare annars antar för hand. Alla är
+avslagna som standard:
+
+- **ledartemperaturen** som kablarnas resistans räknas vid (20 °C som standard);
+- **effektfaktorn** som nätbolaget kräver av nya växelriktare, när de tar upp reaktiv effekt;
+- **kortvarig överlast** av transformatorn och av kablarna: hur många timmar per år och upp till hur
+  många procent;
+- **spänningsmarginalen**, antingen fast eller uppmätt punkt för punkt från lastens variation inom
+  timmen;
+- **förbrukningsregeln** i den statiska studien: Velander med nätbolagets egna konstanter (utan
+  standardvärde), samtidighet för laddarna och en lägsta hushållslast.
+
+Båda studierna och varje kontroll av en ansökan följer valen. Med en effektfaktor under 1 beräknas
+inte de dynamiska gränserna. Kapacitet säger under siffrorna vilka val som gäller, och regionen
+**Utan att bygga** visar vad ett val ger på det här nätet: timstudien med och utan växelriktare som
+tar upp reaktiv effekt och med kortvarig överlast, och laddarna som får plats med timrar som startar
+bilarna på natten mot laddning vid ankomst. Siffrorna kommer ur känsligheten och
+förbrukningsstudien, med det tecken de har: ett val kan också ta kapacitet. Att ta upp reaktiv
+effekt sänker spänningshöjningen men ökar strömmen i transformatorn och kablarna.
+
 **Kör** (*Studie > Kör…*) beräknar projektets kapacitet på nytt med kriterierna som de står. Välj
 underlag: alla väderår, som ger siffrorna att publicera och kan ta timmar, eller en snabb körning
 med ett väderår, för att pröva en ändring. En snabb körning ersätter projektets resultat, så
@@ -143,6 +174,37 @@ innehåller nätet, kriterierna med deras grund, kapaciteten per anslutningsordn
 år, de utgående ledningarna, de mest belastade sträckorna, förbrukningskapaciteten och känsligheten.
 *Arkiv > Exportera rapport (.pdf)* hämtar den, och `kapacitet report --format pdf` skriver den från
 kommandoraden. Rapporten är ett utkast tills en person har skrivit under den.
+
+Rapporterna ligger också i projektträdet, under *Rapporter*. I *Studiefall* förseglar *Försegla
+rapporten* en sparad rapport i beviskedjan med rapportens kontrollsumma, vem som gjorde det och när.
+Har nätbolaget angett sitt namn och sin logotyp i inställningarna står de i rapportens sidhuvud.
+PDF-filen bär metadata för PDF/A-2b; den har inte kontrollerats med ett valideringsverktyg för PDF/A,
+så arkivera den inte som PDF/A utan att kontrollera den först.
+
+**Nätbolagets senaste beslut** (*Resultat > Nätbolagets senaste beslut…*) jämför programmet med
+er egen praxis. Lämna över en CSV med de anslutningsärenden ni har beslutat om på senare tid: kunden
+(`customer_id` eller `cid`), vad som söktes (`pv_kwp`, `pv_kw_ac`, `ev_kw`, `heat_pump`, `fuse_a`), ert
+beslut (`decision`: beviljad, avslag eller villkor) och gärna datumet (`decided_on`). Varje ärende bedöms som programmet bedömer en
+ansökan i dag, och tabellen visar var de två möts och var de skiljer sig, särskilt de ärenden ni
+avslog eller villkorade som timstudien hade anslutit fast. Jämförelsen sparas med projektet, kan
+hämtas som CSV och står i kapacitetsrapporten.
+
+## En ny anslutningspunkt
+
+*Studie > Ny anslutningspunkt…* (eller knappen i **Anslutningsansökan**) bedömer en anslutning som
+inte finns i nätet än: ett hus på en tom tomt, ett garage, en laddplats eller en liten solpark på en
+ny servisledning från ett kabelskåp eller från nätstationens skena. Ange var den ansluts,
+servisledningens längd och typ, huvudsäkringen och vad som ska anslutas. Svaret ger:
+
+- den största produktion och den största förbrukning som varje timme i väderåren klarar, i båda
+  ändarna av mellanspänningsbandet, och vad den statiska studien säger;
+- för det som är större: hur många timmar och hur mycket energi en anslutning med villkor skulle
+  begränsas varje väderår, med medianåret och spannet. Det är svaret som den som ansluter behöver
+  innan ett avtal skrivs;
+- om huvudsäkringen bär det som ska anslutas.
+
+Bedömningen räknar mot den publicerade nätsituationen, eller mot kön med dess godkända ansökningar
+om du väljer den. Den förseglas inte och ändrar ingenting i nätet.
 
 ## Dagens ansökningar
 

@@ -36,6 +36,29 @@ connects needs no control, so it is connected firm.
 Success means a planner can see how much more solar and load the same grid takes, firm, than the static study
 admits, test one house's request in seconds and decide it with its evidence.
 
+What a small DSO buys is time and compliance, more than capacity (V2 of the review of 8-12-2026): not doing by
+hand the publication of each substation's free capacity, run after run, nor each connection study, and having
+the method of both written down. So the product leads with those two jobs, each timed by the program itself
+(`tools/timings.py`, `docs/timings.json`), and the gain in capacity is a consequence measured on each network,
+never the headline: it depends on the static method it is set against, and the README says it as a range with
+its condition. How long the same answers take by hand today is the interviews' question; no screen and no
+document gives a figure for it until they have.
+
+Two products on one engine:
+
+- **A. Published capacity and answers to requests**, for the DSO: a study of its stations collected, reviewed,
+  signed and published with its report and method, and a reasoned answer to each request in seconds. It exists
+  on low-voltage networks.
+- **B. The curtailment risk of a connection with conditions**, for whoever connects (a battery, a charging
+  point, a small solar farm) and the DSO that offers the agreement: the hours and the energy held back each
+  weather year, before signing. On a low-voltage network it is the new connection point (*Study > New
+  connection point…*); on medium voltage there is a first synthetic case (`tools/mv_case.py`,
+  `docs/mv-first-case.md`) and no project in the app yet.
+
+Results only this kind of study gives cheaply are shown as such: what a setting the DSO decides alone gives on
+its network (the power factor it requires of new inverters, brief overloads its criteria admit, timers that
+spread the night charging), with the sign the network gives, a loss included.
+
 Four parts stay in the code and are off unless an installation switches them on (`KAPACITET_FEATURES`, the
 README's "What is switched on"): the **dynamic operating envelopes**, an experimental module (export and import
 limits that vary hour by hour and per customer: Operation, the annual report, the envelope scenario, connecting
@@ -104,8 +127,10 @@ non-firm offer.
 ## Capabilities and Constraints
 
 - The pipeline fetches, builds, profiles and computes. The API reads `data/processed/results/`, runs the live
-  request evaluation and the inbox's rule, and writes only to `data/requests/` (assessments, the queue,
-  applications, settings, the seal chain and the record of a run) and `data/datasets/` (imported networks). A
+  request evaluation, a new connection point and the inbox's rule, and writes only to `data/requests/`
+  (assessments, the queue, applications, settings, the seal chain, the record of a run, the DSO's decisions
+  set against the hourly study and the seals of kept reports), `data/datasets/` (imported networks) and the
+  studies' folder (`KAPACITET_STUDY_DIR`). A
   run started from the interface is `kapacitet compute` in its own process, which writes the results as the
   command does. The one
   exception is an empty copy whose server allows it (a codespace): its setup page takes the
