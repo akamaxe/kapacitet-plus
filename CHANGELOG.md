@@ -8,6 +8,12 @@ Changes before 12 November 2026 are only in that history.
 
 ### Added
 
+- **The product's Swedish in one sheet for a native speaker.** `tools/sv_review.py` writes every
+  Swedish text a DSO meets (the report, the applicant's portal, the documents sent out, the published
+  map, the evidence notes, the screens, the manual and the assumptions' labels: 3,628 texts, about
+  34,000 words) beside its English and where it lives, with empty columns for the reviewer's correction
+  and comment, in Swedish Excel's dialect. Nothing is changed; the review itself still needs a native
+  speaker.
 - **The output window names the report a computation archived.** When a run of *Study › Run* or a
   project's build ends, a line says "Report KAP-… written" (section 5.7 of the review of 8 December);
   a project's summary carries the newest archived report's number (`datasets.latest_report`).

@@ -10,7 +10,11 @@ The Swedish of the capacity report (`src/kapacitet/report/words.py`) was read th
 feeder is an *utgående ledning* everywhere, an adoption order an *anslutningsordning*), its grammar
 corrected, and a false friend removed (*inmatning*, which means feed-in, had named the transformer's
 forward direction). The interface's charging timers became *timrar*. A native speaker's review is
-still to be done, and the report and the manual still say so.
+still to be done, and the report and the manual still say so. `python tools/sv_review.py --out
+sv-review.csv` writes every Swedish text in one sheet for that review (the report, the applicant's
+portal, the documents sent out, the published map, the screens, the manual and the assumptions'
+labels, each beside its English, with empty columns for the correction and a comment), which opens in
+Excel as it is.
 
 | English | Swedish | Note |
 |---|---|---|

@@ -769,7 +769,8 @@ DOCX only. One document model gives both files (`src/kapacitet/report/model.py`)
 computes nothing: every figure is read from `data/processed/results/`, the year's figures from
 `report_data.json`, which the hourly deployment writes. It is a draft until a person signs it; the
 block of signatures is on its first page. No native speaker has reviewed the Swedish, and the
-report says so.
+report says so; `python tools/sv_review.py` writes all of the product's Swedish in one sheet for that
+review, each text beside its English.
 
 The same document model gives a study's run (`kapacitet report --study <dir> --run <run> --format pdf`,
 or its link in the study's view) and a request's record (`GET /api/v1/requests/{id}/record.pdf`,
