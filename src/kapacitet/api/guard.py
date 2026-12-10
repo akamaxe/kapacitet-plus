@@ -103,6 +103,11 @@ ROUTE_POLICY: dict[tuple[str, str], Policy] = {
                                                      "only one that has not finished", roles=PLANNER_UP),
     ("POST", f"{API}/evaluate"): Policy("compute", "nothing: the evaluation is answered in the request",
                                         "the same pool as POST /requests", roles=PLANNER_UP),
+    ("POST", f"{API}/newpoint"): Policy("compute", "nothing: the answer stays in the pool's memory",
+                                        "a slot of the same pool as POST /requests, within "
+                                        "KAPACITET_NEWPOINT_TIMEOUT_S", roles=PLANNER_UP),
+    ("DELETE", f"{API}/newpoint/{{job_id}}"): Policy("write", "nothing: a waiting or running assessment stops",
+                                                     "only one that has not finished", roles=PLANNER_UP),
     ("POST", f"{API}/queue"): Policy("write", "the queue, its seal and the application it decides",
                                      "one queue update at a time", roles=APPROVER),
     ("DELETE", f"{API}/queue"): Policy("write", "a seal, then the queue is emptied", "one queue update at a time",

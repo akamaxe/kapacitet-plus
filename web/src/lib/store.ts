@@ -227,6 +227,9 @@ interface State {
   startPick: string | null;
   /** a screen asks the frame for one of its dialogs (the study's criteria, a run): the frame opens it */
   frameIntent: "run" | "criteria" | "cases" | null;
+  /** the request screen's panel shows a new connection point's form in place of a house's (Study >
+      New connection point): a question about no house yet, so it is not in the address */
+  newPoint: boolean;
   /** each house's status as the screen on show paints it, where that differs from the project's
       own (the request screen: the grid situation a request meets); the tree keys its houses by it */
   houseStatus: Map<number, string> | null;
@@ -291,6 +294,7 @@ export const useStore = create<State>((set) => ({
   startIntent: null,
   startPick: null,
   frameIntent: null,
+  newPoint: false,
   houseStatus: null,
   treeOpen: readLS("kap.tree", "open") !== "rail",
   setTreeOpen: (treeOpen) => {

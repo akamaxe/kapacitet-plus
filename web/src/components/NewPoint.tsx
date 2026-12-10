@@ -1,0 +1,360 @@
+/**
+ * A new connection point (POST /api/v1/newpoint; findings U13 and V4 of the review of 8-12-2026): a
+ * house, a garage, a charging point or a small solar farm on a new service cable from a cabinet, the
+ * request a DSO gets most after a fuse upgrade. The form asks what an installer's notice gives (where,
+ * the cable, the main fuse, the household, the solar, the new load), the server solves every hour of
+ * the weather record with the point in the network, and the answer says what the point takes by the
+ * static and the hourly study, what limits it, and, for what does not fit in every hour, how many
+ * hours and how much energy a connection with conditions would be held back in each weather year.
+ * Every figure comes from the answer; the form holds only the request.
+ */
+import { useEffect, useRef, useState } from "react";
+import { Status } from "./bits";
+import { Icon } from "./Icon";
+import { RoleNote } from "./RoleNote";
+import { Term } from "./Term";
+import { apiWrite, useApi } from "../lib/api";
+import { useCan } from "../lib/auth";
+import { refusalOf, refusalText } from "../lib/errors";
+import { follow, type Following } from "../lib/evaluate";
+import { hourLabel, useFmt } from "../lib/format";
+import { useT } from "../lib/i18n";
+import { log } from "../lib/log";
+import { useStore } from "../lib/store";
+
+interface Place { bus: number; name: string; kind: string; feeder: number; dist_m: number }
+interface Places {
+  places: Place[];
+  cable_types: string[];
+  defaults: { service_type: string; service_m: number; fuse_a: number; annual_kwh: number; azimuth: number; tilt: number };
+  situation: string;
+}
+interface Form {
+  at_bus: number;
+  service_m: number;
+  service_type: string;
+  fuse_a: number;
+  annual_kwh: number;
+  pv_kw_ac: number;
+  azimuth: number;
+  tilt: number;
+  load_kw: number;
+  baseline: string;
+}
+
+const FUSES = [16, 20, 25, 35, 50, 63, 80, 100, 125, 160, 200];
+type Fmt = (x: number | null | undefined, d?: number) => string;
+type T = (k: string, v?: Record<string, string | number>) => string;
+
+export function NewPoint({ onClose }: { onClose: () => void }) {
+  const t = useT();
+  const f = useFmt();
+  const can = useCan("evaluate");
+  const doc = useApi<Places>("/newpoint/places");
+  const [form, setForm] = useState<Form | null>(null);
+  const [stage, setStage] = useState<string | null>(null);
+  const [result, setResult] = useState<any>(null);
+  const [error, setError] = useState<string | null>(null);
+  const following = useRef<Following | null>(null);
+
+  useEffect(() => {
+    const d = doc.data;
+    if (!d || form) return;
+    // the cabinet furthest out of the first feeder: a point worth asking about, and one the list starts at
+    const first = d.places.find((p) => p.kind === "cabinet") ?? d.places[0];
+    if (!first) return;
+    setForm({ at_bus: first.bus, service_m: d.defaults.service_m, service_type: d.defaults.service_type,
+      fuse_a: d.defaults.fuse_a, annual_kwh: d.defaults.annual_kwh, pv_kw_ac: 0, azimuth: d.defaults.azimuth,
+      tilt: d.defaults.tilt, load_kw: 0, baseline: d.situation });
+  }, [doc.data, form]);
+  useEffect(() => () => following.current?.cancel(), []);
+
+  if (!doc.data || !form) return <p className="caption">{t("ui.loading")}</p>;
+  const places = doc.data.places;
+  if (!places.length) return <p className="caption">{t("np.noPlaces")}</p>;
+  const set = <K extends keyof Form>(k: K, v: Form[K]) => setForm({ ...form, [k]: v });
+  const num = (v: string, lo: number, hi: number) => Math.min(hi, Math.max(lo, Number(v.replace(",", ".")) || 0));
+  const feeders = [...new Set(places.map((p) => p.feeder))].sort((a, b) => a - b);
+  const running = stage !== null && result === null && error === null;
+
+  const start = async () => {
+    following.current?.cancel();
+    setResult(null);
+    setError(null);
+    setStage("queued");
+    try {
+      const r = await apiWrite("/newpoint", form);
+      if (!r.ok) {
+        setStage(null);
+        setError(refusalText(t, await refusalOf(r)));
+        return;
+      }
+      const job = await r.json();
+      log.info(t("np.log.started", { name: placeName(t, f, places, form.at_bus) }));
+      following.current = follow(job.events, job.result, ["states", "production", "consumption"], {
+        stage: (name, data) => setStage(name === "states" ? `states:${data?.mv_pu ?? ""}:${data?.years ?? ""}` : name),
+        queued: (n) => setStage(`queued:${n}`),
+        done: (res) => {
+          setResult(res);
+          setStage("done");
+          log.ok(t("np.log.done", { s: f(res.seconds, 0) }));
+        },
+        fail: (why) => {
+          setStage(null);
+          setError(t(why === "timeout" ? "np.fail.timeout" : "np.fail"));
+        },
+      }, `/newpoint/${job.id}`);
+    } catch {
+      setStage(null);
+      setError(t("ui.offline"));
+    }
+  };
+
+  return (
+    <div className="stack new-point">
+      <div className="row new-point-head">
+        <h2 className="house-title">{t("np.title")}</h2>
+        <button type="button" className="btn ghost" onClick={() => { following.current?.cancel(); onClose(); }}>{t("np.back")}</button>
+      </div>
+      <p className="caption">{t("np.lead")}</p>
+
+      <fieldset className="stack form-group" disabled={running}>
+        <legend>{t("np.sec.where")}</legend>
+        <label className="req-row">
+          <span>{t("np.place")}</span>
+          <select value={form.at_bus} onChange={(e) => set("at_bus", Number(e.target.value))}>
+            {feeders.map((fd) => (
+              <optgroup key={fd} label={fd >= 0 ? t("np.feeder", { n: fd + 1 }) : t("np.busbar")}>
+                {places.filter((p) => p.feeder === fd).map((p) => (
+                  <option key={p.bus} value={p.bus}>{placeLabel(t, f, p)}</option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+        </label>
+        <div className="req-grid">
+          <label>
+            <span>{t("np.service.length")}</span>
+            <span className="unit-input">
+              <input type="number" inputMode="decimal" min={1} max={1000} step={1} value={form.service_m}
+                onChange={(e) => set("service_m", num(e.target.value, 1, 1000))} />
+              <span>m</span>
+            </span>
+          </label>
+          <label>
+            <span>{t("np.service.type")}</span>
+            <select value={form.service_type} onChange={(e) => set("service_type", e.target.value)}>
+              {doc.data.cable_types.map((c) => <option key={c} value={c}>{c}</option>)}
+            </select>
+          </label>
+        </div>
+        <label className="req-row">
+          <span>{t("np.fuse")}</span>
+          <select value={form.fuse_a} onChange={(e) => set("fuse_a", Number(e.target.value))}>
+            {FUSES.map((a) => <option key={a} value={a}>{t("req.fuse.other", { a: f(a), kva: f(3 * 230 * a / 1000, 1) })}</option>)}
+          </select>
+        </label>
+      </fieldset>
+
+      <fieldset className="stack form-group" disabled={running}>
+        <legend>{t("np.sec.what")}</legend>
+        <label className="req-row">
+          <span>{t("np.household")}</span>
+          <span className="unit-input">
+            <input type="number" inputMode="decimal" min={0} max={100000} step={500} value={form.annual_kwh}
+              onChange={(e) => set("annual_kwh", num(e.target.value, 0, 100000))} />
+            <span>{t("np.kwhYear")}</span>
+          </span>
+        </label>
+        <p className="caption-muted">{t(form.annual_kwh > 0 ? "np.household.note" : "np.household.none")}</p>
+        <div className="req-grid">
+          <label>
+            <span>{t("np.pv")}</span>
+            <span className="unit-input">
+              <input type="number" inputMode="decimal" min={0} max={250} step={0.5} value={form.pv_kw_ac}
+                onChange={(e) => set("pv_kw_ac", num(e.target.value, 0, 250))} />
+              <span>kW</span>
+            </span>
+          </label>
+          <label>
+            <span>{t("np.azimuth")}</span>
+            <span className="unit-input">
+              <input type="number" inputMode="decimal" min={0} max={359} step={5} value={form.azimuth} disabled={form.pv_kw_ac === 0}
+                onChange={(e) => set("azimuth", num(e.target.value, 0, 359))} />
+              <span>°</span>
+            </span>
+          </label>
+          <label>
+            <span>{t("np.tilt")}</span>
+            <span className="unit-input">
+              <input type="number" inputMode="decimal" min={0} max={90} step={5} value={form.tilt} disabled={form.pv_kw_ac === 0}
+                onChange={(e) => set("tilt", num(e.target.value, 0, 90))} />
+              <span>°</span>
+            </span>
+          </label>
+          <label>
+            <span>{t("np.load")}</span>
+            <span className="unit-input">
+              <input type="number" inputMode="decimal" min={0} max={250} step={0.5} value={form.load_kw}
+                onChange={(e) => set("load_kw", num(e.target.value, 0, 250))} />
+              <span>kW</span>
+            </span>
+          </label>
+        </div>
+        <p className="caption-muted">{t("np.load.note")}</p>
+      </fieldset>
+
+      <fieldset className="stack form-group" disabled={running}>
+        <legend>{t("req.baseline")}</legend>
+        <div className="seg" role="group" aria-label={t("req.baseline")}>
+          {[...new Set([doc.data.situation, "static", "queue"])].map((b) => (
+            <button key={b} type="button" aria-pressed={form.baseline === b} onClick={() => set("baseline", b)}>
+              {t(`req.base.${b}`)}
+            </button>
+          ))}
+        </div>
+      </fieldset>
+
+      <div className="answer-actions">
+        <button className="btn" disabled={!can.ok || running} title={can.reason} onClick={() => void start()}>
+          <Icon name="play" size={15} />{t("np.assess")}
+        </button>
+        {running && <button className="btn ghost" onClick={() => { following.current?.cancel(); setStage(null); }}>{t("ui.cancel")}</button>}
+      </div>
+      <RoleNote action="evaluate" />
+      {running && <p className="caption" role="status" aria-live="polite">{progressText(t, f, stage)}</p>}
+      {error && <p className="caption warn" role="alert">{error}</p>}
+      {result && <NewPointAnswer res={result} />}
+    </div>
+  );
+}
+
+function placeLabel(t: T, f: Fmt, p: Place): string {
+  return t(p.kind === "lv_busbar" ? "np.place.busbar" : "np.place.option", { name: p.name, m: f(p.dist_m) });
+}
+
+function placeName(t: T, f: Fmt, places: Place[], bus: number): string {
+  const p = places.find((x) => x.bus === bus);
+  return p ? placeLabel(t, f, p) : String(bus);
+}
+
+function progressText(t: T, f: Fmt, stage: string | null): string {
+  if (!stage) return "";
+  if (stage.startsWith("queued")) return t("np.progress.queued");
+  if (stage.startsWith("states:")) {
+    const [, mv, years] = stage.split(":");
+    return t("np.progress.states", { mv: f(Number(mv), 2), n: years });
+  }
+  return t(`np.progress.${stage}`);
+}
+
+/** What limits the point: the limit and the hour, from the answer's binding block. */
+function limitText(t: T, f: Fmt, lang: string, b: any): string {
+  if (!b?.reason_code) return t("np.binding.none");
+  const pu = b.reason_code === "over_v" || b.reason_code === "under_v";
+  const what = t(`np.limit.${b.reason_code}`, { v: b.reason_value == null ? "" : f(b.reason_value, pu ? 3 : 0) });
+  return t("np.binding", { what, when: hourLabel(lang, b.year, b.hour) });
+}
+
+function sumHours(by: Record<string, number> | undefined): number {
+  return Object.values(by ?? {}).reduce((s, n) => s + n, 0);
+}
+
+export function NewPointAnswer({ res }: { res: any }) {
+  const t = useT();
+  const f = useFmt();
+  const lang = useStore((s) => s.lang);
+  const p = res.production;
+  const c = res.consumption;
+  // the weather years of the end consumption was checked at, as the answer lists them
+  const low = Object.values(res.by_end ?? {}).find((e: any) => e.mv_pu === c.mv_pu) as { years?: number[] } | undefined;
+  const years = (low?.years ?? []).length;
+  return (
+    <div className="stack result" data-newpoint>
+      {p && (
+        <section className="stack" aria-labelledby="np-prod">
+          <h3 id="np-prod">{t("np.prod.title", { kw: f(p.asked_kw, 1) })}</h3>
+          <div className="verdicts">
+            <div className="verdict">
+              <span className="v-method"><Term id="static">{t("req.static")}</Term></span>
+              {p.fits.static ? <Status kind="good">{t("np.fits")}</Status> : <Status kind="critical">{t("np.fitsNot")}</Status>}
+              <span className="v-big">{f(p.static_kw, 1)} kW</span>
+              <span className="v-basis">{t("np.prod.static")}</span>
+            </div>
+            <div className="verdict">
+              <span className="v-method"><Term id="hourly">{t("req.hourly")}</Term></span>
+              {p.fits.hourly ? <Status kind="good">{t("np.fits")}</Status> : <Status kind="warning">{t("np.fitsNotFirm")}</Status>}
+              <span className="v-big">{f(p.room_kw, 1)} kW</span>
+              <span className="v-basis">{t("np.prod.hourly", { n: years })}</span>
+              <span className="v-detail">{limitText(t, f, lang, p.binding)}</span>
+              {res.mv_band_pu?.length > 1 && <span className="caption-muted">{t("np.band.prod", { at: f(p.mv_pu, 2) })}</span>}
+            </div>
+          </div>
+          {p.inverter_over_fuse && <p className="caption warn">{t("np.prod.overFuse", { kva: f(c.fuse_kva, 1) })}</p>}
+          {p.room_kw === 0 && sumHours(p.baseline_hours) > 0 && (
+            <p className="caption warn">{t("np.already.export", { h: f(sumHours(p.baseline_hours)), n: years })}</p>
+          )}
+          {p.conditional && <Conditional c={p.conditional} side="export" firm={p.room_kw} />}
+        </section>
+      )}
+      <section className="stack" aria-labelledby="np-cons">
+        <h3 id="np-cons">{t("np.cons.title")}</h3>
+        <div className="verdicts">
+          <div className="verdict">
+            <span className="v-method">{t("np.cons.fuse", { a: f(res.point.fuse_a), kw: f(c.entitlement_kw, 1) })}</span>
+            {c.entitlement_fits.hourly ? <Status kind="good">{t("np.fits")}</Status> : <Status kind="warning">{t("np.fitsNotFirm")}</Status>}
+            <span className="v-big">{f(c.room_kw, 1)} kW</span>
+            <span className="v-basis">{t("np.cons.alone", { n: years, st: f(c.static_kw, 1) })}</span>
+          </div>
+          {(c.asked_kw > 0 || res.point.annual_kwh > 0) && (
+            <div className="verdict">
+              <span className="v-method">{res.point.annual_kwh > 0
+                ? t("np.cons.withHousehold", { kw: f(c.asked_kw, 1), kwh: f(res.point.annual_kwh) })
+                : t("np.cons.load", { kw: f(c.asked_kw, 1) })}</span>
+              {c.fits.hourly ? <Status kind="good">{t("np.fits")}</Status> : <Status kind="warning">{t("np.fitsNotFirm")}</Status>}
+              <span className="v-big">{f(c.room_with_household_kw, 1)} kW</span>
+              <span className="v-basis">{t("np.cons.onTop", { n: years, st: f(c.static_with_household_kw, 1) })}</span>
+              <span className="v-detail">{limitText(t, f, lang, c.binding)}</span>
+            </div>
+          )}
+        </div>
+        {!c.household_fits && <p className="caption warn">{t("np.cons.householdNot")}</p>}
+        {c.room_kw === 0 && sumHours(c.baseline_hours) > 0 && (
+          <p className="caption warn">{t("np.already.import", { h: f(sumHours(c.baseline_hours)), n: years })}</p>
+        )}
+        {!c.fuse_carries && <p className="caption warn">{t("np.cons.fuseSmall", { peak: f(c.household_peak_kw, 1), kw: f(c.asked_kw, 1), ent: f(c.entitlement_kw, 1) })}</p>}
+        {res.mv_band_pu?.length > 1 && <p className="caption-muted">{t("np.band.cons", { at: f(c.mv_pu, 2) })}</p>}
+        {c.conditional && <Conditional c={c.conditional} side="import" firm={c.room_with_household_kw} />}
+      </section>
+      <p className="caption-muted">{t("np.basis", { type: res.service_type, m: f(res.point.service_m), az: f(res.point.azimuth), tilt: f(res.point.tilt) })}</p>
+    </div>
+  );
+}
+
+/** A connection with conditions: per weather year, how many hours and how much energy it is held back. */
+function Conditional({ c, side, firm }: { c: any; side: "export" | "import"; firm: number }) {
+  const t = useT();
+  const f = useFmt();
+  return (
+    <div className="stack" data-conditional={side}>
+      <h4>{t(`np.cond.title.${side}`, { kw: f(c.asked_kw, 1), firm: f(firm, 1) })}</h4>
+      <p className="caption">{t("np.cond.lead", { h: f(c.hours.median), lo: f(c.hours.min), hi: f(c.hours.max),
+        kwh: f(c.kwh.median), pct: f(c.share_pct.median, 1) })}</p>
+      <table className="data">
+        <thead><tr><th scope="col">{t("np.cond.year")}</th><th scope="col" className="r">{t("np.cond.hours")}</th>
+          <th scope="col" className="r">{t("np.cond.kwh")}</th><th scope="col" className="r">{t("np.cond.share")}</th></tr></thead>
+        <tbody>
+          {c.years.map((r: any) => (
+            <tr key={r.year}>
+              <td>{r.year}{r.verified ? ` ${t("np.cond.verified")}` : ""}</td>
+              <td className="r">{f(r.hours)}</td>
+              <td className="r">{f(r.kwh)}</td>
+              <td className="r">{f(r.share_pct, 1)} %</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="caption-muted">{t("np.cond.foresight", { year: c.reference_year })}</p>
+    </div>
+  );
+}

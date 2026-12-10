@@ -312,6 +312,10 @@ function Main() {
       theme: (th) => st().setTheme(th),
       lang: (l) => void st().setLang(l),
       computation: () => openDialog("computation"),
+      newPoint: () => {
+        st().setScreen("request");
+        useStore.setState({ newPoint: true });
+      },
       runStudy: () => openDialog("run"),
       criteria: () => openDialog("criteria"),
       cases: () => openDialog("cases"),

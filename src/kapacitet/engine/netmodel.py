@@ -343,13 +343,18 @@ def line_limits(lines: pd.DataFrame, line_imax_ka: np.ndarray, thermal_pct: floa
 
 class NetModel:
     def __init__(self, vm_slack: float | None = None, tap_pos: int | None = None,
-                 trafo_type: str | None = None):
-        self.net = study_net()
+                 trafo_type: str | None = None, net=None, tables=None):
+        """The model of the data folder's network, or of `net` with its (buses, lines, customers)
+        `tables` where both are given: a network the engine extends for a question of its own (a new
+        connection point, engine/newpoint.py), already at the study's conductor temperature."""
+        if (net is None) != (tables is None):
+            raise ValueError("a network of one's own needs both its pandapower net and its tables")
+        self.net = study_net() if net is None else net
         if tap_pos is not None:
             self.net.trafo["tap_pos"] = tap_pos
         if trafo_type is not None:
             pp.change_std_type(self.net, 0, trafo_type, element="trafo")
-        self.buses, self.lines, self.cust = load_tables()
+        self.buses, self.lines, self.cust = load_tables() if tables is None else tables
         require_radial(self.lines)
         self.C = len(self.cust)
         self.pf = PowerFlowModel(self.net, self.cust["bus"].to_numpy())

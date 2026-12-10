@@ -78,6 +78,8 @@ export interface MenuActions {
   runStudy: () => void;
   criteria: () => void;
   cases: () => void;
+  /** a new connection point on a new service cable, on the request screen (components/NewPoint.tsx) */
+  newPoint?: () => void;
   search: () => void;
   networkCheck: () => void;
   settings: () => void;
@@ -172,6 +174,7 @@ export function buildMenus(t: TFn, s: MenuState, a: MenuActions): Menu[] {
       // a project with a network can be computed, with results on show or before its first ones
       { id: "study.run", label: t("menu.study.run"), run: a.runStudy, disabled: !(s.hasNetwork ?? s.ready), sep: true },
       { id: "study.criteria", label: t("menu.study.criteria"), run: a.criteria, disabled: !(s.hasNetwork ?? s.ready) },
+      ...(a.newPoint ? [{ id: "study.newpoint", label: t("menu.study.newpoint"), run: a.newPoint, disabled: !s.ready }] : []),
       { id: "study.status", label: t("menu.study.status"), run: a.computation },
     ],
   };

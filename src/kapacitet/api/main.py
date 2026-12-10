@@ -199,6 +199,7 @@ from .setup import router as setup_router  # noqa: E402
 from .method import router as method_router  # noqa: E402
 from .studies import router as studies_router  # noqa: E402
 from .run import router as run_router  # noqa: E402
+from .newpoint import router as newpoint_router  # noqa: E402
 
 app.include_router(evidence_router)
 app.include_router(operation_router)
@@ -211,6 +212,7 @@ app.include_router(publications_router)
 app.include_router(studies_router)
 app.include_router(method_router)
 app.include_router(run_router)
+app.include_router(newpoint_router)
 # The interface is served from the same origin, so cross-origin access is off unless an operator
 # lists the origins that may call the API (comma-separated).
 _CORS = [o.strip() for o in os.environ.get("KAPACITET_CORS_ORIGINS", "").split(",") if o.strip()]

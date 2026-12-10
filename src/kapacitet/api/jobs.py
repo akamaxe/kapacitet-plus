@@ -120,8 +120,11 @@ class JobPool:
     def _check(self, job: dict) -> None:
         if job["_cancel"].is_set():
             raise JobCancelled(job["id"])
-        if job["started"] is not None and time.time() - job["started"] > self.timeout_s:
-            self._give_up(job, "error", f"timed out after {self.timeout_s:.0f} s")
+        # a job may bring its own time allowed (`timeout_s`): a new connection point's assessment
+        # solves every hour of the record at each end of the band, and takes longer than a request
+        limit = float(job.get("timeout_s") or self.timeout_s)
+        if job["started"] is not None and time.time() - job["started"] > limit:
+            self._give_up(job, "error", f"timed out after {limit:.0f} s")
             raise JobCancelled(job["id"])
 
     def _run(self, job_id: str) -> None:

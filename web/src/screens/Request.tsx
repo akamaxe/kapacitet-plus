@@ -13,6 +13,7 @@ import { DecisionBlock, QueueList, type QueueState } from "../components/Queue";
 import { ApplyBlock } from "../components/Inbox";
 import { OwnerCase } from "../components/OwnerCase";
 import { HouseSearch } from "../components/HouseSearch";
+import { NewPoint } from "../components/NewPoint";
 import { copyText } from "../lib/clipboard";
 import { describeRequest, faultText, fuseText, fuseUpgradeText, phaseText, phaseVerdict, reasonText, requestBody, sameRequest, staticNumbers } from "../lib/reasons";
 import { API, apiWrite, useApi } from "../lib/api";
@@ -67,6 +68,8 @@ export default function Request() {
   const theme = useStore((s) => s.theme);
   const cid = useStore((s) => s.selectedCid);
   const select = useStore((s) => s.select);
+  // a new connection point's form in the panel, in place of a house's (Study > New connection point)
+  const newPoint = useStore((s) => s.newPoint);
   // the saved assessment the address bar points at (#/request?cid=&job=)
   const urlJob = useStore((s) => s.job);
   const setUrlJob = useStore((s) => s.setJob);
@@ -450,9 +453,12 @@ export default function Request() {
 
       <aside className="panel">
         <h1 className="panel-title">{t("req.title")}</h1>
-        <HouseSearch houses={houses.map((h: any) => ({ cid: h.properties.cid, address: h.properties.address }))} onPick={(c) => select(c)} />
+        <HouseSearch houses={houses.map((h: any) => ({ cid: h.properties.cid, address: h.properties.address }))}
+          onPick={(c) => { useStore.setState({ newPoint: false }); select(c); }} />
 
-        {!house ? (
+        {newPoint ? (
+          <NewPoint onClose={() => useStore.setState({ newPoint: false })} />
+        ) : !house ? (
           <div className="blank">
             <h2 className="blank-title">{t("req.blank.title")}</h2>
             <p className="caption">{t("req.pick")}</p>
@@ -472,6 +478,9 @@ export default function Request() {
                 }}
               >
                 {t("req.blank.example")}
+              </button>
+              <button className="btn ghost" onClick={() => useStore.setState({ newPoint: true })}>
+                {t("np.open")}
               </button>
             </div>
           </div>

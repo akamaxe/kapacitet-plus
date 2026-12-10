@@ -8,6 +8,24 @@ Changes before 12 November 2026 are only in that history.
 
 ### Added
 
+- **A new connection point.** The request form assessed only the houses already in the network; the
+  commonest request after a fuse upgrade is a new connection: a house on an empty plot, a garage, a
+  charging point, a small solar farm, on a new service cable from a cabinet (finding U13 of the review
+  of 8 December). *Study > New connection point…* (and a button on the request screen) asks for the
+  cabinet, the cable, the main fuse, the household's annual energy, the solar inverter with its roof
+  and any new load at full power; `POST /api/v1/newpoint` solves every hour of the weather record with
+  the point in the network, at both ends of the MV band for its solar and at the low end for its load,
+  against the situation a request meets (`engine/newpoint.py`). The answer gives the most solar and
+  the most constant load the point takes by the static and by the hourly study, its fuse's
+  entitlement against them, what stops more and when, and where the grid already breaks a limit
+  before the point, so that nothing fits, it says so. Every figure is checked with the nonlinear power
+  flow on every hour, a little more is not, and sizes are said rounded down.
+- **What a connection with conditions would cost.** Where the solar or the load asked for is above
+  what every hour takes, the answer says how many hours and how much energy a connection with
+  conditions would be held back in each weather year, with the median and the range (V4: the risk a
+  promoter signs against). With the room of each hour known in advance; the reference year verified
+  with the nonlinear power flow, the others on the closed form, as a request's answer.
+
 - **The DSO's options of a study.** Four questions a DSO asks of its own network are now inputs of
   the study criteria, each off by default so that the study is the one published before them
   (findings P8, P9 and P13 of the review of 8 December): the conductor temperature the cable
