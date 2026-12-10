@@ -83,6 +83,18 @@ MESSAGES = {
                            "length_m: the contract's lengths are metres"),
     "cable_length_long": "sections longer than {m} m, which is unusual at low voltage and often means metres and feet are mixed",
     "transformer_rating": "sn_mva is {value}, which is not a distribution transformer",
+    "transformer_rating_mv": "sn_mva is {value}, which is not the transformer of a medium-voltage network (1 to 200 MVA)",
+    "transformer_voltage_range_mv": ("vn_hv_kv is {hv} and vn_lv_kv is {lv}: the transformer of a medium-voltage network "
+                                     "steps a high voltage of 20 to 245 kV down to 1 to 52 kV"),
+    "medium_voltage_network": ("a medium-voltage network: its transformer steps {hv} kV down to {lv} kV, and each row of "
+                               "customers.csv is a connection point with its peak_kw (fuse_a is not asked)"),
+    "mv_peak_not_positive": "connection points whose peak_kw is zero or negative, for example {example}",
+    "mv_annual_assumed": ("connection points without annual_kwh: their annual energy is taken as peak_kw times {hours} "
+                          "hours, a placeholder that shapes their hourly load"),
+    "mv_equipment_ignored": "equipment.csv is not read for a medium-voltage network",
+    "cable_type_unknown_mv": ("cable types neither pandapower's library nor cable_types.csv knows: {types}. A "
+                              "medium-voltage network has no default cable: give r_ohm_per_km, x_ohm_per_km, "
+                              "c_nf_per_km and max_i_ka for them, or translate them in cable_types.csv"),
     "transformer_voltage_units": ("vn_hv_kv is {hv} and vn_lv_kv is {lv}, which read like volts: the contract's "
                                   "voltages are kilovolts ({hv_kv} and {lv_kv})"),
     "transformer_voltage_range": ("vn_hv_kv is {hv} and vn_lv_kv is {lv}: a secondary substation steps a medium "
@@ -216,6 +228,9 @@ class Report:
     title: str = "Network export check"
     # where the transformer is, in degrees (its LV bus), for the site a new project is offered
     site_hint: dict | None = None
+    # a medium-voltage network (its transformer's secondary at MV_MIN_KV or more): its customers are
+    # connection points with their peak_kw, and it is built as a medium-voltage project
+    medium_voltage: bool = False
 
     def add(self, severity: str, check: str, code: str, count: int = 0, **params) -> None:
         self.findings.append(Finding(severity, check, MESSAGES[code].format(**params), count, code, params))
@@ -248,6 +263,7 @@ class Report:
             "findings": [f.__dict__ for f in self.findings],
             "text": self.text(),
             "site_hint": self.site_hint,
+            "medium_voltage": self.medium_voltage,
         }
 
     def text(self) -> str:
@@ -331,6 +347,7 @@ def validate(data: dict[str, pd.DataFrame], phase_cost_pct: float | None = None,
     `default_cable`: a cable type the library does not know is built as the site's default cable
     (a warning and an assumption the project shows) instead of stopping the import."""
     report = Report(tables={k: len(v) for k, v in data.items()})
+    report.medium_voltage = medium_voltage(data)
     _check_encoding(data, report)
     if not _check_tables_and_columns(data, report):
         return report
@@ -342,8 +359,35 @@ def validate(data: dict[str, pd.DataFrame], phase_cost_pct: float | None = None,
     _check_coordinates(data["buses"], report)
     report.site_hint = _site_hint(data)
     if "equipment" in data:
-        _check_equipment(data["equipment"], data["customers"], report)
+        if report.medium_voltage:
+            report.add(NOTE, "equipment", "mv_equipment_ignored")
+        else:
+            _check_equipment(data["equipment"], data["customers"], report)
     return report
+
+
+def medium_voltage(data: dict[str, pd.DataFrame]) -> bool:
+    """Whether the export is a medium-voltage network: one transformer whose rated secondary is MV_MIN_KV
+    or more (a secondary substation's is 0.2 to 1 kV). Its customers are then connection points with
+    their peak_kw, and it is built as a medium-voltage project (grid/mv_example.write_case)."""
+    trafo = data.get("transformer")
+    if trafo is None or len(trafo) != 1 or "vn_lv_kv" not in trafo.columns:
+        return False
+    lv = _number(trafo.iloc[0], "vn_lv_kv")
+    if lv is None:
+        return False
+    # a secondary that reads like volts (100 or more) is the units mistake its own check names; it is read
+    # in kilovolts here, so that a medium-voltage network written in volts is told that, not that its
+    # points have no fuse
+    return (lv / 1000.0 if lv >= 100.0 else lv) >= MV_MIN_KV
+
+
+def required_columns(table, medium: bool) -> list[str]:
+    """The columns `table` must have: a medium-voltage network's customers need peak_kw, not fuse_a."""
+    cols = table.required_columns
+    if medium and table.name == "customers":
+        cols = [c for c in cols if c != "fuse_a"] + ["peak_kw"]
+    return cols
 
 
 def _site_hint(data: dict[str, pd.DataFrame]) -> dict | None:
@@ -374,7 +418,7 @@ def _check_tables_and_columns(data: dict[str, pd.DataFrame], report: Report) -> 
             report.add(ERROR, "missing file", "missing_file", table=table.name)
             ok = False
             continue
-        missing = [c for c in table.required_columns if c not in data[table.name].columns]
+        missing = [c for c in required_columns(table, report.medium_voltage) if c not in data[table.name].columns]
         if missing:
             report.add(ERROR, "missing column", "missing_column", table=table.name, columns=", ".join(missing))
             ok = False
@@ -396,11 +440,12 @@ def _check_values(data: dict[str, pd.DataFrame], report: Report) -> None:
     numbers as numbers (`_numbers`), so text in a numeric column is said here and nowhere else."""
     for table in TABLES:
         df = data[table.name]
+        required = set(required_columns(table, report.medium_voltage))
         for col in table.columns:
             if col.name not in df.columns or col.name == table.key:
                 continue
             blank = _blank(df[col.name])
-            if col.required and blank.any():
+            if col.name in required and blank.any():
                 report.add(ERROR, "required value", "required_blank", int(blank.sum()), table=table.name,
                            column=col.name, key=table.key, example=str(df.loc[blank, table.key].iloc[0]))
             if col.numeric:
@@ -514,7 +559,9 @@ def _check_electrical_data(data: dict[str, pd.DataFrame], report: Report, defaul
         cable = str(A("service_cable_type"))        # named in the error too: the way out the steps offer
         # every name with its count, for the table that translates them (New project's check)
         named = [{"name": str(name), "count": int(n)} for name, n in counts.items()]
-        if default_cable:
+        if report.medium_voltage:
+            report.add(ERROR, "cable type", "cable_type_unknown_mv", int(unknown.sum()), types=listed, names=named)
+        elif default_cable:
             report.add(WARNING, "cable type", "cable_type_unknown_assumed", int(unknown.sum()), types=listed,
                        cable=cable, names=named)
         else:
@@ -544,7 +591,7 @@ def _check_electrical_data(data: dict[str, pd.DataFrame], report: Report, defaul
         per_customer = float(positive.sum()) / max(len(data["customers"]), 1)
         if median < MIN_MEDIAN_SECTION_M or per_customer < MIN_ROUTE_PER_CUSTOMER_M:
             report.add(ERROR, "cable length", "cable_length_units", len(positive), median=f"{median:.3g}")
-    long_sections = int((length > LV_MAX_SECTION_M).sum())
+    long_sections = int((length > LV_MAX_SECTION_M).sum()) if not report.medium_voltage else 0
     if long_sections:
         report.add(WARNING, "cable length", "cable_length_long", long_sections, m=f"{LV_MAX_SECTION_M:.0f}")
 
@@ -552,11 +599,14 @@ def _check_electrical_data(data: dict[str, pd.DataFrame], report: Report, defaul
     if len(trafo) == 1:
         row = trafo.iloc[0]
         sn = _numbers(trafo["sn_mva"]).iloc[0]
-        if pd.notna(sn) and not (0.0 < float(sn) < 5.0):
+        if report.medium_voltage:
+            if pd.notna(sn) and not (MV_SN_RANGE_MVA[0] <= float(sn) <= MV_SN_RANGE_MVA[1]):
+                report.add(ERROR, "transformer rating", "transformer_rating_mv", value=str(row["sn_mva"]))
+        elif pd.notna(sn) and not (0.0 < float(sn) < 5.0):
             report.add(ERROR, "transformer rating", "transformer_rating", value=str(row["sn_mva"]))
         if "vector_group" not in trafo or pd.isna(row.get("vector_group")):
             report.add(NOTE, "vector group", "vector_group")
-        _check_transformer_voltages(row, report)
+        _check_transformer_voltages(row, report, report.medium_voltage)
         _check_tap(row, report)
 
 
@@ -565,6 +615,14 @@ HV_RANGE_KV = (1.0, 60.0)
 LV_RANGE_KV = (0.2, 1.0)
 # A low-voltage side rated 0.38 to 0.44 kV feeds a 400 V network (a Swedish unit is often 0.42 kV).
 LV_400_RATED_KV = (0.38, 0.44)
+# A medium-voltage network: its transformer's secondary at 1 kV or more, fed from 20 to 245 kV down to 1 to
+# 52 kV (a Swedish one is 130, 70 or 40 kV to 10 or 20 kV), rated 1 to 200 MVA
+MV_MIN_KV = 1.0
+MV_HV_RANGE_KV = (20.0, 245.0)
+MV_LV_RANGE_KV = (1.0, 52.0)
+MV_SN_RANGE_MVA = (1.0, 200.0)
+# a connection point's annual energy over its peak where annual_kwh is not given (grid/mv_example's residential one)
+MV_HOURS = 4500.0
 TAP_DEFAULTS = {"tap_neutral": 0, "tap_step_percent": 2.5}
 TAP_STEPS_EACH_WAY = 2
 
@@ -610,7 +668,7 @@ def tap_changer(row) -> dict:
             "tap_step_percent": TAP_DEFAULTS["tap_step_percent"] if step is None else step}
 
 
-def _check_transformer_voltages(row, report: Report) -> None:
+def _check_transformer_voltages(row, report: Report, medium: bool = False) -> None:
     hv, lv = _number(row, "vn_hv_kv"), _number(row, "vn_lv_kv")
     if hv is None or lv is None:
         return                              # blank or text: said by _check_values
@@ -618,7 +676,12 @@ def _check_transformer_voltages(row, report: Report) -> None:
         report.add(ERROR, "transformer voltage", "transformer_voltage_units", hv=f"{hv:g}", lv=f"{lv:g}",
                    hv_kv=f"{hv / 1000.0:g}", lv_kv=f"{lv / 1000.0:g}")
         return
-    if not (HV_RANGE_KV[0] <= hv <= HV_RANGE_KV[1] and LV_RANGE_KV[0] <= lv <= LV_RANGE_KV[1]):
+    if medium:
+        if not (MV_HV_RANGE_KV[0] <= hv <= MV_HV_RANGE_KV[1] and MV_LV_RANGE_KV[0] <= lv <= MV_LV_RANGE_KV[1]):
+            report.add(ERROR, "transformer voltage", "transformer_voltage_range_mv", hv=f"{hv:g}", lv=f"{lv:g}")
+            return
+        report.add(NOTE, "medium voltage", "medium_voltage_network", hv=f"{hv:g}", lv=f"{lv:g}")
+    elif not (HV_RANGE_KV[0] <= hv <= HV_RANGE_KV[1] and LV_RANGE_KV[0] <= lv <= LV_RANGE_KV[1]):
         report.add(ERROR, "transformer voltage", "transformer_voltage_range", hv=f"{hv:g}", lv=f"{lv:g}")
         return
     nominal = lv_nominal_kv(row)
@@ -653,6 +716,17 @@ def _check_customers(data: dict[str, pd.DataFrame], report: Report, phase_cost_p
     orphan = int((~_blank(cust["bus"]) & ~cust["bus"].astype(str).isin(known)).sum())
     if orphan:
         report.add(ERROR, "orphan customer", "orphan_customer", orphan)
+    if report.medium_voltage:
+        # a connection point of a medium-voltage network: its peak, and its annual energy where given
+        peak = _numbers(cust["peak_kw"])
+        low = peak.notna() & (peak <= 0)
+        if low.any():
+            report.add(ERROR, "peak load", "mv_peak_not_positive", int(low.sum()),
+                       example=str(cust.loc[low, "customer_id"].iloc[0]))
+        annual = _numbers(cust["annual_kwh"]) if "annual_kwh" in cust.columns else pd.Series(float("nan"), index=cust.index)
+        if annual.isna().any():
+            report.add(NOTE, "annual energy", "mv_annual_assumed", int(annual.isna().sum()), hours=f"{MV_HOURS:.0f}")
+        return
 
     fuse = _numbers(cust["fuse_a"])
     odd = fuse[fuse.notna() & ~fuse.isin(PLAUSIBLE_FUSES)]

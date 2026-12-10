@@ -422,9 +422,9 @@ export default function NewProject({ onDone, onCancel, initialFile }: {
           <div className="block-head"><h2 id="new-build">{t("new.build.title")}</h2></div>
           <p className="caption">{draft.label}</p>
           <CreateProjectForm files={sent(draft)} decoded={draft.decoded} options={draft.options} origin={draft.origin}
-            defaultName={draft.name} onCreated={onDone} mv={draft.mv}
+            defaultName={draft.name} onCreated={onDone} mv={draft.mv || !!report?.medium_voltage}
             // an example network is laid out around the reference site: its position is made up, so none is offered
-            siteHint={draft.origin.kind === "template" ? null : report?.site_hint ?? null}
+            siteHint={draft.origin.kind === "template" || report?.medium_voltage ? null : report?.site_hint ?? null}
             before={<button className="btn ghost" onClick={() => setStep(draft.mv ? 1 : 2)}>{t("new.back")}</button>} />
         </section>
       )}

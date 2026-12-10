@@ -138,3 +138,113 @@ def mv_service() -> str:
     from kapacitet.api.newpoint import MV_SERVICE
 
     return MV_SERVICE
+
+
+# ------------------------------------------------------------------------------ a DSO's network, by the contract
+
+def test_a_medium_voltage_network_is_checked_as_one():
+    """The contract's four files with a supply transformer (secondary 1 kV or more): a medium-voltage
+    network, whose points need their peak_kw and no fuse, and whose cables have no default."""
+    import copy
+
+    from kapacitet.grid import mv_example
+    from kapacitet.importer.validate import validate
+
+    tables = mv_example.contract_tables()
+    report = validate(tables)
+    assert report.usable and report.medium_voltage, report.text()
+    codes = {f.code for f in report.findings}
+    assert "medium_voltage_network" in codes and not codes & {"fuse_rating", "phase_not_recorded", "footprint_column"}
+    assert report.to_dict()["medium_voltage"] is True
+
+    def errors(change, **kwargs) -> set[str]:
+        bad = copy.deepcopy(tables)
+        change(bad)
+        return {f.code for f in validate(bad, **kwargs).errors}
+
+    assert "required_blank" in errors(lambda t: t["customers"].__setitem__("peak_kw", [None] + list(t["customers"]["peak_kw"][1:])))
+    assert "mv_peak_not_positive" in errors(lambda t: t["customers"].__setitem__("peak_kw", [0.0] + list(t["customers"]["peak_kw"][1:])))
+    no_data = ["r_ohm_per_km", "x_ohm_per_km", "c_nf_per_km", "max_i_ka"]
+    assert "cable_type_unknown_mv" in errors(lambda t: t.__setitem__("lines", t["lines"].drop(columns=no_data)),
+                                             default_cable=True)
+    # voltages written in volts: still a medium-voltage network, told its units, not that its points lack a fuse
+    volts = copy.deepcopy(tables)
+    volts["transformer"]["vn_lv_kv"], volts["transformer"]["vn_hv_kv"] = 20000.0, 110000.0
+    r = validate(volts)
+    assert r.medium_voltage and {f.code for f in r.errors} == {"transformer_voltage_units"}
+
+
+def test_an_imported_medium_voltage_network_is_written_as_the_example_is(tiny_processed, tmp_path):
+    """The benchmark written as the contract's files and imported gives what the example's own build
+    writes: the same points, peaks and hourly load; its network is said to be the DSO's, its load shapes
+    synthetic."""
+    from kapacitet.grid import mv_example
+
+    imp = tmp_path / "import"
+    imp.mkdir()
+    for name, df in mv_example.contract_tables().items():
+        df.to_csv(imp / f"{name}.csv", index=False)
+    example = mv_example.build(tmp_path / "example", tiny_processed.parent, list(YEARS), YEARS[-1])
+    imported = mv_example.build_imported(tmp_path / "imported", tiny_processed.parent, list(YEARS), YEARS[-1], imp,
+                                         title="Nätbolagets 20 kV")
+    assert imported["medium_voltage"] and imported["synthetic"] is False and imported["load_synthetic"] is True
+    assert example["synthetic"] is True and imported["site"] == "Nätbolagets 20 kV"
+    assert (imported["customers"], imported["lines"], imported["buses"]) == (example["customers"], example["lines"], example["buses"])
+    assert sorted(p["peak_kw"] for p in imported["points"]) == pytest.approx(sorted(p["peak_kw"] for p in example["points"]))
+    for y in YEARS:
+        a = np.load(tmp_path / "example" / "processed" / "households" / f"metered_{y}.npy")
+        b = np.load(tmp_path / "imported" / "processed" / "households" / f"metered_{y}.npy")
+        assert a.shape == b.shape and np.allclose(np.sort(a.sum(axis=1)), np.sort(b.sum(axis=1)), rtol=1e-5)
+
+
+def test_a_medium_voltage_contract_makes_a_medium_voltage_project(api):
+    from kapacitet.grid import mv_example
+    from kapacitet.study.config import load
+
+    c, ds = api
+    files = {name: df.to_csv(index=False) for name, df in mv_example.contract_tables().items()}
+    checked = c.post("/api/v1/check", json={"files": files}).json()
+    assert checked["usable"] and checked["medium_voltage"] is True
+    r = c.post("/api/v1/datasets", json={"name": "Nätbolagets 20 kV", "files": files, "quick": True, "origin": {"kind": "csv"}})
+    assert r.status_code == 200, r.text
+    rec = r.json()
+    assert rec["kind"] == "mv" and [s["name"] for s in rec["steps"]] == list(ds.MV_STEPS)
+    assert rec["report"]["medium_voltage"] is True and sorted(p.name for p in (ds.folder(rec["id"]) / "import").iterdir()) == [
+        "buses.csv", "customers.csv", "lines.csv", "transformer.csv"]
+    got = load(ds.folder(rec["id"]) / "study.toml").overrides()
+    assert got["v_min_pu"] == 0.95 and got["mv_voltage_band_pu"] == [1.02, 1.04]
+    done = ds.build(rec["id"], steps={s: (lambda s=s: {"note": s}) for s in ds.MV_STEPS})
+    assert done["status"] == "ready"
+
+
+def test_an_imported_network_takes_the_same_capacity_at_each_bus_as_the_example(mv_folder, tiny_processed, tmp_path):
+    """The benchmark imported by the contract: each bus takes the same new generation and load in every
+    hour as the example's own build (the same network, from its cables' electrical data)."""
+    from kapacitet import cache
+    from kapacitet.config import set_overrides
+    from kapacitet.engine import mv
+    from kapacitet.grid import mv_example
+
+    _, example = mv_folder
+    imp = tmp_path / "import"
+    imp.mkdir()
+    for name, df in mv_example.contract_tables().items():
+        df.to_csv(imp / f"{name}.csv", index=False)
+    folder = tmp_path / "data"
+    mv_example.build_imported(folder, tiny_processed.parent, list(YEARS), YEARS[-1], imp)
+    limits = {k: v for k, (v, _unit) in templates.MV_LIMITS.items()}
+    with processed_at(folder / "processed", YEARS):
+        set_overrides(limits, layer="study")
+        cache.clear_all()
+        try:
+            doc = mv.compute(quick=False)
+        finally:
+            set_overrides(None, layer="study")
+            cache.clear_all()
+    assert doc["synthetic"] is False and doc["trafo_kva"] == example["trafo_kva"]
+
+    def by_distance(rows):
+        return sorted((round(r["dist_m"]), r["generation_kw"], r["load_kw"]) for r in rows)
+
+    for a, b in zip(by_distance(doc["buses"]), by_distance(example["buses"]), strict=True):
+        assert a[0] == b[0] and a[1] == pytest.approx(b[1], rel=0.01, abs=5.0) and a[2] == pytest.approx(b[2], rel=0.01, abs=5.0)

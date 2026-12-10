@@ -153,6 +153,79 @@ def build_from_export(data: dict[str, pd.DataFrame]) -> tuple[Network, dict]:
                    substation=substation, summary=summary), applied
 
 
+# A medium-voltage supply transformer's short-circuit voltage and its resistive part where the export
+# leaves them out: those of the CIGRE medium-voltage benchmark's 25 MVA 110/20 kV unit (pandapower's
+# create_cigre_network_mv), each fallback said in the report
+MV_VK_PERCENT = 12.04
+MV_VKR_PERCENT = 0.16
+
+
+def build_mv_from_export(data: dict[str, pd.DataFrame]) -> tuple[pp.pandapowerNet, list[dict], dict]:
+    """A medium-voltage network from the contract's tables (validate.medium_voltage): the supply
+    transformer between a high-voltage bus (bus 0, the grid behind it) and the network's busbar, the
+    medium-voltage cables, and a load at each connection point's bus at its peak (the power flow models
+    zero them and take each point's hourly load instead). Returns the network, the points
+    ({bus, name, peak_kw, annual_kwh}, in customers.csv's order) and what the build assumed and where
+    the buses are ({"applied", "trafo_type", "positions": {bus: (lon, lat)} or None}), for
+    grid/mv_example.write_case."""
+    from .cables import translation
+    from .validate import MV_HOURS, degrees_from_sweref, lv_nominal_kv, tap_changer
+
+    buses_in, converted, _ = degrees_from_sweref(data["buses"].copy())
+    lines_in = data["lines"].copy()
+    trafo_in = data["transformer"].iloc[0]
+    cust_in = data["customers"].copy()
+    applied: dict[str, int] = {}
+
+    def note(key: str, n: int) -> None:
+        if n:
+            applied[key] = applied.get(key, 0) + int(n)
+
+    note("coordinates converted from SWEREF 99 TM", converted)
+    lv_id = str(trafo_in["lv_bus"])
+    index = bus_index(buses_in, lv_id)
+    net = pp.create_empty_network()
+    vn_lv, vn_hv = float(trafo_in["vn_lv_kv"]), float(trafo_in["vn_hv_kv"])
+    vn_net = float(lv_nominal_kv(trafo_in))
+    if abs(vn_net - vn_lv) > 1e-9:
+        note(f"transformer rated {vn_lv:g} kV on a {vn_net:g} kV network: limits on {vn_net:g} kV", 1)
+    tap = tap_changer(trafo_in)
+    pp.create_bus(net, vn_kv=vn_hv, name="HV")
+    pp.create_ext_grid(net, 0, vm_pu=1.0)
+    by_id = buses_in.set_index(buses_in["bus_id"].astype(str))
+    for b in index:
+        row = by_id.loc[b]
+        name = row.get("name") if "name" in by_id.columns else None
+        pp.create_bus(net, vn_kv=vn_net, name=str(name) if isinstance(name, str) and name.strip() else b, type="n")
+    pp.create_transformer_from_parameters(
+        net, 0, index[lv_id], sn_mva=float(trafo_in["sn_mva"]), vn_hv_kv=vn_hv, vn_lv_kv=vn_lv,
+        vk_percent=_get(trafo_in, "vk_percent", MV_VK_PERCENT, note, "transformer vk assumed (CIGRE MV)"),
+        vkr_percent=_get(trafo_in, "vkr_percent", MV_VKR_PERCENT, note, "transformer vkr assumed (CIGRE MV)"),
+        pfe_kw=0.0, i0_percent=0.0, shift_degree=150, name="T1",
+        tap_side="hv", tap_neutral=int(tap["tap_neutral"]), tap_min=int(tap["tap_min"]),
+        tap_max=int(tap["tap_max"]), tap_step_percent=float(tap["tap_step_percent"]),
+        tap_changer_type="Ratio", tap_pos=int(tap["tap_pos"]))
+    _create_lines(net, lines_in, index, note, None, translation(data))
+    points = []
+    peaks = pd.to_numeric(cust_in["peak_kw"], errors="coerce")
+    annual = (pd.to_numeric(cust_in["annual_kwh"], errors="coerce") if "annual_kwh" in cust_in.columns
+              else pd.Series(float("nan"), index=cust_in.index))
+    for k, r in enumerate(cust_in.itertuples()):
+        peak = float(peaks.iloc[k])
+        energy = float(annual.iloc[k]) if pd.notna(annual.iloc[k]) and float(annual.iloc[k]) > 0 else peak * MV_HOURS
+        if not (pd.notna(annual.iloc[k]) and float(annual.iloc[k]) > 0):
+            note(f"annual energy taken as peak_kw x {MV_HOURS:.0f} h", 1)
+        bus = index[str(r.bus)]
+        pp.create_load(net, bus, p_mw=peak / 1000.0, q_mvar=0.0, name=str(r.customer_id))
+        points.append({"bus": bus, "name": str(r.customer_id), "peak_kw": peak, "annual_kwh": energy})
+    lon = pd.to_numeric(by_id["lon"], errors="coerce") if "lon" in by_id.columns else None
+    lat = pd.to_numeric(by_id["lat"], errors="coerce") if "lat" in by_id.columns else None
+    positions = ({index[b]: (float(lon.loc[b]), float(lat.loc[b])) for b in index}
+                 if lon is not None and lat is not None and lon.notna().all() and lat.notna().all() else None)
+    return net, points, {"applied": applied, "positions": positions,
+                         "trafo_type": f"{float(trafo_in['sn_mva']):g} MVA {vn_hv:g}/{vn_lv:g} kV"}
+
+
 # ------------------------------------------------------------------------------- pieces
 def _get(row, key, default, note, label):
     value = row.get(key)

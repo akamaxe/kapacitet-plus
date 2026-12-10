@@ -64,3 +64,22 @@ describe("MvCapacity", () => {
     expect(text).toContain("placeholders");
   });
 });
+
+describe("a DSO's medium-voltage network", () => {
+  it("says its load shapes are synthetic though its network is the DSO's", async () => {
+    const own = { ...DOC, synthetic: false, load_synthetic: true, network: "Nätbolagets 20 kV" };
+    vi.stubGlobal("fetch", vi.fn(async () =>
+      new Response(JSON.stringify({ data: own, provenance: {} }), { status: 200, headers: { "Content-Type": "application/json" } })));
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(<QueryClientProvider client={client}><MvCapacity /></QueryClientProvider>);
+    });
+    await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+    const text = host.textContent ?? "";
+    expect(text).toContain("The network is the DSO's");
+    expect(text).not.toContain("A synthetic network");
+  });
+});

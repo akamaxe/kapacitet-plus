@@ -93,7 +93,12 @@ figure for it is given here until they have.
   `GET /mv-capacity`), and a new connection point sized in megawatts, a battery's flat export
   included, with the hours a connection with conditions would be held back in each weather year.
   `tools/mv_case.py` runs the same as a script ([docs/mv-first-case.md](docs/mv-first-case.md)). A
-  DSO's own medium-voltage network does not come in yet: the import contract stays low-voltage.
+  DSO's own medium-voltage network comes in through the same contract: a transformer rated 1 kV or
+  more on its secondary makes the export a medium-voltage network, whose `customers.csv` lists the
+  connection points with their `peak_kw` (no fuse), whose cables have no default type, and which is
+  built as a medium-voltage project ([docs/network-export-contract.md](docs/network-export-contract.md)).
+  Its network is the DSO's; each point's hourly load is the synthetic households' shape scaled to its
+  peak, and the screen says so.
 
 The dynamic operating envelopes, the Sweden screen, the 2030 scenarios and the applicant's portal
 stay in the code and are off unless an installation switches them on

@@ -59,7 +59,11 @@ en mellanspänningsstudie i projektets `study.toml` (exemplets platshållare, so
 ersätter). Dess vyer är *Kapacitet*, med vad varje 20 kV-nod klarar av ny produktion och ny last varje
 timme i väderserien, och *Anslutningsansökan*, där en ny anslutningspunkt bedöms i megawatt (även ett
 batteri, med jämn export) med de timmar en anslutning med villkor skulle hållas tillbaka varje väderår.
-Ett nätbolags eget mellanspänningsnät kan ännu inte importeras: kontraktet gäller lågspänning.
+Ett nätbolags eget mellanspänningsnät kommer in genom samma kontrakt: en transformator med 1 kV eller
+mer på sekundärsidan gör exporten till ett mellanspänningsnät, där customers.csv listar
+anslutningspunkterna med sin `peak_kw` (ingen säkring), och den byggs som ett mellanspänningsprojekt.
+Nätet är då nätbolagets; varje punkts timlast är de syntetiska hushållens profil skalad till dess
+toppeffekt, vilket står på skärmen.
 
 Startfönstret har två flikar, *Projekt* och *Studier av många stationer*. Kolumnen *Tim över
 statisk* i projekttabellen säger hur mycket mer solel timstudien ansluter än den statiska studien,

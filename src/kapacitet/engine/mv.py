@@ -96,7 +96,10 @@ def compute(quick: bool = False) -> dict:
     summary = json.loads(processed_ro("grid", "summary.json").read_text(encoding="utf-8"))
     doc = {"what": "each 20 kV bus's capacity for new generation (a solar farm) and new load (constant), "
                    "every hour of the record at both ends of the HV band",
-           "synthetic": bool(summary.get("synthetic")), "network": summary.get("site"), "trafo_kva": trafo_kva,
+           "synthetic": bool(summary.get("synthetic")),
+           # an imported network is the DSO's, its points' hourly load still the synthetic households' shape
+           "load_synthetic": bool(summary.get("load_synthetic", summary.get("synthetic"))),
+           "network": summary.get("site"), "trafo_kva": trafo_kva,
            "years": years, "mv_band_pu": ends, "limits": limits(), "buses": rows,
            "seconds": time.perf_counter() - t0}
     _write("mv_capacity.json", doc)

@@ -6,6 +6,8 @@
 Four CSV files in one directory, with a header row, and two optional ones, `equipment.csv` and `cable_types.csv`, which are checked and used when they are there. Comma separated, or semicolon separated with a decimal comma as Excel writes it in Sweden; UTF-8, or Windows-1252 as older versions of Excel save it, which the report then notes. Lengths are metres and voltages kilovolts; coordinates are WGS84 degrees, or SWEREF 99 TM metres for every bus, which are converted and the report says so.
 Run `python -m kapacitet check <directory>` to get a data-quality report before sending anything.
 
+A medium-voltage network comes in through the same four files. Its transformer row is the supply transformer (rated 1 kV or more on its secondary, for example 130/20 kV, with vk_percent and vkr_percent given: the low-voltage fallbacks do not fit it), its lines are the medium-voltage cables (a type pandapower's library or cable_types.csv knows, or r, x, c and max_i: there is no default cable), and customers.csv lists its connection points, secondary substations and large customers, each with `peak_kw` (its highest hourly load) and, where known, `annual_kwh`; `fuse_a` is not asked, and equipment.csv is not read. It is built as a medium-voltage project: each point's hourly load is the synthetic households' shape scaled to its peak, and its studies are each bus's capacity and new connection points.
+
 ## `buses.csv`
 
 Every point where something connects: the substation, cable cabinets and service points.
@@ -38,7 +40,7 @@ Low-voltage cables and overhead spans, one row per section. The sections must fo
 
 ## `transformer.csv`
 
-The secondary substation transformer, one row.
+The secondary substation transformer, one row. A medium-voltage network gives its supply transformer instead (rated 1 kV or more on its secondary, for example 130/20 kV): its customers.csv then lists the network's connection points, secondary substations and large customers, each with its peak_kw.
 
 | column | unit | required | meaning | if missing |
 | --- | --- | --- | --- | --- |
@@ -64,7 +66,8 @@ Connection points. One row per metering point, not per building.
 | --- | --- | --- | --- | --- |
 | `customer_id` | - | yes | Unique identifier. | - |
 | `bus` | - | yes | bus_id of the service point it hangs from. | - |
-| `fuse_a` | A | yes | Main fuse rating per phase. | - |
+| `fuse_a` | A | yes | Main fuse rating per phase. Not asked of a medium-voltage network. | - |
+| `peak_kw` | kW | no | A medium-voltage network's connection point: its highest hourly load in the year, which its hourly load is scaled to. Asked of a medium-voltage network only. | a low-voltage network does not use it |
 | `phase` | - | no | a, b or c for a single-phase service, blank for three-phase. | three-phase, which understates voltage unbalance |
 | `footprint_m2` | m2 | no | Roof area available for PV. | no rooftop PV potential is estimated for this customer |
 | `annual_kwh` | kWh | no | Metered annual consumption. | nothing to compare: the engine's household profiles are synthetic either way, and a given value is only compared with them and reported |

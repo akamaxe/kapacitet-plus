@@ -485,6 +485,18 @@ def create(name: str, files: dict[str, str], quick: bool = True, origin: dict | 
     rec = {"id": ds_id, "name": name.strip()[:80] or ds_id, "created": _now(), "status": "uploaded", "quick": quick,
            "origin": origin, "report": report.to_dict(), "customers": int(len(data["customers"])),
            "steps": [{"name": s, "status": "waiting"} for s in STEPS]}
+    if report.medium_voltage:
+        # a medium-voltage network: built as a medium-voltage project (grid/mv_example.build_imported), with
+        # the reference site's weather and household pool and the limits of a medium-voltage study (the
+        # example's placeholders, until the DSO's own) in its study.toml, as a project from the MV template
+        from .config import settings
+        from .importer import templates
+
+        rec.update(kind="mv", steps=[{"name": s, "status": "waiting"} for s in MV_STEPS])
+        write_study_toml(root, ds_id, rec["name"], {"name": rec["name"], "zone": settings().site.bidding_zone},
+                         assumptions=templates.MV_LIMITS, source=templates.MV_LIMITS_SOURCE)
+        share_raw(root)
+        return _save(rec)
     if chosen:
         rec["options"] = chosen
     if site is not None:
@@ -787,10 +799,18 @@ def _real_steps(ds_id: str, workers: int, quick: bool, envelopes: bool = False) 
             # pool (HOME: the reference data folder of the server that launched this build)
             from .config import settings
             from .grid import mv_example
+            from .importer import templates
 
             cfg = settings()
-            done = mv_example.build(Path(DATA), HOME, list(cfg.weather_years), cfg.reference_year)
-            return {"summary": {k: done[k] for k in ("customers", "feeders", "buses", "lines", "trafo_type")}}
+            rec = record(ds_id)
+            if (rec.get("origin") or {}).get("template") == templates.MV_TEMPLATE:
+                done = mv_example.build(Path(DATA), HOME, list(cfg.weather_years), cfg.reference_year)
+            else:
+                # a DSO's medium-voltage network, from the contract's files it was made from
+                done = mv_example.build_imported(Path(DATA), HOME, list(cfg.weather_years), cfg.reference_year,
+                                                 folder(ds_id) / "import", title=rec.get("name") or ds_id)
+            return {"summary": {k: done[k] for k in ("customers", "feeders", "buses", "lines", "trafo_type")},
+                    "fallbacks": done.get("fallbacks") or {}}
         from .importer.build import import_directory
 
         chosen = record(ds_id).get("options") or {}

@@ -24,6 +24,8 @@ export interface Report {
   findings: Finding[];
   /** where the transformer is, in degrees, for the site a new project is offered */
   site_hint?: { lat: number; lon: number } | null;
+  /** a medium-voltage network (its transformer's secondary 1 kV or more): built as a medium-voltage project */
+  medium_voltage?: boolean;
 }
 
 const SEVERITY: Record<string, "critical" | "warning"> = { error: "critical", warning: "warning" };

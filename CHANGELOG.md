@@ -24,9 +24,16 @@ Changes before 12 November 2026 are only in that history.
   Its screens: what each 20 kV bus takes of new generation and new load in every hour of the record at
   both ends of its HV band, each figure verified with the nonlinear power flow (`GET /mv-capacity`),
   and the new connection point in megawatts, a battery's flat export included, with its protection in
-  amperes at 20 kV. `kapacitet compute` in such a folder runs its studies; it has no envelope part. A
-  DSO's own medium-voltage network through the import contract is not done (V5 of the review of 8
-  December).
+  amperes at 20 kV. `kapacitet compute` in such a folder runs its studies; it has no envelope part.
+  A DSO's own medium-voltage network comes in through the same contract (V5 of the review of 8
+  December): a transformer rated 1 kV or more on its secondary makes the check read the export as a
+  medium-voltage network (`validate.medium_voltage`), whose customers are connection points with
+  `peak_kw` (no fuse), whose cables have no default and whose transformer has its own ranges and
+  fallbacks; *New project…* builds it as a medium-voltage project (`build_mv_from_export`,
+  `mv_example.build_imported`). The benchmark written as contract files (`mv_example.contract_tables`)
+  and imported takes the same capacity at every bus as the example's own build, which a test holds.
+  Each point's hourly load is still the synthetic households' shape scaled to its peak, and the screen
+  says so.
 
 - **A digital signature inside a report's PDF.** Sealing a kept report also signs each of its PDFs
   inside where the installation has a report signing key (`report/sign.py`): a signature field and a

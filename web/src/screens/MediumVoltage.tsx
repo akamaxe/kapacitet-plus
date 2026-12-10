@@ -29,6 +29,8 @@ interface MvBus {
 }
 interface MvDoc {
   synthetic: boolean;
+  /** the points' hourly load is the synthetic households' shape scaled to each peak (also on a DSO's network) */
+  load_synthetic?: boolean;
   network: string;
   trafo_kva: number;
   years: number[];
@@ -64,6 +66,7 @@ export function MvCapacity() {
               <h1 className="headline">{t("mv.title")}</h1>
               <p className="caption">{t("mv.lead", { n: f(d.buses.length), years, lo: f(d.mv_band_pu[0], 2), hi: f(d.mv_band_pu[d.mv_band_pu.length - 1], 2) })}</p>
               {d.synthetic && <p className="caption-muted"><Chip kind="synthetic" /> {t("mv.synthetic")}</p>}
+              {!d.synthetic && d.load_synthetic && <p className="caption-muted"><Chip kind="synthetic" /> {t("mv.syntheticLoad")}</p>}
             </div>
           </div>
           <div className="table-scroll">

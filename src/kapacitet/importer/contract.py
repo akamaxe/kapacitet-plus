@@ -92,7 +92,10 @@ LINES = Table(
 )
 
 TRANSFORMER = Table(
-    "transformer", "The secondary substation transformer, one row.", "lv_bus",
+    "transformer", "The secondary substation transformer, one row. A medium-voltage network gives its supply "
+    "transformer instead (rated 1 kV or more on its secondary, for example 130/20 kV): its customers.csv then "
+    "lists the network's connection points, secondary substations and large customers, each with its peak_kw.",
+    "lv_bus",
     [
         Column("lv_bus", "-", "bus_id of the low-voltage busbar."),
         Column("sn_mva", "MVA", "Rated apparent power."),
@@ -129,7 +132,10 @@ CUSTOMERS = Table(
     [
         Column("customer_id", "-", "Unique identifier."),
         Column("bus", "-", "bus_id of the service point it hangs from."),
-        Column("fuse_a", "A", "Main fuse rating per phase."),
+        Column("fuse_a", "A", "Main fuse rating per phase. Not asked of a medium-voltage network."),
+        Column("peak_kw", "kW", "A medium-voltage network's connection point: its highest hourly load in the year, "
+               "which its hourly load is scaled to. Asked of a medium-voltage network only.", required=False,
+               fallback="a low-voltage network does not use it"),
         Column("phase", "-", "a, b or c for a single-phase service, blank for three-phase.",
                required=False,
                fallback="three-phase, which understates voltage unbalance"),
@@ -208,7 +214,16 @@ def as_markdown() -> str:
            "save it, which the report then notes. Lengths are metres and voltages kilovolts; coordinates are "
            "WGS84 degrees, or SWEREF 99 TM metres for every bus, which are converted and the report says so.",
            "Run `python -m kapacitet check <directory>` to get a data-quality report before "
-           "sending anything.", ""]
+           "sending anything.", "",
+           "A medium-voltage network comes in through the same four files. Its transformer row is the supply "
+           "transformer (rated 1 kV or more on its secondary, for example 130/20 kV, with vk_percent and "
+           "vkr_percent given: the low-voltage fallbacks do not fit it), its lines are the medium-voltage "
+           "cables (a type pandapower's library or cable_types.csv knows, or r, x, c and max_i: there is no "
+           "default cable), and customers.csv lists its connection points, secondary substations and large "
+           "customers, each with `peak_kw` (its highest hourly load) and, where known, `annual_kwh`; `fuse_a` "
+           "is not asked, and equipment.csv is not read. It is built as a medium-voltage project: each point's "
+           "hourly load is the synthetic households' shape scaled to its peak, and its studies are each bus's "
+           "capacity and new connection points.", ""]
     for table in ALL_TABLES:
         optional = " (optional)" if table in OPTIONAL_TABLES else ""
         out += [f"## `{table.name}.csv`{optional}", "", table.description, "",
