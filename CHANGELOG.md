@@ -499,6 +499,12 @@ Changes before 12 November 2026 are only in that history.
 
 ### Fixed
 
+- **The report PDFs are PDF/A-2b, checked by veraPDF.** veraPDF 1.30.4 refused every report on one
+  rule (6.1.7.1-2): ReportLab writes a stream's data and `endstream` back to back, and PDF/A asks for
+  an end of line between them, outside the stream's length. ReportLab's stream formatting is wrapped
+  to put a line feed there (`report/pdf.py`); every kind of report now passes, the signed one and one
+  with a DSO's letterhead included. `tests/test_report_pdfa.py` checks the rule without the validator
+  and runs veraPDF where `KAPACITET_VERAPDF` names it.
 - **The report's Swedish, read through.** A feeder is an *utgående ledning* everywhere, as the
   glossary says (the report alone said *utledning*), an adoption order an *anslutningsordning*; the
   grammar is corrected (*Kund längst bort*, *skiljer dem åt*), and *inmatning*, which means feed-in,

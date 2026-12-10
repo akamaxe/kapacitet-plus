@@ -786,8 +786,10 @@ pdf --sign` signs from the command line. The tests verify each signature with op
 self-signed certificate shows the file as intact and the signer as not trusted; PAdES B-B (a
 signing-certificate attribute and no signing time) and a time stamp inside the signature are not done.
 Where the DSO has set its name and logo (the settings' `brand_name` and logo), they head every page.
-The PDF carries the metadata of PDF/A-2b (an sRGB output intent and the XMP identification); it has
-not been checked with a PDF/A validator, so do not file it as PDF/A before checking it.
+The PDF is PDF/A-2b, an sRGB output intent and the XMP identification added as an incremental update:
+veraPDF 1.30.4 passes every kind of report (the project's in both languages, a request's record, a
+study's run, one with a DSO's letterhead and one signed inside), and `tests/test_report_pdfa.py` runs
+it where `KAPACITET_VERAPDF` names its command (`verapdf --flavour 2b <file>` by hand).
 
 ## Running it on someone else's network
 

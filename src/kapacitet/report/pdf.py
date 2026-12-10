@@ -112,10 +112,37 @@ def draw_logo(canvas, x: float, y: float, height: float) -> None:
         canvas.drawPath(p, stroke=0, fill=1)
 
 
+_EOL_PATCHED = False
+
+
+def _eol_before_endstream() -> None:
+    """PDF/A (ISO 19005-2, 6.1.7.1) asks for an end of line before every `endstream`, outside the stream's
+    /Length; ReportLab 5 writes the data and `endstream` back to back (pdfdoc.PDFStream.format), which a
+    validator refuses (veraPDF's rule 6.1.7.1-2, found when the reports were first validated). Its
+    formatting is wrapped once to put a line feed there. ReportLab works out the cross-reference
+    offsets after formatting each object, so they stay right, and the same report is still the same
+    file every time."""
+    global _EOL_PATCHED
+    if _EOL_PATCHED:
+        return
+    from reportlab.pdfbase import pdfdoc
+
+    plain = pdfdoc.PDFStream.format
+
+    def format_with_eol(self, document):
+        out = plain(self, document)
+        tail = b"endstream\n"
+        return out[:-len(tail)] + b"\n" + tail if out.endswith(tail) else out
+
+    pdfdoc.PDFStream.format = format_with_eol
+    _EOL_PATCHED = True
+
+
 def render(report: Report) -> bytes:
     """The report as a PDF file."""
     if not available():
         raise ReportLabMissing(INSTALL)
+    _eol_before_endstream()
     from reportlab.lib.enums import TA_RIGHT
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import ParagraphStyle

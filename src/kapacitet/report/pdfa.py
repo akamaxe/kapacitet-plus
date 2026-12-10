@@ -8,9 +8,12 @@ output intent naming it, an XMP packet that says PDF/A-2 conformance B and repea
 dictionary's title, author, subject, keywords, tool, producer and dates in its own terms, and the
 catalog again with both. Every byte is fixed by the report, so the same report is still the same file.
 
-What is not done here: a check by a PDF/A validator (veraPDF). The rules followed are those of
-ISO 19005-2 for metadata, the output intent and embedded fonts; whether a DSO's archive accepts the
-file is to be confirmed with its own validator, and which PDF/A part it asks for with the DSO.
+Validated with veraPDF 1.30.4 on 10 December 2026: every kind of report passes as PDF/A-2b (the
+project's in Swedish and English, a request's record, a study's run, one with a DSO's letterhead and
+one signed inside, report/sign.py), once ReportLab's streams got an end of line before `endstream`
+(report/pdf.py, rule 6.1.7.1-2). tests/test_report_pdfa.py checks that rule everywhere and runs
+veraPDF itself where KAPACITET_VERAPDF names its command. Which PDF/A part a DSO's archive asks for is
+still to be confirmed with the DSO.
 """
 
 from __future__ import annotations
