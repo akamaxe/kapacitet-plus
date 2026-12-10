@@ -2499,7 +2499,7 @@ const sv: Dict = {
   "mp.loading": "Högsta belastning på en kabel eller transformatorn, % (båda studierna)",
   "mp.source": "Angiven av",
   "mp.options": "Nätbolagets val för studien",
-  "mp.options.lead": "Alla är avslagna som standard, och då är studien den som publicerades före dem. Båda studierna och varje kontroll av en ansökan följer dem; känsligheten visar vad var och en ger på det här nätet.",
+  "mp.options.lead": "Alla är avslagna som standard utom marginalen under den undre spänningsgränsen, som mäts i varje punkt om den inte sätts till fast. Båda studierna och varje kontroll av en ansökan följer dem; känsligheten visar vad var och en ger på det här nätet.",
   "mp.temp": "Ledartemperatur, °C",
   "mp.pf": "Solcellsväxelriktarnas effektfaktor (tar upp reaktiv effekt)",
   "mp.pf.note": "Under cos φ 1 beräknar en körning bara kapaciteten: studierna med driftsramar beräknas bara vid cos φ 1 och står kvar som en tidigare körning lämnade dem.",

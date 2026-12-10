@@ -2498,7 +2498,7 @@ const en: Dict = {
   "mp.loading": "Highest loading of a cable or the transformer, % (both studies)",
   "mp.source": "Set by",
   "mp.options": "The DSO's options of the study",
-  "mp.options.lead": "Each is off by default, and the study is then the one published before them. Both studies and every check of a request hold them; the sensitivity shows what each gives on this network.",
+  "mp.options.lead": "Each is off by default except the margin under the lower voltage limit, which is measured at each point unless it is set to fixed. Both studies and every check of a request hold them; the sensitivity shows what each gives on this network.",
   "mp.temp": "Conductor temperature, °C",
   "mp.pf": "Power factor of solar inverters (absorbing)",
   "mp.pf.note": "Below cos φ 1 a run computes the capacity alone: the envelope studies are computed at cos φ 1 only, and stay as an earlier run left them.",

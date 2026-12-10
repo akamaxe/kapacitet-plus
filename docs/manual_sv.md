@@ -138,14 +138,14 @@ timstudien. Skriv i fältet *Angiven av* var metoden kommer ifrån. En ändring 
 körning.
 
 Under **Nätbolagets val för studien** finns det som en planerare annars antar för hand. Alla är
-avslagna som standard:
+avslagna som standard utom spänningsmarginalen, som mäts i varje punkt:
 
 - **ledartemperaturen** som kablarnas resistans räknas vid (20 °C som standard);
 - **effektfaktorn** som nätbolaget kräver av nya växelriktare, när de tar upp reaktiv effekt;
 - **kortvarig överlast** av transformatorn och av kablarna: hur många timmar per år och upp till hur
   många procent;
-- **spänningsmarginalen**, antingen fast eller uppmätt punkt för punkt från lastens variation inom
-  timmen;
+- **spänningsmarginalen** under den undre gränsen: uppmätt punkt för punkt från hushållens last inom
+  timmen (standard), eller fast, densamma överallt;
 - **förbrukningsregeln** i den statiska studien: Velander med nätbolagets egna konstanter (utan
   standardvärde), samtidighet för laddarna och en lägsta hushållslast.
 
