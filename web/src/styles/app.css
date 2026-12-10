@@ -2865,3 +2865,5 @@ main h1:focus, main h1:focus-visible { outline: none; }
 .dec-counts strong { font-variant-numeric: tabular-nums; min-width: 3ch; display: inline-block; text-align: right; }
 .decisions-sheet tr[data-agreement="dso_no_hourly_yes"] td:first-child,
 .decisions-sheet tr[data-agreement="dso_yes_hourly_no"] td:first-child { font-weight: 600; color: var(--ink); }
+/* what a setting gives (components/Levers.tsx): its note under the table holds the reading measure */
+#levers > .caption-muted { max-width: 72ch; }
