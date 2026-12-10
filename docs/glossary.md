@@ -70,6 +70,7 @@ Excel as it is.
 | DSO | nätbolag | |
 | settings (of the DSO) | inställningar | changed in Operation › Settings; every change is sealed |
 | time-stamping authority (TSA) | tidsstämplingstjänst | issues the RFC 3161 time stamps of the seals and of a report's signature (PAdES B-T) |
+| revocation status (of a certificate) | spärrstatus | an OCSP answer or a CRL (*spärrlista*); a report's signature holds them at PAdES B-LT |
 | screen (of the interface) | vy | as in "Gå till en vy" |
 | application (to connect) | ansökan | an assessment answers "what if"; an application asks for the connection |
 | reference code | referenskod | how a household follows its application, without a name or contact details |

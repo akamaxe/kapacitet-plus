@@ -5,8 +5,8 @@ A kept report is sealed in the evidence chain by its hash (api/method.report_sea
 other half: a signature that a PDF reader shows and checks on its own, without the evidence chain. It
 is the PDF's own kind: a signature field and a signature dictionary with the filter Adobe.PPKLite and
 the sub-filter ETSI.CAdES.detached, the PAdES baseline signature of ETSI EN 319 142-1 at level B-B, and
-at level B-T where a time-stamping authority is set (KAPACITET_TSA_URL). It is written as one more
-incremental update of the file, so the report above it is still the same bytes, and its PDF/A-2b
+at level B-T where a time-stamping authority is set (KAPACITET_TSA_URL), and at level B-LT where the
+validation data of both can be had. It is written as one more incremental update of the file, so the report above it is still the same bytes, and its PDF/A-2b
 identification (report/pdfa.py) stays: the field's widget is printed, locked and of zero size, with an
 empty appearance of its own.
 
@@ -16,7 +16,18 @@ are those EN 319 122-1 asks of a CAdES baseline signature: the content type, the
 signing-certificate-v2 (RFC 5035: the signer's certificate by its hash, issuer and serial number), and no
 signing time, which PAdES keeps in the dictionary's /M. At level B-T an RFC 3161 token over the signature
 value is its unsigned signature-time-stamp attribute (kapacitet/tsa.py, the timestamp extra); where the
-authority cannot be reached the signature stays B-B and the log says so. The tests check the signature
+authority cannot be reached the signature stays B-B and the log says so. At level B-LT the same update
+holds the document security store (DSS, ETSI EN 319 142-1): the certificates of the signer's and of the
+authority's paths and, for each that is not a trust anchor, its revocation status as its issuer gives
+it, an OCSP response or else a CRL, from the addresses its certificate names, each checked before it goes
+in (a GOOD answer signed by the issuer or its responder; a CRL the issuer signed, current, that does not
+list it). The store is written before the signature, so the signature covers it, as Acrobat does when it
+embeds the revocation status at signing: a store added in a later revision is what the standard also
+allows, but Edge's reader, the one Windows opens a PDF with, calls any revision after a signature a
+change that breaks it (checked on 10 December 2026). The authority's certificate is learned before
+signing from a first token over a random hash, and the real token must come with a certificate the store
+holds. Where any of it cannot be had the store keeps what was had, the signature stays B-T and the log
+names what is missing. The tests check the signature
 with openssl, a separate implementation. The key and the certificate are the DSO's
 (KAPACITET_REPORT_SIGN_KEY and KAPACITET_REPORT_SIGN_CERT, PEM, with KAPACITET_REPORT_SIGN_CHAIN for its
 issuers), or the installation's own beside the seal key (report_signing_key.pem and
@@ -24,7 +35,7 @@ report_signing_cert.pem), never in a bundle, a manifest or the repository. `kapa
 --name "<the DSO>"` makes a self-signed one: a reader then shows the file intact and the signer as not
 trusted, which is what a self-signed certificate is.
 
-Not done: long-term validation data (B-LT: the certificates' revocation status inside the file).
+Not done: B-LTA (an archive time stamp over the whole file, renewed before its algorithms age).
 """
 
 from __future__ import annotations
@@ -38,6 +49,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 log = logging.getLogger(__name__)
+
+TRANSPORT = None                # an httpx transport for the revocation requests (the tests' own)
 
 CONTENTS_BYTES = 16384          # room for the CMS: a certificate chain of a few certificates, and a token, fit
 KEY_FILE = "report_signing_key.pem"
@@ -232,10 +245,11 @@ def _signature_value(key, to_sign: bytes) -> tuple[bytes, bytes]:
     raise SignError(f"a report is signed with an EC or an RSA key, not {type(key).__name__}")
 
 
-def cades(signed: bytes, s: Signer, timestamp: bool | None = None) -> bytes:
+def cades(signed: bytes, s: Signer, timestamp: bool | None = None, got: dict | None = None) -> bytes:
     """A detached CAdES baseline signature over `signed` (CMS SignedData, DER): signed attributes content
     type, message digest and signing-certificate-v2, no signing time; with `timestamp` (by default where
-    KAPACITET_TSA_URL is set) an RFC 3161 token over the signature value as its signature-time-stamp."""
+    KAPACITET_TSA_URL is set) an RFC 3161 token over the signature value as its signature-time-stamp,
+    which `got`, where given, receives as "token"."""
     from cryptography.hazmat.primitives import serialization
 
     der = s.cert.public_bytes(serialization.Encoding.DER)
@@ -257,6 +271,8 @@ def cades(signed: bytes, s: Signer, timestamp: bool | None = None) -> bytes:
         try:
             token = tsa.request(hashlib.sha256(value).digest())
             unsigned = _implicit(0xA1, _set(_attribute(OID_SIGNATURE_TIME_STAMP, token)))
+            if got is not None:
+                got["token"] = token
         except tsa.TimestampError as exc:
             log.warning("the report's signature has no time stamp (PAdES B-B, not B-T): %s", exc)
     signer_info = _seq(_int(1), _seq(issuer, _int(serial)), sha256, _implicit(0xA0, attrs), algorithm,
@@ -267,16 +283,8 @@ def cades(signed: bytes, s: Signer, timestamp: bool | None = None) -> bytes:
     return _seq(_oid(OID_SIGNED_DATA), _tlv(0xA0, signed_data))
 
 
-def sign(data: bytes, reason: str, when: dt.datetime | None = None, location: str = "",
-         contact: str = "", s: Signer | None = None, timestamp: bool | None = None) -> bytes:
-    """`data` (a report PDF, after report/pdfa.make) with an invisible signature field on its first page
-    and the signature over the whole file but its own /Contents, as an incremental update: PAdES B-B,
-    or B-T with a time stamp (`timestamp`; by default where KAPACITET_TSA_URL is set)."""
-    s = s if s is not None else signer()
-    if s is None:
-        raise SignError("no report signing key: set KAPACITET_REPORT_SIGN_KEY and _CERT, or run "
-                        "`kapacitet seals report-cert --name \"<the DSO>\"`")
-    when = when or dt.datetime.now(dt.timezone.utc)
+def _trailer(data: bytes) -> tuple[int, int, int, int, bytes]:
+    """(root, info, size, startxref, the /ID array) of the file's last trailer."""
     tail = data[data.rfind(b"trailer"):]
     m_root, m_info = re.search(rb"/Root (\d+) 0 R", tail), re.search(rb"/Info (\d+) 0 R", tail)
     m_size, m_start = re.search(rb"/Size (\d+)", tail), re.search(rb"startxref\s+(\d+)", tail)
@@ -284,12 +292,54 @@ def sign(data: bytes, reason: str, when: dt.datetime | None = None, location: st
     if not (m_root and m_info and m_size and m_start and m_id):
         raise SignError("not a PDF with a classic trailer (/Root, /Info, /Size, /ID and startxref)")
     root, info_n, size, prev = (int(m.group(1)) for m in (m_root, m_info, m_size, m_start))
+    return root, info_n, size, prev, m_id.group(1)
+
+
+def _obj(data: bytes, n: int) -> bytes:
+    """The last definition of object `n`."""
+    found = list(re.finditer(rb"(?<!\d)" + str(n).encode() + rb" 0 obj\s*(.*?)\s*endobj", data, re.S))
+    if not found:
+        raise SignError(f"object {n} not found")
+    return found[-1].group(1).strip()
+
+
+def _update(data: bytes, objects: dict[int, bytes], size: int) -> bytes:
+    """`data` with `objects` (number: body) as one incremental update, its xref and a trailer that names
+    the one before it."""
+    root, info_n, _, prev, file_id = _trailer(data)
+    out = bytearray(data if data.endswith(b"\n") else data + b"\n")
+    offsets = {}
+    for n, body in objects.items():
+        offsets[n] = len(out)
+        out.extend(str(n).encode() + b" 0 obj\n" + body + b"\nendobj\n")
+    xref_at = len(out)
+    lines = [b"xref", b"0 1", b"0000000000 65535 f "]
+    for n in sorted(offsets):
+        lines += [str(n).encode() + b" 1", f"{offsets[n]:010d} 00000 n ".encode()]
+    out.extend(b"\n".join(lines) + b"\n")
+    out.extend(b"trailer\n<< /Size " + str(size).encode() + b" /Root " + str(root).encode() + b" 0 R /Info "
+               + str(info_n).encode() + b" 0 R /ID " + file_id + b" /Prev " + str(prev).encode()
+               + b" >>\nstartxref\n" + str(xref_at).encode() + b"\n%%EOF\n")
+    return bytes(out)
+
+
+def sign(data: bytes, reason: str, when: dt.datetime | None = None, location: str = "",
+         contact: str = "", s: Signer | None = None, timestamp: bool | None = None,
+         report: dict | None = None) -> bytes:
+    """`data` (a report PDF, after report/pdfa.make) with an invisible signature field on its first page
+    and the signature over the whole file but its own /Contents, as an incremental update: PAdES B-B,
+    or B-T with a time stamp (`timestamp`; by default where KAPACITET_TSA_URL is set), and B-LT where the
+    validation data of the signer's and the authority's certificates can be had (a further update, the
+    DSS). `report`, where given, is filled with the level reached and what kept it lower."""
+    s = s if s is not None else signer()
+    if s is None:
+        raise SignError("no report signing key: set KAPACITET_REPORT_SIGN_KEY and _CERT, or run "
+                        "`kapacitet seals report-cert --name \"<the DSO>\"`")
+    when = when or dt.datetime.now(dt.timezone.utc)
+    root, _, size, _, _ = _trailer(data)
 
     def obj(n: int) -> bytes:
-        found = list(re.finditer(rb"(?<!\d)" + str(n).encode() + rb" 0 obj\s*(.*?)\s*endobj", data, re.S))
-        if not found:
-            raise SignError(f"object {n} not found")
-        return found[-1].group(1).strip()
+        return _obj(data, n)
 
     catalog = obj(root)
     if b"/AcroForm" in catalog:
@@ -312,29 +362,30 @@ def sign(data: bytes, reason: str, when: dt.datetime | None = None, location: st
               + str(n_sig).encode() + b" 0 R /P " + str(page_n).encode() + b" 0 R /AP << /N "
               + str(n_ap).encode() + b" 0 R >> >>")
     appearance = b"<< /Type /XObject /Subtype /Form /BBox [0 0 0 0] /Length 0 >>\nstream\n\nendstream"
-    out = bytearray(data if data.endswith(b"\n") else data + b"\n")
-    offsets: dict[int, int] = {}
+    stamping = timestamp if timestamp is not None else bool(os.environ.get("KAPACITET_TSA_URL"))
+    objects = {n_sig: sig, n_widget: widget, n_ap: appearance,
+               page_n: page[:-2].rstrip() + b" /Annots [ " + str(n_widget).encode() + b" 0 R ]\n>>"}
+    catalog_end = b" /AcroForm << /Fields [ " + str(n_widget).encode() + b" 0 R ] /SigFlags 3 >>"
+    next_n, held, missing = size + 3, None, []
+    if stamping:
+        # B-LT: the validation data of the signer's path and of the authority's, in a store the signature
+        # covers; the authority's certificate learned from a first token over a random hash
+        from .. import tsa
 
-    def add(n: int, body: bytes) -> None:
-        offsets[n] = len(out)
-        out.extend(str(n).encode() + b" 0 obj\n" + body + b"\nendobj\n")
-
-    add(n_sig, sig)
-    add(n_widget, widget)
-    add(n_ap, appearance)
-    add(page_n, page[:-2].rstrip() + b" /Annots [ " + str(n_widget).encode() + b" 0 R ]\n>>")
-    add(root, catalog[:-2].rstrip() + b" /AcroForm << /Fields [ " + str(n_widget).encode()
-        + b" 0 R ] /SigFlags 3 >>\n>>")
-    xref_at = len(out)
-    lines = [b"xref", b"0 1", b"0000000000 65535 f "]
-    for n in sorted(offsets):
-        lines += [str(n).encode() + b" 1", f"{offsets[n]:010d} 00000 n ".encode()]
-    out.extend(b"\n".join(lines) + b"\n")
-    out.extend(b"trailer\n<< /Size " + str(size + 3).encode() + b" /Root " + str(root).encode() + b" 0 R /Info "
-               + str(info_n).encode() + b" 0 R /ID " + m_id.group(1) + b" /Prev " + str(prev).encode()
-               + b" >>\nstartxref\n" + str(xref_at).encode() + b"\n%%EOF\n")
+        try:
+            first = tsa.request(hashlib.sha256(b"kapacitet: the authority's certificate " + os.urandom(16)).digest())
+        except tsa.TimestampError as exc:
+            first, missing = None, [f"the time-stamping authority did not answer ({exc})"]
+        if first is not None:
+            certs, crls, ocsps, missing = validation_data(s, first)
+            store, dss_n = _dss_objects(next_n, certs, crls, ocsps)
+            objects.update(store)
+            catalog_end += b" /DSS " + str(dss_n).encode() + b" 0 R"
+            next_n, held = dss_n + 1, set(certs)
+    objects[root] = catalog[:-2].rstrip() + catalog_end + b"\n>>"
+    out = bytearray(_update(data, objects, next_n))
     # the byte range: everything but the hex string of /Contents, its angle brackets included
-    at = out.find(_PLACE, offsets[n_sig])
+    at = out.find(_PLACE, len(data))
     lt = out.find(b"/Contents <", at) + len(b"/Contents ")
     gt = out.find(b">", lt)
     ranges = b"/ByteRange [0 %d %d %d]" % (lt, gt + 1, len(out) - (gt + 1))
@@ -342,12 +393,199 @@ def sign(data: bytes, reason: str, when: dt.datetime | None = None, location: st
         raise SignError("the file is too large for the byte range's room")
     out[at:at + len(_PLACE)] = ranges.ljust(len(_PLACE), b" ")
     signed = bytes(out[:lt]) + bytes(out[gt + 1:])
-    cms = cades(signed, s, timestamp)
+    got: dict = {}
+    cms = cades(signed, s, timestamp, got)
     hexed = cms.hex().upper().encode("ascii")
     if len(hexed) > 2 * CONTENTS_BYTES:
         raise SignError(f"the signature takes {len(cms)} bytes, more than the {CONTENTS_BYTES} kept for it")
     out[lt + 1:gt] = hexed.ljust(2 * CONTENTS_BYTES, b"0")
+    token = got.get("token")
+    if token is None:
+        level, missing = "B-B", ["no time stamp"]
+    else:
+        from cryptography.hazmat.primitives import serialization
+
+        # the real token's certificates must be those the store holds (an authority that changed its key
+        # between the two tokens leaves the signature B-T)
+        for cert in token_certificates(token):
+            if held is not None and cert.public_bytes(serialization.Encoding.DER) not in held:
+                missing.append(f"the authority signed with {cert.subject.rfc4514_string()}, which the store does not hold")
+        if held is None and not missing:
+            missing.append("no document security store")
+        level = "B-T" if missing else "B-LT"
+        if missing:
+            log.warning("the report's signature is PAdES B-T, not B-LT: %s", "; ".join(missing))
+    if report is not None:
+        report.update(level=level, missing=missing)
     return bytes(out)
+
+
+# ------------------------------------------------------------------------------ B-LT: the validation data
+
+def _children(der: bytes) -> list[bytes]:
+    """The elements inside the constructed DER element `der`, each whole (its header and its content)."""
+    def header(b: bytes, i: int) -> tuple[int, int]:
+        first = b[i + 1]
+        if first < 0x80:
+            return 2, first
+        n = first & 0x7F
+        return 2 + n, int.from_bytes(b[i + 2:i + 2 + n], "big")
+
+    h, n = header(der, 0)
+    body, out, i = der[h:h + n], [], 0
+    while i < len(body):
+        hh, nn = header(body, i)
+        out.append(body[i:i + hh + nn])
+        i += hh + nn
+    return out
+
+
+def token_certificates(token: bytes) -> list:
+    """The certificates an RFC 3161 token carries: those of its SignedData (ContentInfo, [0], SignedData,
+    its [0] certificates), as cryptography's."""
+    from cryptography import x509
+
+    signed_data = _children(_children(token)[1])[0]
+    certs = next((e for e in _children(signed_data) if e[0] == 0xA0), None)
+    return [x509.load_der_x509_certificate(c) for c in _children(certs) if c[0] == 0x30] if certs else []
+
+
+def _self_signed(cert) -> bool:
+    if cert.subject != cert.issuer:
+        return False
+    try:
+        cert.verify_directly_issued_by(cert)
+        return True
+    except Exception:  # noqa: BLE001 - another key, or an algorithm cryptography does not check: not an anchor
+        return False
+
+
+def _issuer_of(cert, pool: list):
+    """The certificate in `pool` that issued `cert` (its subject and its signature), or None."""
+    for c in pool:
+        if c.subject == cert.issuer and c is not cert:
+            try:
+                cert.verify_directly_issued_by(c)
+                return c
+            except Exception:  # noqa: BLE001 - the same name on another key
+                continue
+    return None
+
+
+def _verify(public_key, signature: bytes, data: bytes, algorithm) -> None:
+    from cryptography.hazmat.primitives.asymmetric import ec, padding, rsa
+
+    if isinstance(public_key, rsa.RSAPublicKey):
+        public_key.verify(signature, data, padding.PKCS1v15(), algorithm)
+    elif isinstance(public_key, ec.EllipticCurvePublicKey):
+        public_key.verify(signature, data, ec.ECDSA(algorithm))
+    else:
+        raise SignError(f"a responder's key of type {type(public_key).__name__} is not checked here")
+
+
+def revocation(cert, issuer, now: dt.datetime | None = None) -> tuple[str, bytes] | None:
+    """The revocation status of `cert` as its issuer gives it: ("ocsp", the response) from the OCSP
+    responder its certificate names, or else ("crl", the CRL) from its CRL distribution point; each only
+    once checked (a successful, GOOD answer for this serial number, signed by the issuer or by a responder
+    the issuer certified; a CRL the issuer signed, current, that does not list it). None where neither
+    can be had."""
+    import httpx
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.x509 import ocsp
+    from cryptography.x509.oid import AuthorityInformationAccessOID, ExtensionOID
+
+    now = now or dt.datetime.now(dt.timezone.utc)
+
+    def urls(oid, pick) -> list[str]:
+        try:
+            return [u for u in pick(cert.extensions.get_extension_for_oid(oid).value)
+                    if isinstance(u, str) and u.startswith(("http://", "https://"))]
+        except x509.ExtensionNotFound:
+            return []
+
+    responders = urls(ExtensionOID.AUTHORITY_INFORMATION_ACCESS, lambda aia: [
+        d.access_location.value for d in aia if d.access_method == AuthorityInformationAccessOID.OCSP])
+    points = urls(ExtensionOID.CRL_DISTRIBUTION_POINTS, lambda dps: [
+        n.value for dp in dps for n in (dp.full_name or []) if isinstance(n, x509.UniformResourceIdentifier)])
+    with httpx.Client(transport=TRANSPORT, timeout=15.0, follow_redirects=False) as client:
+        for url in responders:
+            request = ocsp.OCSPRequestBuilder().add_certificate(cert, issuer, hashes.SHA1()).build()
+            try:
+                r = client.post(url, content=request.public_bytes(serialization.Encoding.DER),
+                                headers={"Content-Type": "application/ocsp-request"})
+                resp = ocsp.load_der_ocsp_response(r.content) if r.status_code == 200 else None
+            except (httpx.HTTPError, ValueError) as exc:
+                log.info("no OCSP answer from %s: %s", url, type(exc).__name__)
+                continue
+            if (resp is None or resp.response_status != ocsp.OCSPResponseStatus.SUCCESSFUL
+                    or resp.serial_number != cert.serial_number or resp.certificate_status != ocsp.OCSPCertStatus.GOOD):
+                continue
+            for key in [issuer] + [c for c in resp.certificates if _issuer_of(c, [issuer]) is issuer]:
+                try:
+                    _verify(key.public_key(), resp.signature, resp.tbs_response_bytes, resp.signature_hash_algorithm)
+                    return "ocsp", r.content
+                except Exception:  # noqa: BLE001 - not this key
+                    continue
+        for url in points:
+            try:
+                r = client.get(url)
+                crl = x509.load_der_x509_crl(r.content) if r.status_code == 200 else None
+            except (httpx.HTTPError, ValueError) as exc:
+                log.info("no CRL from %s: %s", url, type(exc).__name__)
+                continue
+            if (crl is not None and crl.issuer == issuer.subject and crl.is_signature_valid(issuer.public_key())
+                    and crl.last_update_utc <= now and (crl.next_update_utc is None or now <= crl.next_update_utc)
+                    and crl.get_revoked_certificate_by_serial_number(cert.serial_number) is None):
+                return "crl", r.content
+    return None
+
+
+def validation_data(s: Signer, token: bytes) -> tuple[list[bytes], list[bytes], list[bytes], list[str]]:
+    """The certificates, CRLs and OCSP responses that validate the signer's certificate and the time-stamp
+    token's, for the DSS, and what could not be had (empty: PAdES B-LT). A self-signed certificate is a
+    trust anchor and needs no revocation status."""
+    from cryptography.hazmat.primitives import serialization
+
+    stamped = token_certificates(token)
+    pool = [s.cert, *s.chain, *stamped]
+    certs, crls, ocsps, missing, seen = [], [], [], [], set()
+    for cert in pool:
+        der = cert.public_bytes(serialization.Encoding.DER)
+        if der in seen:
+            continue
+        seen.add(der)
+        certs.append(der)
+        if _self_signed(cert):
+            continue
+        name = cert.subject.rfc4514_string()
+        issuer = _issuer_of(cert, pool)
+        if issuer is None:
+            missing.append(f"the issuer of {name} is not in the signature")
+            continue
+        status = revocation(cert, issuer)
+        if status is None:
+            missing.append(f"no revocation status for {name}")
+        else:
+            (crls if status[0] == "crl" else ocsps).append(status[1])
+    return certs, crls, ocsps, missing
+
+
+def _dss_objects(first: int, certs: list[bytes], crls: list[bytes], ocsps: list[bytes]) -> tuple[dict[int, bytes], int]:
+    """The objects of a document security store (ISO 32000-2, 12.8.4.3; ETSI EN 319 142-1), numbered from
+    `first`: each certificate, CRL and OCSP response a stream, then the store itself, whose number is
+    returned with them (the catalog names it)."""
+    objects: dict[int, bytes] = {}
+    refs: dict[bytes, list[int]] = {b"Certs": [], b"CRLs": [], b"OCSPs": []}
+    n = first
+    for key, blobs in ((b"Certs", certs), (b"CRLs", crls), (b"OCSPs", ocsps)):
+        for blob in blobs:
+            objects[n] = b"<< /Length " + str(len(blob)).encode() + b" >>\nstream\n" + blob + b"\nendstream"
+            refs[key].append(n)
+            n += 1
+    objects[n] = (b"<< /Type /DSS" + b"".join(b" /" + k + b" [ " + b" ".join(b"%d 0 R" % r for r in v) + b" ]"
+                                                for k, v in refs.items() if v) + b" >>")
+    return objects, n
 
 
 def _der(blob: bytes) -> bytes:
@@ -364,7 +602,9 @@ def _der(blob: bytes) -> bytes:
 
 def signature_of(data: bytes) -> dict | None:
     """The last signature in a PDF: its byte range, whether that covers the whole file but the
-    signature's own hex string, the CMS (DER) and the bytes it signs. None where there is none."""
+    signature's own hex string (its document security store included), the CMS (DER),
+    the bytes it signs, the sub-filter, the level its CMS shows (B-B, or B-T with a time stamp) and what the
+    store holds ({"Certs", "CRLs", "OCSPs"}: counts; None without one). None where there is no signature."""
     found = list(re.finditer(rb"/ByteRange \[0 (\d+) (\d+) (\d+)\s*\]\s*/Contents <([0-9A-Fa-f]+)>", data))
     if not found:
         return None
@@ -377,6 +617,11 @@ def signature_of(data: bytes) -> dict | None:
     # without it B-B (the identifiers' DER is not met elsewhere in a signature)
     level = ("B-T" if _oid(OID_SIGNATURE_TIME_STAMP) in cms else
              "B-B" if _oid(OID_SIGNING_CERTIFICATE_V2) in cms else None)
+    stores = list(re.finditer(rb"/Type /DSS(.*?)>>", data, re.S))
+    store = stores[-1] if stores else None
+    counts = {k: len(re.findall(rb"\d+ 0 R", m2.group(1))) if (m2 := re.search(rb"/" + k.encode() + rb" \[(.*?)\]",
+                                                                               store.group(1), re.S)) else 0
+              for k in ("Certs", "CRLs", "OCSPs")} if store else None
     return {"byte_range": [0, a, b, c], "covers_file": bool(covers), "cms": cms,
             "signed": data[:a] + data[b:b + c], "sub_filter": sub[-1].decode("ascii") if sub else None,
-            "level": level}
+            "level": level, "dss": counts}

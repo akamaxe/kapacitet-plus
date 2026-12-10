@@ -40,7 +40,11 @@ Changes before 12 November 2026 are only in that history.
   `_PASSWORD`) or a self-signed pair from `kapacitet seals report-cert`; `kapacitet report --format pdf
   --sign` signs from the command line. The tests verify every signature with openssl, a separate
   implementation, that a changed byte breaks it and that a B-T token verifies against the authority's
-  certificate. Not done: long-term validation data, B-LT (phase 3 of the report, review of 8 December).
+  certificate. At level B-LT (where the validation data can be had) the signature's own revision holds
+  a document security store: the certificates of the signer's and the authority's paths and their
+  revocation status (OCSP, else CRL, each checked), written before the signature so that it covers the
+  store, since Edge's reader calls any later revision a change that breaks a signature. Not done:
+  B-LTA (phase 3 of the report, review of 8 December).
 
 - **What a setting gives, without building anything.** A region of its own on the Capacity screen
   (`components/Levers.tsx`, `lib/levers.ts`) sets the hourly capacity of the sensitivity's order

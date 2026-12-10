@@ -673,6 +673,7 @@ def cmd_report(args: argparse.Namespace) -> None:
     else:
         data = project_report(lang=lang).to_bytes()
         out = Path(args.out or "kapacitetsrapport.docx")
+    signed: dict = {}
     if getattr(args, "sign", False):
         if fmt != "pdf":
             print("Only the PDF is signed: pass --format pdf")
@@ -680,13 +681,17 @@ def cmd_report(args: argparse.Namespace) -> None:
         from .report import sign
 
         try:
-            data = sign.sign(data, "Signerad av installationen" if lang == "sv" else "Signed by the installation")
+            data = sign.sign(data, "Signerad av installationen" if lang == "sv" else "Signed by the installation",
+                             report=signed)
         except sign.SignError as err:
             print(f"Not signed: {err}")
             sys.exit(1)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_bytes(data)
-    print(f"Report written to {out}" + (" (signed)" if getattr(args, "sign", False) else ""))
+    level = signed.get("level")
+    print(f"Report written to {out}" + (f" (signed, PAdES {level})" if level else ""))
+    if signed.get("missing") and level != "B-B":
+        print("  not B-LT: " + "; ".join(signed["missing"]))
 
 
 def cmd_metrics(args: argparse.Namespace) -> None:

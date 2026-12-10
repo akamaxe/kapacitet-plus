@@ -784,12 +784,17 @@ EN 319 142-1, sub-filter `ETSI.CAdES.detached`): level B-B, the signer's certifi
 signed attributes by its hash (signing-certificate-v2) and the signing time in the signature
 dictionary; and level B-T where `KAPACITET_TSA_URL` names a time-stamping authority, whose RFC 3161
 token over the signature value goes inside it (the `timestamp` extra; an authority that cannot be
-reached leaves B-B, and *Study cases…* shows each signed file's level). The key and certificate are the DSO's
+reached leaves B-B, and *Study cases…* shows each signed file's level); and level B-LT where the
+certificates' revocation status can be had: the same update holds a document security store with the
+certificates of the signer's and the authority's paths and, for each that is not a trust anchor, an
+OCSP answer or else a CRL from the addresses its certificate names, each checked before it goes in.
+The store is written before the signature, which covers it, because Edge's reader calls any revision
+after a signature a change that breaks it. The key and certificate are the DSO's
 (`KAPACITET_REPORT_SIGN_KEY`, `KAPACITET_REPORT_SIGN_CERT`, PEM) or a self-signed pair that
 `kapacitet seals report-cert --name "<the DSO>"` makes beside the seal key; `kapacitet report --format
 pdf --sign` signs from the command line. The tests verify each signature with openssl. A
-self-signed certificate shows the file as intact and the signer as not trusted. Long-term validation
-data (B-LT, the certificates' revocation status inside the file) is not done.
+self-signed certificate shows the file as intact and the signer as not trusted. B-LTA (an archive time
+stamp renewed before its algorithms age) is not done.
 Where the DSO has set its name and logo (the settings' `brand_name` and logo), they head every page.
 The PDF is PDF/A-2b, an sRGB output intent and the XMP identification added as an incremental update:
 veraPDF 1.30.4 passes every kind of report (the project's in both languages, a request's record, a

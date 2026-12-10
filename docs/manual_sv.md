@@ -188,8 +188,9 @@ rapporten* en sparad rapport i beviskedjan med rapportens kontrollsumma, vem som
 Har installationen en nyckel för att signera rapporter signeras dessutom varje PDF-fil inuti, och
 *Signerad PDF* hämtar den: en PDF-läsare visar då signaturen och kontrollerar att filen är oförändrad.
 Signaturen är en PAdES-grundsignatur enligt ETSI EN 319 142-1, nivå B-B, och nivå B-T med en
-tidsstämpel inuti där `KAPACITET_TSA_URL` anger en tidsstämplingstjänst; *Studiefall* visar nivån för
-varje signerad fil.
+tidsstämpel inuti där `KAPACITET_TSA_URL` anger en tidsstämplingstjänst. Nivå B-LT nås där också
+certifikatens spärrstatus kan hämtas: filen innehåller då certifikaten och deras spärrstatus, så att
+signaturen kan kontrolleras långt senare. *Studiefall* visar nivån för varje signerad fil.
 Nyckeln och certifikatet är nätbolagets egna (`KAPACITET_REPORT_SIGN_KEY` och
 `KAPACITET_REPORT_SIGN_CERT`), eller ett självsignerat par som `kapacitet seals report-cert --name
 "<nätbolaget>"` skapar; med ett självsignerat certifikat visar läsaren undertecknaren som inte betrodd.

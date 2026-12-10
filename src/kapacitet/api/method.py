@@ -173,16 +173,17 @@ def _signed_copies(number: str, folder, seal: dict) -> dict:
         sv = p.name.endswith("_sv.pdf")
         reason = (f"Förseglad i beviskedjan, post {seal['seq']}, av {who}" if sv
                   else f"Sealed in the evidence chain, entry {seal['seq']}, by {who}")
+        got: dict = {}
         try:
-            data = sign.sign(p.read_bytes(), reason, when=when, location=location, contact=contact, s=s)
+            data = sign.sign(p.read_bytes(), reason, when=when, location=location, contact=contact, s=s, report=got)
         except sign.SignError as err:
             errors[p.name] = str(err)
             continue
         out_dir.mkdir(parents=True, exist_ok=True)
         write_bytes_atomic(out_dir / p.name, data)
         signed[p.name] = hashlib.sha256(data).hexdigest()
-        # PAdES B-B, or B-T where a time-stamping authority put its token in the signature
-        levels[p.name] = (sign.signature_of(data) or {}).get("level")
+        # PAdES B-B; B-T with a time-stamping authority's token; B-LT with the validation data as well
+        levels[p.name] = got.get("level")
     return {"signed": signed, "levels": levels, "signer": sign.describe(s),
             **({"signed_error": errors} if errors else {})}
 

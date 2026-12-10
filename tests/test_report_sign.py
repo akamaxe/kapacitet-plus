@@ -127,7 +127,8 @@ def test_with_a_time_stamping_authority_the_signature_is_b_t(signer, tmp_path, m
     monkeypatch.setattr(tsa, "TRANSPORT", fake.transport())
     out = sign.sign(_pdf(), "Sealed, entry 7", s=signer)
     sig = sign.signature_of(out)
-    assert sig["level"] == "B-T" and len(fake.requests) == 1
+    # two requests: a first token, over a random hash, names the authority's certificate for the store
+    assert sig["level"] == "B-T" and len(fake.requests) == 2
     info, _ = decoder.decode(sig["cms"], asn1Spec=rfc5652.ContentInfo())
     signed_data, _ = decoder.decode(info["content"], asn1Spec=rfc5652.SignedData())
     signer_info = signed_data["signerInfos"][0]
@@ -153,3 +154,112 @@ def test_a_signed_file_is_not_signed_again_and_no_key_is_said_as_such(signer, tm
     monkeypatch.setattr(seals, "key_dir", lambda: tmp_path / "none")
     with pytest.raises(sign.SignError, match="no report signing key"):
         sign.sign(_pdf(), "x")
+
+
+def _ca_and_signer(tmp_path, ocsp_url="http://ca.invalid/ocsp", crl_url="http://ca.invalid/root.crl"):
+    """A root CA of the test's own and a report signing certificate it issued, which names an OCSP
+    responder and a CRL distribution point."""
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.x509.oid import AuthorityInformationAccessOID, NameOID
+
+    now = dt.datetime.now(dt.timezone.utc)
+    root_key = ec.generate_private_key(ec.SECP256R1())
+    root_name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Test CA")])
+    root = (x509.CertificateBuilder().subject_name(root_name).issuer_name(root_name).public_key(root_key.public_key())
+            .serial_number(1).not_valid_before(now - dt.timedelta(days=1)).not_valid_after(now + dt.timedelta(days=30))
+            .add_extension(x509.BasicConstraints(ca=True, path_length=0), critical=True)
+            .sign(root_key, hashes.SHA256()))
+    key = ec.generate_private_key(ec.SECP256R1())
+    cert = (x509.CertificateBuilder()
+            .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Exempelnätet AB, report signing")]))
+            .issuer_name(root_name).public_key(key.public_key()).serial_number(4711)
+            .not_valid_before(now - dt.timedelta(hours=1)).not_valid_after(now + dt.timedelta(days=10))
+            .add_extension(x509.AuthorityInformationAccess([x509.AccessDescription(
+                AuthorityInformationAccessOID.OCSP, x509.UniformResourceIdentifier(ocsp_url))]), critical=False)
+            .add_extension(x509.CRLDistributionPoints([x509.DistributionPoint(
+                [x509.UniformResourceIdentifier(crl_url)], None, None, None)]), critical=False)
+            .sign(root_key, hashes.SHA256()))
+    return root_key, root, sign.Signer(key, cert, [root], "dso")
+
+
+def _ca_transport(root_key, root, signer, ocsp_ok=True, crl_ok=True, revoked=False):
+    import httpx
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.x509 import ocsp
+
+    now = dt.datetime.now(dt.timezone.utc)
+    asked = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        asked.append(str(request.url))
+        if request.url.path == "/ocsp":
+            if not ocsp_ok:
+                return httpx.Response(500)
+            req = ocsp.load_der_ocsp_request(request.content)
+            assert req.serial_number == signer.cert.serial_number
+            resp = (ocsp.OCSPResponseBuilder()
+                    .add_response(cert=signer.cert, issuer=root, algorithm=hashes.SHA1(), cert_status=ocsp.OCSPCertStatus.GOOD,
+                                  this_update=now - dt.timedelta(minutes=5), next_update=now + dt.timedelta(days=1),
+                                  revocation_time=None, revocation_reason=None)
+                    .responder_id(ocsp.OCSPResponderEncoding.HASH, root).sign(root_key, hashes.SHA256()))
+            return httpx.Response(200, content=resp.public_bytes(serialization.Encoding.DER))
+        if request.url.path == "/root.crl" and crl_ok:
+            builder = (x509.CertificateRevocationListBuilder().issuer_name(root.subject)
+                       .last_update(now - dt.timedelta(hours=1)).next_update(now + dt.timedelta(days=1)))
+            if revoked:
+                builder = builder.add_revoked_certificate(x509.RevokedCertificateBuilder()
+                                                          .serial_number(signer.cert.serial_number)
+                                                          .revocation_date(now - dt.timedelta(minutes=30)).build())
+            return httpx.Response(200, content=builder.sign(root_key, hashes.SHA256()).public_bytes(serialization.Encoding.DER))
+        return httpx.Response(404)
+
+    return httpx.MockTransport(handle), asked
+
+
+def test_with_the_validation_data_the_signature_is_b_lt(tmp_path, monkeypatch):
+    """A certificate issued by a CA: its OCSP answer (or else its CRL) goes into the document security
+    store with the certificates of both paths, in the signature's own revision, so the signature covers
+    it (a later revision is what Edge's reader calls a change that breaks the signature); without any
+    revocation status the store keeps the certificates and the signature stays B-T."""
+    pytest.importorskip("rfc3161ng", reason="the timestamp extra: pip install -e \".[timestamp]\"")
+    from test_seal_timestamps import TSA_URL, FakeTSA
+
+    from kapacitet import tsa
+
+    root_key, root, signer = _ca_and_signer(tmp_path)
+    fake = FakeTSA()
+    monkeypatch.setenv(tsa.ENV_URL, TSA_URL)
+    monkeypatch.setattr(tsa, "TRANSPORT", fake.transport())
+
+    transport, asked = _ca_transport(root_key, root, signer)
+    monkeypatch.setattr(sign, "TRANSPORT", transport)
+    rep: dict = {}
+    base = _pdf()
+    out = sign.sign(base, "Sealed, entry 9", s=signer, report=rep)
+    assert rep == {"level": "B-LT", "missing": []} and asked == ["http://ca.invalid/ocsp"]
+    sig = sign.signature_of(out)
+    assert sig["covers_file"] and sig["level"] == "B-T"                     # the CMS: B-T; the store makes it B-LT
+    assert sig["dss"] == {"Certs": 3, "CRLs": 0, "OCSPs": 1}               # the signer, the CA and the authority
+    assert b"/Type /DSS" in sig["signed"]                                    # covered by the signature
+    assert out.count(b"%%EOF") == base.count(b"%%EOF") + 1                   # in its one revision, nothing after
+    if OPENSSL:
+        assert _openssl_verifies(sig, tmp_path)
+
+    # the responder down: the CA's CRL instead
+    transport, asked = _ca_transport(root_key, root, signer, ocsp_ok=False)
+    monkeypatch.setattr(sign, "TRANSPORT", transport)
+    rep = {}
+    sig = sign.signature_of(sign.sign(_pdf(), "Sealed, entry 10", s=signer, report=rep))
+    assert rep["level"] == "B-LT" and sig["dss"] == {"Certs": 3, "CRLs": 1, "OCSPs": 0}
+
+    # neither, or a CRL that lists it: B-T, the certificates kept, and the log says what is missing
+    for kwargs in ({"ocsp_ok": False, "crl_ok": False}, {"ocsp_ok": False, "revoked": True}):
+        transport, _ = _ca_transport(root_key, root, signer, **kwargs)
+        monkeypatch.setattr(sign, "TRANSPORT", transport)
+        rep = {}
+        sig = sign.signature_of(sign.sign(_pdf(), "Sealed, entry 11", s=signer, report=rep))
+        assert rep["level"] == "B-T" and rep["missing"] == ["no revocation status for CN=Exempelnätet AB\\, report signing"]
+        assert sig["covers_file"] and sig["dss"] == {"Certs": 3, "CRLs": 0, "OCSPs": 0}
