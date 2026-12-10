@@ -98,8 +98,11 @@ def places() -> dict:
     from ..config import A
     from ..engine import newpoint
     from ..importer.cables import catalogue
+    from ..paths import processed_ro
     from . import main
 
+    if not processed_ro("grid", "net.json").exists():
+        raise main.not_computed("net.json")
     model = main._engine()["model"]
     lv = pp.available_std_types(model.net, "line")
     types = sorted({str(t) for t, row in lv.iterrows() if str(row.get("voltage_rating", "")) == "LV"} | set(catalogue()))

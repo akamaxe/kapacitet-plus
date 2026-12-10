@@ -112,7 +112,7 @@ def build(folder: Path, source: Path, years: list[int], reference_year: int | No
     downstream: dict[int, int] = {}
     load_buses = set(int(b) for b in net.load["bus"])
     for i, a, b in reversed(oriented):
-        downstream[i] = (1 if b in load_buses else 0) + sum(downstream[j] for j, a2, _b in oriented if a2 == b)
+        downstream[i] = (1 if b in load_buses else 0) + sum(downstream[j] for j, up, _b in oriented if up == b)
     lines = pd.DataFrame([{"line": i, "from_bus": a, "to_bus": b, "kind": "main", "std_type": str(net.line.at[i, "std_type"]),
                            "length_m": float(net.line.at[i, "length_km"]) * 1000.0, "parallel": 1, "feeder": 0,
                            "downstream": downstream[i], "coords": None} for i, a, b in oriented])
