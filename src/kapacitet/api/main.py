@@ -569,12 +569,51 @@ def _opening_state() -> Path | None:
     return next((p for p in chain if p.exists()), None)
 
 
+OPENFREEMAP = {"light": "https://tiles.openfreemap.org/styles/positron",
+               "dark": "https://tiles.openfreemap.org/styles/dark"}
+
+
+def _style_url_ok(url: str) -> bool:
+    """A map style the browser may fetch: an https address, an http one on this machine, or a path
+    this server (or the DSO's proxy in front of it) serves."""
+    from urllib.parse import urlparse
+
+    if url.startswith("/") and not url.startswith("//"):
+        return True
+    u = urlparse(url)
+    return u.scheme == "https" and bool(u.netloc) or (u.scheme == "http" and (u.hostname or "") in ("localhost", "127.0.0.1"))
+
+
+def map_basemap() -> dict:
+    """Where the maps' background comes from (finding U16 of the review of 8-12-2026): the browser
+    otherwise asks a public tile server, which does not work without internet and tells that server
+    which area is looked at. KAPACITET_MAP_TILES is "openfreemap" (the default), "off" (no background:
+    the network is drawn on a plain ground, and nothing is fetched from anyone), or a MapLibre style
+    address of the DSO's own, "light" or "light|dark"; KAPACITET_MAP_ATTRIBUTION is that style's
+    credit, as plain text. An address that is not https (or http on this machine, or a path here)
+    leaves the background off and says why."""
+    raw = os.environ.get("KAPACITET_MAP_TILES", "").strip()
+    credit = os.environ.get("KAPACITET_MAP_ATTRIBUTION", "").strip()[:300] or None
+    if raw in ("", "openfreemap"):
+        return {"basemap": "openfreemap", "styles": OPENFREEMAP, "attribution": None}
+    if raw == "off":
+        return {"basemap": "off", "styles": None, "attribution": None}
+    parts = [p.strip() for p in raw.split("|")]
+    light, dark = parts[0], (parts[1] if len(parts) > 1 and parts[1] else parts[0])
+    if not (_style_url_ok(light) and _style_url_ok(dark)):
+        log.warning("KAPACITET_MAP_TILES is not an https style address (or http on this machine): the maps "
+                    "are drawn without a background")
+        return {"basemap": "off", "styles": None, "attribution": None, "error": "map_tiles_address"}
+    return {"basemap": "custom", "styles": {"light": light, "dark": dark}, "attribution": credit}
+
+
 @app.get(f"{API}/meta", tags=["system"])
 def meta() -> dict:
     cfg = settings()
     out = {"site": cfg.site.name, "center": [cfg.site.center_lon, cfg.site.center_lat],
            "reference_year": cfg.reference_year, "weather_years": list(cfg.weather_years),
-           "bidding_zone": cfg.site.bidding_zone, "version": __version__, "features": features.enabled()}
+           "bidding_zone": cfg.site.bidding_zone, "version": __version__, "features": features.enabled(),
+           "map": map_basemap()}
     for name in ("meta.json",):
         p = processed("results", name)
         if p.exists():

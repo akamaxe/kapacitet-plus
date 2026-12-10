@@ -45,6 +45,7 @@ const sv: Dict = {
   "menu.file.close": "Stäng projekt",
   "menu.view.tree": "Projektträd",
   "menu.view.output": "Utdatafönster",
+  "menu.view.basemap": "Kartbakgrund",
   "menu.study.status": "Beräkningsstatus…",
   "menu.study.run": "Kör…",
   "menu.study.criteria": "Studiens kriterier…",

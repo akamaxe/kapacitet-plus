@@ -44,6 +44,7 @@ const en: Dict = {
   "menu.file.close": "Close project",
   "menu.view.tree": "Project tree",
   "menu.view.output": "Output window",
+  "menu.view.basemap": "Map background",
   "menu.study.status": "Computation status…",
   "menu.study.run": "Run…",
   "menu.study.criteria": "Study criteria…",

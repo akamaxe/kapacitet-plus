@@ -8,6 +8,7 @@ import { log, useLog } from "./lib/log";
 import { responseRefusal } from "./lib/errors";
 import { TREE_BESIDE, TREE_RAIL, useMedia } from "./lib/media";
 import { buildMenus } from "./lib/menus";
+import { useBasemap } from "./lib/basemap";
 import { lastScreen, projectFileUrl } from "./lib/projects";
 import { useRunWatcher } from "./lib/run";
 import { settleOn, whenThere } from "./lib/scroll";
@@ -242,6 +243,8 @@ function Main() {
   // the output window: closed until asked for, on any view
   const outputOpen = useLog((s) => s.open);
   const toggleOutput = () => useLog.getState().setOpen(!useLog.getState().open);
+  // the maps' background, as the installation offers it and this person wants it
+  const bm = useBasemap();
   const menus = useMemo(() => {
     const st = () => useStore.getState();
     // a screen's section: the screen is lazy and its sections come with its data, so the place is
@@ -252,7 +255,9 @@ function Main() {
       whenThere(id, (el) => settleOn(el, 72));
     };
     return buildMenus(t, { view, screen, ready, hasNetwork, canProjects, theme, lang, treeOpen: treeShown, outputOpen,
-      screens: shown, label: (s) => screenLabel(t, s, features, envView), envelopes: features.envelopes }, {
+      screens: shown, label: (s) => screenLabel(t, s, features, envView), envelopes: features.envelopes,
+      basemap: { on: !!bm.styles, offered: bm.offered !== "off" } }, {
+      toggleBasemap: () => st().setBasemapOff(!st().basemapOff),
       screen: (s) => st().setScreen(s),
       start: () => { if (st().view !== "start") st().setView("start"); },
       newProject: () => {
@@ -331,7 +336,8 @@ function Main() {
       manual: () => window.open(MANUAL, "_blank", "noopener,noreferrer"),
       about: () => openDialog("about"),
     });
-  }, [t, view, screen, ready, hasNetwork, canProjects, theme, lang, treeShown, outputOpen, shown.join(), features.envelopes, envView]);
+  }, [t, view, screen, ready, hasNetwork, canProjects, theme, lang, treeShown, outputOpen, shown.join(), features.envelopes, envView,
+    !!bm.styles, bm.offered]);
   const toggleTreeRef = useRef(toggleTree);
   toggleTreeRef.current = toggleTree;
 

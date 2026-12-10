@@ -10,11 +10,24 @@ maplibregl.setWorkerUrl(workerUrl);
 import { isDark, useStore } from "../lib/store";
 import { useT } from "../lib/i18n";
 import { token } from "../lib/colors";
+import { useBasemap, type Basemap } from "../lib/basemap";
 
-const BASEMAP = {
-  light: "https://tiles.openfreemap.org/styles/positron",
-  dark: "https://tiles.openfreemap.org/styles/dark",
-};
+// OpenFreeMap's credit, with its links; a style of the DSO's own brings its credit as plain text
+const OPENFREEMAP_CREDIT = '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors · <a href="https://openfreemap.org">OpenFreeMap</a>';
+
+function escapeHtml(text: string): string {
+  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+/** The style to draw on: the background's, by the theme, or a plain ground. */
+function styleOf(bm: Basemap, wanted: boolean): string | StyleSpecification {
+  return wanted && bm.styles ? (isDark() ? bm.styles.dark : bm.styles.light) : offlineStyle();
+}
+
+function creditOf(bm: Basemap): string | undefined {
+  if (!bm.styles) return undefined;
+  return bm.offered === "openfreemap" ? OPENFREEMAP_CREDIT : bm.attribution ? escapeHtml(bm.attribution) : undefined;
+}
 
 /** Plain background style used when the basemap cannot be reached (offline demo). */
 function offlineStyle(): StyleSpecification {
@@ -54,20 +67,29 @@ export function MapView({ center, zoom, pitch = 0, bearing = 0, setup, onReady, 
   const onReadyRef = useRef(onReady);
   onReadyRef.current = onReady;
   const theme = useStore((s) => s.theme);
+  // where the background comes from: until the installation has said, the map is not made, so no
+  // tile server is asked before it is allowed to be (lib/basemap.ts)
+  const bm = useBasemap();
+  const bmRef = useRef(bm);
+  bmRef.current = bm;
+  const ready = !basemap || bm.known;
   const offlineRef = useRef(!basemap);
+  const creditRef = useRef<maplibregl.AttributionControl | null>(null);
   // the basemap was wanted and could not be fetched: the modelled layers still draw, on a plain ground
   const [offline, setOffline] = useState(false);
   const t = useT();
   const themeRef = useRef(theme);
 
   useEffect(() => {
-    if (!ref.current) return;
+    if (!ref.current || !ready) return;
     // true once a style (basemap or fallback) has been parsed; slow tiles do not count as offline
     let styleReady = false;
     let readyCalled = false;
+    // a background that is off on purpose is not "offline": there is nothing to wait for
+    if (basemap && !bmRef.current.styles) offlineRef.current = true;
     const map = new maplibregl.Map({
       container: ref.current,
-      style: basemap ? (isDark() ? BASEMAP.dark : BASEMAP.light) : offlineStyle(),
+      style: styleOf(bmRef.current, basemap),
       center,
       zoom,
       pitch,
@@ -87,10 +109,11 @@ export function MapView({ center, zoom, pitch = 0, bearing = 0, setup, onReady, 
         : {}),
     });
     // the credit belongs to the basemap: a drawing on an empty ground shows nothing of theirs
-    if (basemap) map.addControl(new maplibregl.AttributionControl({
-      compact: true,
-      customAttribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors · <a href="https://openfreemap.org">OpenFreeMap</a>',
-    }));
+    const credit = basemap ? creditOf(bmRef.current) : undefined;
+    if (credit) {
+      creditRef.current = new maplibregl.AttributionControl({ compact: true, customAttribution: credit });
+      map.addControl(creditRef.current);
+    }
     // MapLibre opens the compact attribution once, when the first attributions arrive; close it
     // right then so it does not cover the map (the (i) button still opens it)
     const attrib = ref.current.querySelector(".maplibregl-ctrl-attrib");
@@ -142,8 +165,9 @@ export function MapView({ center, zoom, pitch = 0, bearing = 0, setup, onReady, 
       attribObserver.disconnect();
       map.remove();
       mapRef.current = null;
+      creditRef.current = null;
     };
-  }, []);
+  }, [ready]);
 
   // Switch basemap with the theme (not on mount: the constructor already loaded the right one);
   // custom layers are re-added by `setup` on style.load.
@@ -151,14 +175,36 @@ export function MapView({ center, zoom, pitch = 0, bearing = 0, setup, onReady, 
     const map = mapRef.current;
     if (!map || themeRef.current === theme) return;
     themeRef.current = theme;
-    requestAnimationFrame(() => map.setStyle(offlineRef.current ? offlineStyle() : isDark() ? BASEMAP.dark : BASEMAP.light));
+    requestAnimationFrame(() => map.setStyle(offlineRef.current ? offlineStyle() : styleOf(bmRef.current, basemap)));
   }, [theme]);
+
+  // The background turned off or on (View > Map background), or the installation's answer changed:
+  // draw on the new ground and carry the credit that belongs to it.
+  const stylesKey = bm.styles ? `${bm.styles.light}|${bm.styles.dark}` : "";
+  const shownKey = useRef(stylesKey);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !basemap || shownKey.current === stylesKey) return;
+    shownKey.current = stylesKey;
+    offlineRef.current = !bm.styles;
+    setOffline(false);
+    if (creditRef.current) {
+      map.removeControl(creditRef.current);
+      creditRef.current = null;
+    }
+    const credit = creditOf(bm);
+    if (credit) {
+      creditRef.current = new maplibregl.AttributionControl({ compact: true, customAttribution: credit });
+      map.addControl(creditRef.current);
+    }
+    requestAnimationFrame(() => map.setStyle(styleOf(bm, basemap)));
+  }, [stylesKey]);
 
   return (
     <div className="map" role="application" aria-label={ariaLabel}>
       <div ref={ref} style={{ position: "absolute", inset: 0 }} />
       {children}
-      {offline && basemap && <p className="map-notice" role="status">{t("map.offline")}</p>}
+      {offline && basemap && bm.styles && <p className="map-notice" role="status">{t("map.offline")}</p>}
     </div>
   );
 }

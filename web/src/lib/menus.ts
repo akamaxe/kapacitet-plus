@@ -54,6 +54,8 @@ export interface MenuState {
   label?: (s: Screen) => string;
   /** the envelopes are on: the DSO's settings, which live with their operation, are offered */
   envelopes?: boolean;
+  /** the maps' background: whether it is drawn, and whether the installation offers one at all */
+  basemap?: { on: boolean; offered: boolean };
 }
 
 /** What the menus do. The frame supplies these; the list only says which is where. */
@@ -70,6 +72,8 @@ export interface MenuActions {
   print: () => void;
   toggleTree?: () => void;
   toggleOutput?: () => void;
+  /** the maps' background off or on, for this person (lib/basemap.ts) */
+  toggleBasemap?: () => void;
   fullscreen: () => void;
   theme: (t: Theme) => void;
   lang: (l: Lang) => void;
@@ -137,6 +141,9 @@ export function buildMenus(t: TFn, s: MenuState, a: MenuActions): Menu[] {
   const docks: MenuItem[] = [];
   if (a.toggleTree) docks.push({ id: "view.tree", label: t("menu.view.tree"), keys: "T", run: a.toggleTree, checked: !!s.treeOpen, disabled: !work });
   if (a.toggleOutput) docks.push({ id: "view.output", label: t("menu.view.output"), keys: "O", run: a.toggleOutput, checked: !!s.outputOpen });
+  // a background the installation does not offer cannot be turned on here; the entry says it is off
+  if (a.toggleBasemap) docks.push({ id: "view.basemap", label: t("menu.view.basemap"), run: a.toggleBasemap,
+    checked: !!s.basemap?.on, disabled: !s.basemap?.offered });
   // the two screens that look at the network; the start window has no study on show
   const looks = work ? screens("view") : [];
   const frame: MenuItem[] = [...docks, { id: "view.fullscreen", label: t("shell.fullscreen"), keys: "F", run: a.fullscreen }];

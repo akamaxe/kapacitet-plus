@@ -22,6 +22,8 @@ reads. `kapacitet instance check` says what is missing or wrong.
 | TSA settings | An RFC 3161 time-stamping authority that anchors each chain line in time (optional) | `KAPACITET_TSA_URL`, `KAPACITET_TSA_CERT` |
 | Telemetry | Traces sent to the DSO's OpenTelemetry collector (optional, off by default) | `KAPACITET_TELEMETRY`, `OTEL_EXPORTER_OTLP_ENDPOINT` |
 | A reverse proxy | TLS and the public name. The server's port is published on 127.0.0.1 only | `KAPACITET_ALLOWED_HOSTS` |
+| The maps' background | Where the browser fetches the map tiles under the network: OpenFreeMap by default, `off` (nothing is fetched from anyone; the network is drawn on a plain ground), or a MapLibre style address of the DSO's own (`light` or `light\|dark`, https, http on this machine, or a path its proxy serves) with its credit as plain text. A person can also turn the background off for themselves (*View > Map background*) | `KAPACITET_MAP_TILES`, `KAPACITET_MAP_ATTRIBUTION` |
+| New connection points | How long the assessment of a new connection point may run; it solves every hour of the record at each end of the MV band | `KAPACITET_NEWPOINT_TIMEOUT_S` (600) |
 
 Secrets never go into the repository or into the image. These are the OIDC client secret, the
 session secret, the database password and the seal key. The first three come from the DSO's secret

@@ -230,6 +230,10 @@ interface State {
   /** the request screen's panel shows a new connection point's form in place of a house's (Study >
       New connection point): a question about no house yet, so it is not in the address */
   newPoint: boolean;
+  /** the person asked for the maps without their background (View > Map background): nothing is
+      fetched from a tile server then; kept on this machine */
+  basemapOff: boolean;
+  setBasemapOff: (off: boolean) => void;
   /** each house's status as the screen on show paints it, where that differs from the project's
       own (the request screen: the grid situation a request meets); the tree keys its houses by it */
   houseStatus: Map<number, string> | null;
@@ -295,6 +299,11 @@ export const useStore = create<State>((set) => ({
   startPick: null,
   frameIntent: null,
   newPoint: false,
+  basemapOff: readLS("kap.basemap", "on") === "off",
+  setBasemapOff: (basemapOff) => {
+    writeLS("kap.basemap", basemapOff ? "off" : "on");
+    set({ basemapOff });
+  },
   houseStatus: null,
   treeOpen: readLS("kap.tree", "open") !== "rail",
   setTreeOpen: (treeOpen) => {
