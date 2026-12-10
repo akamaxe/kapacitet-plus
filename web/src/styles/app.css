@@ -2859,8 +2859,9 @@ main h1:focus, main h1:focus-visible { outline: none; }
 .mp-sub { margin-top: var(--space-3); font-size: var(--text-body); font-weight: 600; }
 /* the start window's two kinds of work, both above the fold (finding U17) */
 .start-tabs { margin-top: var(--space-2); }
-/* the DSO's decisions against the hourly study: the counts as a short list, the disagreements marked */
+/* the DSO's decisions against the hourly study: the counts as a short list, a disagreement's key in
+   ink at 600, as a table marks the row that matters (DESIGN.md, tables) */
 .dec-counts { display: grid; gap: var(--space-1); margin: 0; padding: 0; list-style: none; font-size: var(--text-small); }
 .dec-counts strong { font-variant-numeric: tabular-nums; min-width: 3ch; display: inline-block; text-align: right; }
 .decisions-sheet tr[data-agreement="dso_no_hourly_yes"] td:first-child,
-.decisions-sheet tr[data-agreement="dso_yes_hourly_no"] td:first-child { box-shadow: inset 3px 0 0 var(--warning); }
+.decisions-sheet tr[data-agreement="dso_yes_hourly_no"] td:first-child { font-weight: 600; color: var(--ink); }
