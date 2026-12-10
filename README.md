@@ -771,10 +771,19 @@ The same document model gives a study's run (`kapacitet report --study <dir> --r
 or its link in the study's view) and a request's record (`GET /api/v1/requests/{id}/record.pdf`,
 *Record (PDF)* under the answer). The reports kept with a project are in the project tree, under
 *Reports*; *Seal the report* in *Study cases…* seals a kept one in the evidence chain by its hash, with
-who did it and when (`POST /api/v1/reports/{number}/seal`). Where the DSO has set its name and logo
-(the settings' `brand_name` and logo), they head every page. The PDF carries the metadata of PDF/A-2b
-(an sRGB output intent and the XMP identification); it has not been checked with a PDF/A validator,
-so do not file it as PDF/A before checking it.
+who did it and when (`POST /api/v1/reports/{number}/seal`). Where the installation has a report
+signing key, sealing also writes each PDF signed inside (`GET /api/v1/reports/{number}/signed/{file}`):
+a signature field and a detached CMS signature over the whole file but the signature itself
+(`adbe.pkcs7.detached`, the profile ETSI TS 102 778-2 calls PAdES Basic), added as an incremental
+update, so the report above it is the same bytes. The key and certificate are the DSO's
+(`KAPACITET_REPORT_SIGN_KEY`, `KAPACITET_REPORT_SIGN_CERT`, PEM) or a self-signed pair that
+`kapacitet seals report-cert --name "<the DSO>"` makes beside the seal key; `kapacitet report --format
+pdf --sign` signs from the command line. The tests verify each signature with openssl. A
+self-signed certificate shows the file as intact and the signer as not trusted; PAdES B-B (a
+signing-certificate attribute and no signing time) and a time stamp inside the signature are not done.
+Where the DSO has set its name and logo (the settings' `brand_name` and logo), they head every page.
+The PDF carries the metadata of PDF/A-2b (an sRGB output intent and the XMP identification); it has
+not been checked with a PDF/A validator, so do not file it as PDF/A before checking it.
 
 ## Running it on someone else's network
 

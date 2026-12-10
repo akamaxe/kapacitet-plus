@@ -219,16 +219,21 @@ interface Case {
   files: string[];
   settings?: { method_profile: Record<string, any> | null; years: number[]; orders: number | null; mv_band_pu: number[] | null };
   headline?: { static_kw: number | null; hourly_kw: number | null; chargers: number | null };
-  /** the seal of the kept report: who sealed it and when (POST /reports/{number}/seal) */
-  seal?: { seq: number; digest: string; at: string; by: string };
+  /** the seal of the kept report: who sealed it and when (POST /reports/{number}/seal), and the PDFs
+      signed inside where the installation has a report signing key (report/sign.py) */
+  seal?: { seq: number; digest: string; at: string; by: string; signed?: Record<string, string>; signed_error?: unknown };
 }
+
+/** Who signs the reports inside the PDF: the certificate's subject, and whether it is self-signed. */
+interface ReportSigner { subject: string; self_signed: boolean; source: string; not_after: string; sha256: string }
 
 /** The cases kept: every computation of this project's capacity, with its report and its settings. */
 export function CasesSheet({ titleId, onClose, onRun }: { titleId: string; onClose: () => void; onRun: () => void }) {
   const t = useT();
   const f = useFmt();
   const lang = useStore((s) => s.lang);
-  const q = useApi<{ reports: Case[]; pdf: boolean }>("/reports");
+  const q = useApi<{ reports: Case[]; pdf: boolean; signer?: ReportSigner | null }>("/reports");
+  const signer = q.data?.signer ?? null;
   const cases = q.data?.reports ?? [];
   const canSeal = useCan("seal_report");
   const seal = async (c: Case) => {
@@ -291,9 +296,21 @@ export function CasesSheet({ titleId, onClose, onRun }: { titleId: string; onClo
                     </span>
                     {/* sealed: these bytes are the report, said in the chain of evidence with who said it */}
                     {c.seal ? (
-                      <span className="caption-muted" title={c.seal.digest}>
-                        {t("case.sealed", { by: c.seal.by || "–", when: dateTime(lang, c.seal.at), seq: c.seal.seq })}
-                      </span>
+                      <>
+                        <span className="caption-muted" title={c.seal.digest}>
+                          {t("case.sealed", { by: c.seal.by || "–", when: dateTime(lang, c.seal.at), seq: c.seal.seq })}
+                        </span>
+                        {/* signed inside the PDF, where the installation had a report signing key */}
+                        {c.seal.signed && Object.keys(c.seal.signed).length > 0 && (
+                          <span className="case-files">
+                            {Object.keys(c.seal.signed).sort().reverse().map((name) => (
+                              <a key={name} href={`${API}/reports/${c.number}/signed/${name}`} download>
+                                <Icon name="download" size={13} />{t(name.endsWith("_sv.pdf") ? "case.signedSv" : "case.signedEn")}
+                              </a>
+                            ))}
+                          </span>
+                        )}
+                      </>
                     ) : c.files.length > 0 && (
                       <button type="button" className="link-btn" disabled={!canSeal.ok} title={canSeal.reason}
                         onClick={() => void seal(c)}>{t("case.seal")}</button>
@@ -305,6 +322,9 @@ export function CasesSheet({ titleId, onClose, onRun }: { titleId: string; onClo
           </table>
         </div>
       )}
+      <p className="caption-muted">{signer
+        ? t(signer.self_signed ? "case.signer.self" : "case.signer", { subject: signer.subject, until: dateTime(lang, signer.not_after, false) })
+        : t("case.signer.none")}</p>
       <div className="decision-actions">
         <button className="btn ghost" onClick={onRun}><Icon name="play" size={15} />{t("menu.study.run")}</button>
         <button className="btn" onClick={onClose}>{t("ui.close")}</button>

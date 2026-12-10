@@ -78,9 +78,15 @@ def project_reports() -> dict:
     each computation of the capacity leaves its own, so an earlier one is still there to open."""
     from ..report import build, pdf
 
+    from ..report import sign
+
     sealed = report_seals()
+    try:
+        signer = sign.describe()
+    except (ValueError, OSError):           # a key that cannot be read is no signer to name
+        signer = None
     return {"reports": [{**r, **({"seal": sealed[r.get("number")]} if r.get("number") in sealed else {})}
-                        for r in build.archived()], "pdf": pdf.available()}
+                        for r in build.archived()], "pdf": pdf.available(), "signer": signer}
 
 
 REPORT_SEALS = "report-seals.json"
@@ -129,10 +135,71 @@ def seal_report(number: str) -> dict:
     entry = seals.seal("report", number, record)
     kept[number] = {"seq": entry.get("seq"), "digest": entry.get("digest"), "at": entry.get("at"), "by": record["by"],
                     "roles": record["roles"], "files": files}
+    kept[number].update(_signed_copies(number, folder, kept[number]))
     out = paths.DATA / "requests" / REPORT_SEALS
     out.parent.mkdir(parents=True, exist_ok=True)
     write_json_atomic(out, kept)
     return {"number": number, "seal": kept[number]}
+
+
+SIGNED = "signed-reports"
+
+
+def _signed_copies(number: str, folder, seal: dict) -> dict:
+    """With a report signing key (report/sign.py), each sealed PDF signed inside, in
+    data/requests/signed-reports/<number>/ (the API writes only in data/requests): the reason names the
+    seal's entry and who sealed it, in the file's language. {} without a key; a file that cannot be
+    signed is said, and the seal stands."""
+    import datetime as dt
+    import hashlib
+
+    from .. import dso, paths
+    from ..atomic import write_bytes_atomic
+    from ..report import sign
+
+    try:
+        s = sign.signer()
+    except (ValueError, OSError) as err:
+        return {"signed_error": f"the signing key cannot be read: {err}"}
+    if s is None:
+        return {}
+    settings = dso.load()
+    location, contact = str(getattr(settings, "brand_name", "") or ""), str(getattr(settings, "brand_contact", "") or "")
+    when = dt.datetime.fromisoformat(str(seal["at"]).replace("Z", "+00:00")) if seal.get("at") else None
+    who = seal.get("by") or "–"
+    out_dir = paths.inside(paths.DATA / "requests" / SIGNED, number)
+    signed, errors = {}, {}
+    for p in sorted(folder.glob("kapacitetsrapport_*.pdf")):
+        sv = p.name.endswith("_sv.pdf")
+        reason = (f"Förseglad i beviskedjan, post {seal['seq']}, av {who}" if sv
+                  else f"Sealed in the evidence chain, entry {seal['seq']}, by {who}")
+        try:
+            data = sign.sign(p.read_bytes(), reason, when=when, location=location, contact=contact, s=s)
+        except sign.SignError as err:
+            errors[p.name] = str(err)
+            continue
+        out_dir.mkdir(parents=True, exist_ok=True)
+        write_bytes_atomic(out_dir / p.name, data)
+        signed[p.name] = hashlib.sha256(data).hexdigest()
+    return {"signed": signed, "signer": sign.describe(s), **({"signed_error": errors} if errors else {})}
+
+
+@router.get("/reports/{number}/signed/{name}")
+def signed_report_file(number: str, name: str):
+    """A sealed report's PDF with its digital signature inside (data/requests/signed-reports)."""
+    import re
+
+    from fastapi.responses import Response
+
+    from .. import paths
+
+    if not re.fullmatch(r"KAP-\d{8}-[0-9A-F]{8}", number) or not re.fullmatch(r"kapacitetsrapport_(sv|en)\.pdf", name):
+        raise HTTPException(404, "unknown report")
+    path = paths.inside(paths.DATA / "requests" / SIGNED, number, name)
+    if not path.is_file():
+        raise HTTPException(404, "unknown report")
+    return Response(path.read_bytes(), media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="{number}_{name[-6:-4]}_signed.pdf"'})
 
 
 @router.get("/reports/{number}/{name}")

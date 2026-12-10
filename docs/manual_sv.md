@@ -177,6 +177,11 @@ kommandoraden. Rapporten är ett utkast tills en person har skrivit under den.
 
 Rapporterna ligger också i projektträdet, under *Rapporter*. I *Studiefall* förseglar *Försegla
 rapporten* en sparad rapport i beviskedjan med rapportens kontrollsumma, vem som gjorde det och när.
+Har installationen en nyckel för att signera rapporter signeras dessutom varje PDF-fil inuti, och
+*Signerad PDF* hämtar den: en PDF-läsare visar då signaturen och kontrollerar att filen är oförändrad.
+Nyckeln och certifikatet är nätbolagets egna (`KAPACITET_REPORT_SIGN_KEY` och
+`KAPACITET_REPORT_SIGN_CERT`), eller ett självsignerat par som `kapacitet seals report-cert --name
+"<nätbolaget>"` skapar; med ett självsignerat certifikat visar läsaren undertecknaren som inte betrodd.
 Har nätbolaget angett sitt namn och sin logotyp i inställningarna står de i rapportens sidhuvud.
 PDF-filen bär metadata för PDF/A-2b; den har inte kontrollerats med ett valideringsverktyg för PDF/A,
 så arkivera den inte som PDF/A utan att kontrollera den först.

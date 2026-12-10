@@ -673,9 +673,20 @@ def cmd_report(args: argparse.Namespace) -> None:
     else:
         data = project_report(lang=lang).to_bytes()
         out = Path(args.out or "kapacitetsrapport.docx")
+    if getattr(args, "sign", False):
+        if fmt != "pdf":
+            print("Only the PDF is signed: pass --format pdf")
+            sys.exit(2)
+        from .report import sign
+
+        try:
+            data = sign.sign(data, "Signerad av installationen" if lang == "sv" else "Signed by the installation")
+        except sign.SignError as err:
+            print(f"Not signed: {err}")
+            sys.exit(1)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_bytes(data)
-    print(f"Report written to {out}")
+    print(f"Report written to {out}" + (" (signed)" if getattr(args, "sign", False) else ""))
 
 
 def cmd_metrics(args: argparse.Namespace) -> None:
@@ -861,6 +872,21 @@ def cmd_seals_rotate(args: argparse.Namespace) -> None:
     print(f"rotation sealed as line {out['entry']['seq']} of the chain; other chains get it on their next seal")
 
 
+def cmd_seals_report_cert(args: argparse.Namespace) -> None:
+    """A self-signed certificate and key for signing report PDFs, beside the seal key (report/sign.py)."""
+    from .report import sign
+
+    try:
+        key, cert = sign.make_certificate(args.name, years=args.years, replace=args.replace)
+    except sign.SignError as err:
+        print(err)
+        sys.exit(2)
+    d = sign.describe()
+    print(f"key  {key}\ncert {cert}\n{d['subject']}, valid until {d['not_after'][:10]}, sha256 {d['sha256']}")
+    print("Self-signed: a PDF reader shows the file intact and the signer as not trusted. A DSO's own "
+          "certificate goes in KAPACITET_REPORT_SIGN_KEY and KAPACITET_REPORT_SIGN_CERT instead.")
+
+
 def cmd_db(args: argparse.Namespace) -> None:
     """The PostgreSQL store (kapacitet.store): its schema, and copies to and from data/requests."""
     from . import store
@@ -1014,6 +1040,8 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--study", default=None, help="a study's folder: its run's report instead of the project's")
     p.add_argument("--run", default=None, help="with --study: the run (this period by default)")
     p.add_argument("--out", default=None, help="where to write it (kapacitetsrapport.docx or .pdf, or the run's folder)")
+    p.add_argument("--sign", action="store_true",
+                   help="with --format pdf: a digital signature inside the PDF (report/sign.py; `seals report-cert` makes a key)")
     p.set_defaults(func=cmd_report)
     p = sub.add_parser("metrics", help="the investor metrics the product computes itself, each with its source and period")
     p.add_argument("--study", default=None, help="a study's folder (default: this data folder)")
@@ -1046,6 +1074,11 @@ def main(argv: list[str] | None = None) -> None:
     q = seals_sub.add_parser("rotate-key", help="replace the signing key, with a record signed by the old and the new")
     q.add_argument("--chain", default=None, help="the chain that records the rotation (default: data/requests)")
     q.set_defaults(func=cmd_seals_rotate)
+    q = seals_sub.add_parser("report-cert", help="make a self-signed certificate and key for signing report PDFs")
+    q.add_argument("--name", required=True, help="the DSO the certificate names")
+    q.add_argument("--years", type=int, default=3, help="how long it is valid (default 3)")
+    q.add_argument("--replace", action="store_true", help="replace a key made before")
+    q.set_defaults(func=cmd_seals_report_cert)
 
     p = sub.add_parser("db", help="the PostgreSQL store: schema migrations and copies to and from data/requests")
     p.add_argument("action", choices=["migrate", "status", "import-files", "export-files"])

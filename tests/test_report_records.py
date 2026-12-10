@@ -115,6 +115,50 @@ def test_a_kept_report_is_sealed_once_and_listed_with_its_seal(tmp_path, monkeyp
     assert client.post("/api/v1/reports/KAP-20261210-00000000/seal", json={}).status_code == 404
 
 
+def test_a_sealed_report_is_signed_inside_where_the_installation_has_a_key(tmp_path, monkeypatch):
+    """With a report signing key, sealing a kept report also writes each PDF signed inside, in
+    data/requests/signed-reports, the reason naming the seal's entry; the report's own folder stays as
+    it was computed."""
+    import json
+    import shutil
+    import subprocess
+
+    from fastapi.testclient import TestClient
+
+    from kapacitet import paths, seals
+    from kapacitet.api import main
+    from kapacitet.report import build, pdf, sign
+
+    if not pdf.available():
+        pytest.skip("ReportLab is not installed (the report extra)")
+    monkeypatch.setattr(paths, "DATA", tmp_path)
+    monkeypatch.setattr(seals, "key_dir", lambda: tmp_path / "keys")
+    sign.make_certificate("Exempelnätet AB")
+    number = "KAP-20261210-ABCDEF13"
+    folder = tmp_path / "processed" / "results" / "reports" / number
+    folder.mkdir(parents=True)
+    (folder / "report.json").write_text(json.dumps({"number": number, "computed": "2026-12-10"}), encoding="utf-8")
+    original = build.request_pdf(RECORD, "sv")
+    (folder / "kapacitetsrapport_sv.pdf").write_bytes(original)
+    client = TestClient(main.app)
+    seal = client.post(f"/api/v1/reports/{number}/seal", json={}).json()["seal"]
+    assert list(seal["signed"]) == ["kapacitetsrapport_sv.pdf"] and seal["signer"]["self_signed"] is True
+    got = client.get(f"/api/v1/reports/{number}/signed/kapacitetsrapport_sv.pdf")
+    assert got.status_code == 200 and got.content.startswith(original)
+    assert f"post {seal['seq']}".encode("utf-16-be").hex().upper().encode() in got.content
+    assert client.get("/api/v1/reports").json()["signer"]["source"] == "installation"
+    assert (folder / "kapacitetsrapport_sv.pdf").read_bytes() == original
+    sig = sign.signature_of(got.content)
+    assert sig["covers_file"]
+    if shutil.which("openssl"):
+        (tmp_path / "s.der").write_bytes(sig["cms"])
+        (tmp_path / "d.bin").write_bytes(sig["signed"])
+        r = subprocess.run(["openssl", "cms", "-verify", "-binary", "-inform", "DER", "-in", str(tmp_path / "s.der"),
+                            "-content", str(tmp_path / "d.bin"), "-noverify", "-out", str(tmp_path / "o.bin")],
+                           capture_output=True, text=True, timeout=60)
+        assert r.returncode == 0, r.stderr
+
+
 def test_a_report_carries_pdf_a_2b_metadata_and_its_output_intent():
     """The XMP packet says PDF/A-2 conformance B and repeats the information dictionary; the catalog
     names an sRGB output intent; the update's cross-reference points at its objects; the same report is

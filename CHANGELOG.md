@@ -8,6 +8,17 @@ Changes before 12 November 2026 are only in that history.
 
 ### Added
 
+- **A digital signature inside a report's PDF.** Sealing a kept report also signs each of its PDFs
+  inside where the installation has a report signing key (`report/sign.py`): a signature field and a
+  detached CMS signature over the whole file but the signature itself (`adbe.pkcs7.detached`, PAdES
+  Basic in ETSI TS 102 778-2), added as an incremental update over the PDF/A file, the reason naming
+  the seal's entry and who sealed it (`GET /reports/{number}/signed/{file}`, *Signed PDF* in *Study
+  cases…*). The key and certificate are the DSO's (`KAPACITET_REPORT_SIGN_KEY`, `_CERT`, `_CHAIN`,
+  `_PASSWORD`) or a self-signed pair from `kapacitet seals report-cert`; `kapacitet report --format pdf
+  --sign` signs from the command line. The tests verify every signature with openssl, a separate
+  implementation, and that a changed byte breaks it. Not done: PAdES B-B and a time stamp inside the
+  signature (phase 3 of the report, review of 8 December).
+
 - **What a setting gives, without building anything.** A region of its own on the Capacity screen
   (`components/Levers.tsx`, `lib/levers.ts`) sets the hourly capacity of the sensitivity's order
   with and without new inverters absorbing reactive power (cos φ 0.95 and 0.90) and with brief
