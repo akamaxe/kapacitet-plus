@@ -312,7 +312,21 @@ def summary(root: Path | None = None) -> dict:
             "ev_chargers": chargers("ev"), "ev_chargers_static": chargers("flat"),
             "assumptions": assumptions(grid),
             # the meter readings the build took (processed/meters/summary.json, the meters step)
-            "meters": _read(base / "meters" / "summary.json") or None}
+            "meters": _read(base / "meters" / "summary.json") or None,
+            # the number of the newest report the build archived (report/build.archive), or None
+            "report": latest_report(base)}
+
+
+def latest_report(processed: Path) -> str | None:
+    """The newest report archived in a processed folder (results/reports/KAP-*/report.json, written by
+    report/build.archive at the end of a capacity computation): its number, by when it was computed,
+    or None where none is kept (a medium-voltage project, a build that has not finished)."""
+    kept = []
+    for folder in (processed / "results" / "reports").glob("KAP-*"):
+        doc = _read(folder / "report.json")
+        if doc:
+            kept.append((str(doc.get("computed") or ""), folder.name))
+    return max(kept)[1] if kept else None
 
 
 # ---------------------------------------------------------------- which network is in use

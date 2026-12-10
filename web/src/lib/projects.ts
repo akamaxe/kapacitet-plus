@@ -68,6 +68,8 @@ export interface Summary {
   assumptions: Assumption[];
   /** the meter readings its build took (the meters step); null: none */
   meters?: ProjectMeters | null;
+  /** the number of the newest report the build archived (KAP-…), or none */
+  report?: string | null;
 }
 
 export interface ProjectMeters {

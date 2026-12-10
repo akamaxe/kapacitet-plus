@@ -79,6 +79,7 @@ export function useRunWatcher() {
     if (now === "done") {
       const line = t("run.log.done", { time: duration(lang, run.seconds) });
       toast.info(line);            // a toast is also a line of the output window
+      if (run.report) log.step(t("run.log.report", { number: run.report }));
       if (run.refreshed === "auto") void reloadAfterRestart(health?.boot).catch(() => void qc.invalidateQueries());
       else void qc.invalidateQueries();
     } else if (now === "failed") {

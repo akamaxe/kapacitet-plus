@@ -708,3 +708,20 @@ def test_meter_readings_are_uploaded_to_a_project_and_checked_against_its_custom
     # a second upload replaces the first
     c.put(f"/api/v1/datasets/{ds_id}/meters", json={"files": {"other.csv": body["files"]["day-rows.csv"]}})
     assert [p.name for p in (ds.DATASETS / ds_id / "inputs" / "meters").iterdir()] == ["other.csv"]
+
+
+def test_the_summary_names_the_newest_report_the_build_archived(tmp_path):
+    """A project's summary carries the number of the newest archived report (results/reports/KAP-*),
+    by when each was computed, which the start window logs when a build ends; none before one is kept."""
+    from kapacitet import datasets as dsm
+
+    processed = tmp_path / "processed"
+    assert dsm.latest_report(processed) is None and dsm.summary(tmp_path)["report"] is None
+    for number, computed in (("KAP-20261210-AAAA0000", "2026-12-10 09:00"), ("KAP-20261209-FFFF0000", "2026-12-09 23:00"),
+                             ("KAP-20261210-BBBB0000", "2026-12-10 12:00")):
+        folder = processed / "results" / "reports" / number
+        folder.mkdir(parents=True)
+        (folder / "report.json").write_text(json.dumps({"number": number, "computed": computed}), encoding="utf-8")
+    (processed / "results" / "reports" / "KAP-20261211-EMPTY000").mkdir()         # no report.json: not one
+    assert dsm.latest_report(processed) == "KAP-20261210-BBBB0000"
+    assert dsm.summary(tmp_path)["report"] == "KAP-20261210-BBBB0000"

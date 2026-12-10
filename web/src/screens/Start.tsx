@@ -133,6 +133,7 @@ export default function Start({ onKeys, onAbout }: {
       if (was === "building" && p.state === "ready") {
         log.ok(t(isAssumed(p.summary) ? "log.build.readyAssumed" : "log.build.ready", { name: p.name }));
         for (const a of p.summary.assumptions.filter((x) => x.weighty)) log.step(assumptionText(t, f, a));
+        if (p.summary.report) log.step(t("log.build.report", { number: p.summary.report }));
       }
       if (was === "building" && p.state === "failed") log.error(buildLine(p) ? t("log.build.failed", { name: p.name, why: buildLine(p) }) : t("log.build.failedPlain", { name: p.name }));
       states.current.set(p.id, p.state);

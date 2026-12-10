@@ -8,6 +8,9 @@ Changes before 12 November 2026 are only in that history.
 
 ### Added
 
+- **The output window names the report a computation archived.** When a run of *Study › Run* or a
+  project's build ends, a line says "Report KAP-… written" (section 5.7 of the review of 8 December);
+  a project's summary carries the newest archived report's number (`datasets.latest_report`).
 - **A medium-voltage project in the app.** *New project…* offers pandapower's CIGRE medium-voltage
   benchmark (feeder 1, 20 kV, 25 MVA) as an example network, made without the low-voltage contract
   (`datasets.create_mv`) and built in two steps (`grid/mv_example.py`, then `engine/mv.py`); the
