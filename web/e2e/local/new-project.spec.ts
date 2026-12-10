@@ -1,5 +1,12 @@
 import { expect, test } from "@playwright/test";
 
+// The server lets a client make 10 computations a minute (api/guard.py, the "compute" bucket), and each
+// check below is one: the flows after this file evaluate requests from the same address, so the checks
+// are let out of that window first.
+test.afterAll(async () => {
+  await new Promise((done) => setTimeout(done, 61_000));
+});
+
 // A network export whose cable names come from a network information system the program does not
 // know (task 2.2 of the technical review): New project's check names them with their sections, the
 // table translates each to a type of the catalogue of Swedish cables, and the export passes with
@@ -50,5 +57,27 @@ test("new project translates the cable names of a network information system", a
   await page.getByRole("button", { name: "Undo the translation" }).click();
   await expect(page.locator(".new-cables table")).toContainText("KABEL 95 AL");
   await expect(page.getByRole("button", { name: "Continue" })).toBeDisabled();
+  expect(errors).toEqual([]);
+});
+
+// A DSO's medium-voltage network (V5 of the review of 8-12-2026): the contract's four files with a supply
+// transformer and connection points with peak_kw. The check reads it as a medium-voltage network, and the
+// last step builds it without a site, as a medium-voltage project. The files are the CIGRE example's.
+test("a medium-voltage export is checked as one and made without a site", async ({ page, request }) => {
+  const errors: string[] = [];
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  const { files } = (await (await request.get("/api/v1/templates/cigre-mv-feeder")).json()) as { files: Record<string, string> };
+  expect(Object.keys(files).sort()).toEqual(["buses", "customers", "lines", "transformer"]);
+
+  await page.goto("/#/start");
+  await page.getByRole("button", { name: "New project…" }).first().click();
+  await page.locator('input[type="file"][accept=".csv,text/csv"]').setInputFiles(
+    Object.entries(files).map(([name, text]) => ({ name: `${name}.csv`, mimeType: "text/csv", buffer: Buffer.from(text) })),
+  );
+  await expect(page.getByText("a medium-voltage network: its transformer steps 110 kV down to 20 kV", { exact: false })).toBeVisible();
+  await expect(page.getByText("Usable: the engine can build on it")).toBeVisible();
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByText("A medium-voltage network takes the reference site's weather", { exact: false })).toBeVisible();
+  await expect(page.locator("fieldset.new-site")).toHaveCount(0);
   expect(errors).toEqual([]);
 });

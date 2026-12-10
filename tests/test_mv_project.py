@@ -35,7 +35,10 @@ def test_the_example_makes_a_medium_voltage_project_with_its_own_limits(api):
     listed = {t["id"]: t for t in c.get("/api/v1/templates").json()["templates"]}
     mv = listed[templates.MV_TEMPLATE]
     assert mv["medium_voltage"] is True and mv["kv"] == 20.0 and mv["trafo_kva"] == 25000.0
-    assert c.get(f"/api/v1/templates/{templates.MV_TEMPLATE}").json()["files"] == {}
+    # its files are the contract's of a medium-voltage network, which check as one
+    files = c.get(f"/api/v1/templates/{templates.MV_TEMPLATE}").json()["files"]
+    assert sorted(files) == ["buses", "customers", "lines", "transformer"] and "peak_kw" in files["customers"]
+    assert c.post("/api/v1/check", json={"files": files}).json()["medium_voltage"] is True
     r = c.post("/api/v1/datasets", json={"name": "Matarledning 20 kV", "files": {}, "quick": True,
                                          "origin": {"kind": "template", "template": templates.MV_TEMPLATE}})
     assert r.status_code == 200, r.text

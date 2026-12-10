@@ -196,9 +196,12 @@ def get_template(template_id: str) -> dict:
     except KeyError:
         raise refusal(ds.DatasetError("unknown_template", id=template_id[:40]), 404) from None
     if template.medium_voltage:
-        # no contract tables: the network is built by grid/mv_example.py when the project is made
-        return {"id": template.id, "name": template.name, "files": {}, "origin": templates.origin(template),
-                "medium_voltage": True}
+        # the benchmark as the contract's files of a medium-voltage network (what a DSO would send); a
+        # project made from the example is built by grid/mv_example.py itself, which gives the same network
+        from ..grid.mv_example import contract_tables
+
+        return {"id": template.id, "name": template.name, "origin": templates.origin(template), "medium_voltage": True,
+                "files": {name: df.to_csv(index=False, lineterminator="\n") for name, df in contract_tables().items()}}
     return {"id": template.id, "name": template.name, "files": _template_files(template.id),
             "origin": templates.origin(template)}
 
