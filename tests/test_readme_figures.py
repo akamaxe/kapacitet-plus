@@ -46,11 +46,12 @@ def client():
 
 
 def _row(d: dict, spread: bool) -> list[float]:
-    """A measure as a table row states it: the median, its P10-P90 when the row gives it, the houses."""
+    """A measure as a table row states it: the median, its P10-P90 when the row gives it, the houses
+    (a median over an even number of orders may end in a half, which the row keeps)."""
     want = [rounded(d["kw_ac"]["median"])]
     if spread:
         want += [rounded(d["kw_ac"]["p10"]), rounded(d["kw_ac"]["p90"])]
-    return want + [rounded(d["adopters"]["median"])]
+    return want + [rounded(d["adopters"]["median"], 1)]
 
 
 def test_the_headline_table_is_the_capacity_over_the_mv_band(results):
@@ -59,15 +60,22 @@ def test_the_headline_table_is_the_capacity_over_the_mv_band(results):
     hs = results("hosting_summary")
     m = hs["measures"]
     rows = {
-        r"Static study, worst case \| \*\*(\d+) kW AC\*\* \(P10.P90 (\d+).(\d+)\) \| (\d+)": m["static"],
-        r"no control \(every hour of 11 years within limits\) \| (\d+) kW \((\d+).(\d+)\) \| (\d+)": m["timeseries"],
+        r"Static study, worst case \| \*\*(\d+) kW AC\*\* \(P10.P90 (\d+).(\d+)\) \| (\d+(?:\.\d)?)": m["static"],
+        r"no control \(every hour of 11 years within limits\) \| (\d+) kW \((\d+).(\d+)\) \| (\d+(?:\.\d)?)": m["timeseries"],
     }
     for pattern, d in rows.items():
-        assert [int(g) for g in find(pattern)] == _row(d, True), pattern
-    lo, hi, n = find(r"the two ends of the planning band of the MV voltage, (\d\.\d+) and (\d\.\d+) pu; on\s+"
-                     r"this network the high end binds in all (\d+) orders")
+        assert [num(g) for g in find(pattern)] == _row(d, True), pattern
+    lo, hi, n_lo, n_hi = find(r"the two ends of the planning band of the MV voltage, (\d\.\d+) and (\d\.\d+) pu; on\s+"
+                              r"this network the low end binds in (\d+) orders and the high end in (\d+)\.")
     assert [num(lo), num(hi)] == hs["mv_band_pu"]
-    assert hs["binding_orders"][f"{hs['mv_band_pu'][1]:.2f}"] == int(n) == hs["n_orders"]
+    ends = [f"{e:.2f}" for e in hs["mv_band_pu"]]
+    assert [hs["binding_orders"].get(e, 0) for e in ends] == [int(n_lo), int(n_hi)]
+    assert int(n_lo) + int(n_hi) == hs["n_orders"]
+    # what the next house of the order the screens show would break (results/hourly.json)
+    nx = results("hourly")["next"]
+    pct, year = find(r"the next house would take the transformer to (\d+\.\d) % in one hour of (\d{4}), at the low end")
+    assert nx["binding"] == "trafo" and nx["hours"] == 1 and nx["mv_pu"] == hs["mv_band_pu"][0]
+    assert [num(pct), int(year)] == [rounded(nx["max_trafo_loading_pct"], 1), nx["year"]]
 
 
 def test_the_gain_is_a_range_with_its_condition(results):
@@ -91,6 +99,21 @@ def test_the_gain_is_a_range_with_its_condition(results):
     assert [int(base), int(at09), int(at08)] == [gain(t["base"]), gain(by["×0.9"]), gain(by["×0.8"])]
     peak = results("validation")["pv_peak"]
     assert int(find(r"solar peaks at (\d+) % of the\s+fleet's AC rating")[0]) == rounded(peak["fleet_peak_share"] * 100)
+
+
+def test_what_a_setting_gives(results):
+    """V6 of the review of 8-12-2026: the inverters' power factor and brief overloads, on the
+    sensitivity's order, as the Capacity screen's region states them (tornado.json)."""
+    t = results("tornado")
+    base = t["base"]["timeseries_kw"]
+    pf = {c["level"]: c for c in t["cases"] if c["key"] == "pv_pf"}
+    a, b = find(r"cos φ 0\.95 move the hourly study of the\s+sensitivity's order from (\d+) to (\d+) kW")
+    assert [int(a), int(b)] == [rounded(base), rounded(pf["cos φ 0.95"]["timeseries_kw"])]
+    assert t["base"]["binding_mv_pu"] == max(results("hosting_summary")["mv_band_pu"])     # "the high end ... binds"
+    assert pf["cos φ 0.95"]["binding_mv_pu"] == min(results("hosting_summary")["mv_band_pu"])  # "the low end ... instead"
+    over = [c for c in t["cases"] if c["key"] == "overload"]
+    assert [c["level"] for c in over] == ["10 h/yr, up to 120 %", "50 h/yr, up to 120 %"]
+    assert all(abs(c["timeseries_kw"] - base) < 1e-6 for c in over)                     # "changes nothing"
 
 
 def test_the_chargers_are_said_per_charging_rule(results):
@@ -118,14 +141,14 @@ def test_the_envelope_table_stands_at_the_nominal_mv_voltage(results):
     m, nominal = hs["measures"], hs["nominal"]["measures"]
     fs = results("foresight")
     rows = {
-        r"Static study, worst case, at 1\.00 pu \| (\d+) kW \((\d+).(\d+)\) \| (\d+)": nominal["static"],
-        r"fixed export cap at 3 % curtailment \| (\d+) kW \| (\d+)": m["fixed_cap"],
-        r"Real hours, no control, at 1\.00 pu \| (\d+) kW \((\d+).(\d+)\) \| (\d+)": nominal["timeseries"],
-        r"3 % per installation \| (\d+) kW \((\d+).(\d+)\) \| (\d+)": m["doe_installation"],
-        r"3 % aggregate\*\* \| \*\*(\d+) kW\*\* \((\d+).(\d+)\) \| (\d+)": m["doe"],
+        r"Static study, worst case, at 1\.00 pu \| (\d+) kW \((\d+).(\d+)\) \| (\d+(?:\.\d)?)": nominal["static"],
+        r"fixed export cap at 3 % curtailment \| (\d+) kW \| (\d+(?:\.\d)?)": m["fixed_cap"],
+        r"Real hours, no control, at 1\.00 pu \| (\d+) kW \((\d+).(\d+)\) \| (\d+(?:\.\d)?)": nominal["timeseries"],
+        r"3 % per installation \| (\d+) kW \((\d+).(\d+)\) \| (\d+(?:\.\d)?)": m["doe_installation"],
+        r"3 % aggregate\*\* \| \*\*(\d+) kW\*\* \((\d+).(\d+)\) \| (\d+(?:\.\d)?)": m["doe"],
     }
     for pattern, d in rows.items():
-        got = [int(g) for g in find(pattern)]
+        got = [num(g) for g in find(pattern)]
         assert got == _row(d, len(got) == 4), pattern
     assert hs["nominal"]["mv_pu"] == 1.0
     clim = fs["kw_ac_stats"]["climatological"]
@@ -271,3 +294,42 @@ def test_the_shadow_season(client):
     assert day["violation_hours"] == 0
     n2, total2, worst2 = find(r"With perfect foresight (\d+) of (\d+) would be, worst (\d\.\d) %")
     assert (int(n2), int(total2), num(worst2)) == (fore["within_level"], fore["agreements"], rounded(fore["worst_year_share_pct"], 1))
+
+
+def test_the_phase_figures(results):
+    """The unbalanced model's paragraph, read back from phases.json and the roofs."""
+    ph = results("phases")
+    by = {c["key"]: c for c in ph["cases"]}
+    a, kw = find(r"identical to the balanced answer, (\d+)\s+adopters and (\d+) kW on adoption order 0")
+    assert [int(a), int(kw)] == [by["unbalanced"]["adopters"], rounded(by["unbalanced"]["kw_ac"])]
+    assert by["unbalanced"]["adopters"] == by["balanced"]["adopters"]
+    a, kw = find(r"(\d+) adopters and (\d+) kW when the phases are spread evenly")
+    assert [int(a), int(kw)] == [by["single_spread"]["adopters"], rounded(by["single_spread"]["kw_ac"])]
+    r = by["single_random"]
+    med, lo, hi = find(r"a median of (\d+) kW over 20\s+random placements, anywhere between (\d+) and (\d+) kW")
+    assert [int(med), int(lo), int(hi)] == [rounded(r["kw_ac_median"]), rounded(r["kw_ac_min"]), rounded(r["kw_ac_max"])]
+    share = find(r"In the median placement (\d+) % of the static hosting capacity")[0]
+    assert int(share) == rounded((1 - r["kw_ac_median"] / by["balanced"]["kw_ac"]) * 100)
+    assert int(find(r"only (\d+) of the 120 villas fall below the")[0]) == ph["single_phase_as_built"]
+
+
+def test_the_times_are_the_measured_ones():
+    """V2 of the review of 8-12-2026: the times the README gives are docs/timings.json's medians,
+    at the README's rounding (one decimal under 10 s, whole seconds above)."""
+    t = json.loads((Path(__file__).resolve().parents[1] / "docs" / "timings.json").read_text(encoding="utf-8"))
+    cases = t["cases"]
+    rows = {"request_live": r"the reference year verified hour by hour \| (\d+(?:\.\d)?) s \|",
+            "request_all_years": r"as its approval in the queue is \| (\d+(?:\.\d)?) s \|",
+            "new_point": r"\(30 kW of solar, 22 kW of load\) \| (\d+(?:\.\d)?) s \|",
+            "report_pdf": r"The capacity report as a PDF \| (\d+(?:\.\d)?) s \|"}
+    for key, pattern in rows.items():
+        s = cases[key]["median_s"]
+        assert num(find(pattern)[0]) == (rounded(s, 1) if s < 10 else rounded(s)), key
+    assert t["today_by_hand"] is None                       # no figure for the manual answer
+    s = json.loads((Path(__file__).resolve().parents[1] / "docs" / "study-scale-2026-12-10.json").read_text(encoding="utf-8"))
+    builds = [r["build_s"] for r in s["rows"]]
+    custs = [r["customers"] for r in s["rows"]]
+    c_lo, c_hi, b_lo, b_hi = find(r"One substation of (\d+).(\d+) customers built in full for a quarter's publication.*?\| (\d+).(\d+) s \|")
+    assert [int(c_lo), int(c_hi), int(b_lo), int(b_hi)] == [min(custs), max(custs), rounded(min(builds)), rounded(max(builds))]
+    assert s["wall"]["mode"] == "full"
+    assert t["project"]["customers"] == 120 and t["project"]["weather_years"] == 11

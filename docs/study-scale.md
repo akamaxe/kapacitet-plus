@@ -101,3 +101,16 @@ build).
   gain is where the transformer binds at the low end of the band (from 107 s to 24 s on
   `s010-kerber-vorstadt-trafo-2`); a small network with nothing to search again takes as long as
   before.
+
+## Measured on 10 December 2026
+
+The same laptop, at the method of version 1.4.0 (the review of 8 December applied in full), with
+nothing else computing: three stations in full mode (`tools/study_scale.py all <dir> --stations 3
+--full`; [study-scale-2026-12-10.json](study-scale-2026-12-10.json)).
+
+- `s001-kerber-land-ol` (26 customers): 96.1 s; `s002-kerber-land-kabel` (26): 93.5 s;
+  `s003-kerber-land-ol-trafo` (27): 67.4 s. The build took 262.8 s of wall clock; `collect` and
+  `publish` 1.6 and 2.0 s. A station process took at most 1,223 MB.
+- On 15 November the first station took 96 s, and 101 s after task 2.7: the review's corrections
+  (the measured margin, the fuses as limits, the study's options) cost a station of this size no
+  time to speak of.

@@ -1,0 +1,86 @@
+{
+ "study": "a study of 3 synthetic stations (tools/study_scale.py all <dir> --stations 3 --full)",
+ "stations": 3,
+ "ready": 3,
+ "customers": 79,
+ "build_s_sum": 257.0,
+ "disk_mb": 340.5,
+ "linked_mb": 117.9,
+ "study_disk_mb": 340.6,
+ "wall": {
+  "run": "2026Q4",
+  "mode": "full",
+  "jobs": null,
+  "steps": [
+   {
+    "command": "kapacitet study build <dir>",
+    "seconds": 262.8,
+    "exit": 0
+   },
+   {
+    "command": "kapacitet study collect <dir> --run 2026Q4",
+    "seconds": 1.6,
+    "exit": 0
+   },
+   {
+    "command": "kapacitet study publish <dir> --run 2026Q4",
+    "seconds": 2.0,
+    "exit": 0
+   }
+  ],
+  "machine": {
+   "platform": "Windows-11-10.0.26300-SP0",
+   "processor": "Intel64 Family 6 Model 154 Stepping 3, GenuineIntel",
+   "cores": 12,
+   "python": "3.12.13"
+  },
+  "memory": {
+   "samples": 18,
+   "min_available_gb": 3.05,
+   "min_commit_free_gb": 5.97,
+   "total_gb": 15.71
+  },
+  "at": "2026-12-10T19:36:16+0100"
+ },
+ "rows": [
+  {
+   "station": "s001-kerber-land-ol",
+   "customers": 26,
+   "buses": 28,
+   "status": "ready",
+   "quick": false,
+   "compute_s": 92.2,
+   "profiles_s": 1.3,
+   "build_s": 96.1,
+   "disk_mb": 106.0,
+   "linked_mb": 39.3,
+   "peak_memory_mb": 1169.6
+  },
+  {
+   "station": "s002-kerber-land-kabel",
+   "customers": 26,
+   "buses": 54,
+   "status": "ready",
+   "quick": false,
+   "compute_s": 89.3,
+   "profiles_s": 1.3,
+   "build_s": 93.5,
+   "disk_mb": 126.1,
+   "linked_mb": 39.3,
+   "peak_memory_mb": 1223.4
+  },
+  {
+   "station": "s003-kerber-land-ol-trafo",
+   "customers": 27,
+   "buses": 29,
+   "status": "ready",
+   "quick": false,
+   "compute_s": 63.3,
+   "profiles_s": 1.4,
+   "build_s": 67.4,
+   "disk_mb": 108.4,
+   "linked_mb": 39.3,
+   "peak_memory_mb": 1182.8
+  }
+ ]
+}

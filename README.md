@@ -1,15 +1,38 @@
 # Kapacitet+
 
-How much new solar and new load a low-voltage network takes, hour by hour, and a quick answer to
-each connection request against it. Kapacitet+ runs every hour of eleven weather years through the
-network's own model, checks the hours that come close to a limit with a full nonlinear power flow,
-and sets what it finds beside the worst-case static study a DSO uses today.
+Kapacitet+ does two jobs a distribution system operator (DSO) otherwise does by hand, each with its
+method written down: it publishes how much new solar and new load each substation's low-voltage
+network takes, run after run, and it answers each connection request against that. Behind both is
+one study: every hour of eleven weather years run through the network's own model, the hours that
+come close to a limit checked with a full nonlinear power flow, and the result set beside the
+worst-case static study a DSO uses today. The gain in capacity that study finds is measured on each
+network and depends on the static method it is set against; the time the two jobs take is measured
+too ([What it saves a DSO](#what-it-saves-a-dso)).
 
 The reference network is **Smedslätten, Bromma (Stockholm, SE3)**: 120 real villas around a
 substation that OpenStreetMap maps at Smedslättsvägen 71A. Buildings, streets, weather, prices
 and national volumes are real data; the cables, the transformer and household behaviour are
 modelled, and the interface labels which is which on every screen. A DSO's own network comes in
 as four CSV tables or as CGMES ([Running it on someone else's network](#running-it-on-someone-elses-network)).
+
+## What it saves a DSO
+
+What a small DSO buys is not doing two jobs by hand: the publication of each substation's free
+capacity, run after run, and the study behind each connection request, each with the method
+written down. The program's own times, measured with `tools/timings.py` on the reference network
+(120 houses, 11 weather years) on a laptop with 12 logical cores and 16 GB of memory and nothing
+else computing, the median of three runs ([docs/timings.json](docs/timings.json)):
+
+| The answer | The program's time |
+|---|---|
+| A connection request (10 kWp of solar, an 11 kW charger and a heat pump at the house furthest from the substation), checked at both ends of the MV band, the reference year verified hour by hour | 0.9 s |
+| The same request verified in all 11 weather years, as its approval in the queue is | 4.2 s |
+| A new connection point at the substation's busbar (30 kW of solar, 22 kW of load) | 28 s |
+| The capacity report as a PDF | 0.5 s |
+| One substation of 26–27 customers built in full for a quarter's publication, in its own process; collecting and publishing the run take 2 s more ([docs/study-scale.md](docs/study-scale.md)) | 67–96 s |
+
+How long the same answers take by hand today is what the interviews with DSOs are to measure; no
+figure for it is given here until they have.
 
 ## What it does with a DSO's network
 
@@ -29,18 +52,44 @@ as four CSV tables or as CGMES ([Running it on someone else's network](#running-
   and nobody added, plus what the queue has approved; a network without records, like the reference
   one, has only the planning situation, the street filled to the static study's limit, and the
   screen calls it that.
+- **A new connection point.** A house on an empty plot, a garage, a charging point or a small solar
+  farm on a new service cable from a cabinet or from the substation's busbar (*Study > New
+  connection point…*): the largest production and the largest load every hour of the record takes,
+  at both ends of the MV band, what the static study says, and, above what every hour takes, the
+  hours and the energy a connection with conditions would be held back in each weather year. That
+  is the figure whoever connects needs before an agreement is signed.
 - **The DSO's own criteria, and a run from the app.** The static method a DSO already trusts (its
   solar factor, its summer load, its limits on loading and voltage rise) is stated in *Study
   criteria…*; *Study > Run* computes the project again with it, in a process of its own with its
   progress on screen, and every computation is kept as a case with what it was computed with.
+- **The DSO's options of a study.** What a planner otherwise assumes by hand is an input: the
+  conductor temperature the cables are taken at, a power factor required of new inverters, brief
+  overloads of the transformer and the cables (hours a year, up to what share), the static study's
+  consumption by Velander with the DSO's own constants, and the margin under the lower voltage
+  limit, measured at each connection point from the households' load inside the hour (the default)
+  or fixed. The sensitivity shows what each gives on the network, and the Capacity screen's
+  *Without building* region the settings a DSO decides alone: the inverters' power factor, brief
+  overloads and timers that spread the night charging, with the sign the network gives.
+- **Its own decisions set against the study.** A CSV of the DSO's recent decisions on connection
+  requests is assessed case by case as a request is today (*Results > The DSO's recent
+  decisions…*), and where the DSO and the hourly study agree and differ is listed and put in the
+  report.
 - **A report to file.** Each computation leaves a numbered PDF report, in Swedish and English: the
   network, the criteria with their basis, the capacity order by order, the transformer's year, the
   feeders, the most loaded sections, the consumption and the sensitivity
-  ([The capacity report](#the-capacity-report)).
+  ([The capacity report](#the-capacity-report)). A study's run and a request's record come as PDF
+  too, with the DSO's name and logo where it set them, and a kept report can be sealed in the
+  evidence chain.
 - **Many substations.** A study builds a DSO's stations, each in its own process, then collects,
   reviews, signs and publishes a quarter's run, from the start window or with `kapacitet study`
   ([A study of many stations](#a-study-of-many-stations)). Any substation opens as a project of its
   own, with its map, its feeders and its requests.
+- **Medium voltage, a first case.** Nothing in the power flow is low-voltage. `tools/mv_case.py`
+  builds pandapower's CIGRE medium-voltage benchmark (a 20 kV feeder behind a 25 MVA transformer,
+  synthetic loads) and assesses a 10 MW battery, a 2 MW charging hub and a 5 MW solar farm there as
+  new connection points ([docs/mv-first-case.md](docs/mv-first-case.md), synthetic and labelled so).
+  A medium-voltage project in the app is not built: the import contract and the screens stay
+  low-voltage.
 
 The dynamic operating envelopes, the Sweden screen, the 2030 scenarios and the applicant's portal
 stay in the code and are off unless an installation switches them on
@@ -51,39 +100,50 @@ stay in the code and are off unless an installation switches them on
 
 Median over 20 seeded adoption orders and 11 weather years (2015–2025), transformer 0.4 MVA. Each
 capacity is the lower of the two ends of the planning band of the MV voltage, 0.98 and 1.06 pu; on
-this network the high end binds in all 20 orders, on voltage.
+this network the low end binds in 11 orders and the high end in 9. In the order the screens show,
+the next house would take the transformer to 100.7 % in one hour of 2017, at the low end. The
+network is the one the builder lays with each feeder's head fuse sized to clear a fault at its far
+end; two long feeders take a heavier cable for it (`kapacitet design`).
 
 | Method | Solar connected | Houses |
 |---|---|---|
-| Static study, worst case | **291 kW AC** (P10–P90 200–342) | 37 |
-| Real hours, no control (every hour of 11 years within limits) | 414 kW (341–463) | 51 |
+| Static study, worst case | **371 kW AC** (P10–P90 310–404) | 46 |
+| Real hours, no control (every hour of 11 years within limits) | 538 kW (462–546) | 64.5 |
 
-The hourly study connects **42 % more solar** than the static study in the median adoption order,
-and from 21 % to 123 % across the 20 orders, firm and without any control, because it checks the
+The hourly study connects **40 % more solar** than the static study in the median adoption order,
+and from 31 % to 68 % across the 20 orders, firm and without any control, because it checks the
 hours the network really has instead of one worst case built from the strongest sun and the lowest
 load.
 
 That gain is measured against a static study that counts every system at its full AC rating at
 once. A DSO whose own method already allows for coincidence will see less: in the order the
-sensitivity is run on, the gain is 34 %, and it falls to 28 % with solar at 0.9 × its rating in
-the static study and to 2 % at 0.8 (`tornado.json`). The model's own solar peaks at 86 % of the
-fleet's AC rating in the eleven years (`validation.json`), so a static factor of 0.8 leaves almost
-nothing for an hourly study to add here. *Study criteria…* states a DSO's own static method, and
-the comparison is then made against that one.
+sensitivity is run on, the gain is 39 %, and it falls to 35 % with solar at 0.9 × its rating in
+the static study and to 14 % at 0.8 (`tornado.json`). The model's own solar peaks at 86 % of the
+fleet's AC rating in the eleven years (`validation.json`): a static method that counts solar near
+that share leaves less for an hourly study to add. *Study criteria…* states a DSO's own static
+method, and the comparison is then made against that one.
+
+Two settings a DSO decides alone are computed on the same network (*Without building* on the
+Capacity screen). New inverters absorbing reactive power at cos φ 0.95 move the hourly study of the
+sensitivity's order from 511 to 498 kW: the voltage at the high end of the band is relieved, and the
+low end, where the transformer carries the reactive power as well, binds instead. Admitting brief
+overloads of the transformer, 10 or 50 hours a year up to 120 %, changes nothing in that order,
+where the voltage binds. Timers that start the cars at night are the table below: the same
+chargers, another count.
 
 | New 11 kW home chargers, by how the new cars charge | Fit before an hour breaks a limit |
 |---|---|
 | Static convention: every new charger at 11 kW in every hour | 2 |
-| Uncontrolled: each car starts when it is plugged in | 20 (P10–P90 14.9–29.1) |
-| Timers that follow the night price: every car starts at 01:00 | 32 (29.9–34.0) |
-| Timers spread over the night: each car starts between 23:00 and 03:00 | 82.5 (73.9–86.1) |
+| Uncontrolled: each car starts when it is plugged in | 21.5 (P10–P90 14.9–29.1) |
+| Timers that follow the night price: every car starts at 01:00 | 31.5 (28.8–34.0) |
+| Timers spread over the night: each car starts between 23:00 and 03:00 | 82 (73.0–86.1) |
 
 The same street, the same charger and the same energy per car: what moves the count is when the
 cars start, so the capacity for new consumption is published per charging rule, not as one figure
 (`consumption.json`; every count is solved on every hour of the record, at the low end of the MV
 band). The night rows are optimistic: the synthetic households draw 33 % of their mean load at
 night where the area's measured profile draws 74 %. New heat pumps, each sized to its house's heat
-demand: 6 (P10–P90 5–8).
+demand: 7 (P10–P90 6–8).
 
 Every number above is computed by this repository — nothing in the interface is typed in by hand.
 
@@ -106,18 +166,18 @@ beyond the static limit together (**aggregate**) or for each one (**per installa
 | Method, at 1.00 pu | Solar connected | Houses |
 |---|---|---|
 | Static study, worst case, at 1.00 pu | 413 kW (405–415) | 50 |
-| Static study + fixed export cap at 3 % curtailment | 415 kW | 51 |
-| Real hours, no control, at 1.00 pu | 554 kW (547–561) | 67 |
-| Envelopes issued the day before, no forecast, 3 % aggregate | 516 kW (507–531) | 63 |
-| Envelopes with perfect foresight, 3 % per installation | 659 kW (647–666) | 80 |
+| Static study + fixed export cap at 3 % curtailment | 414 kW | 50.5 |
+| Real hours, no control, at 1.00 pu | 553 kW (547–560) | 67 |
+| Envelopes issued the day before, no forecast, 3 % aggregate | 512 kW (507–531) | 63 |
+| Envelopes with perfect foresight, 3 % per installation | 658 kW (647–665) | 80 |
 | **Envelopes with perfect foresight, 3 % aggregate** | **707 kW** (699–713) | 86 |
 
-So what can be issued today, the day before, is **516 kW**, less than the **554 kW** the hourly
+So what can be issued today, the day before, is **512 kW**, less than the **553 kW** the hourly
 study connects with no control at all. With perfect foresight the same grid carries up to
 **707 kW**, **1.7×** the static figure at that voltage, and the customers who join beyond the
-static limit lose about **2–3 %** of their annual solar energy; the step from 554 to 707 kW is
+static limit lose about **2–3 %** of their annual solar energy; the step from 553 to 707 kW is
 what a forecast would have to buy. Without any control, the same 85 systems would push the
-transformer above its rating in **122 hours** of 2025.
+transformer above its rating in **124 hours** of 2025.
 
 The 3 % threshold is an anchor, not an invention: German EnWG §11(2) *Spitzenkappung* lets a
 DSO plan with up to 3 % of the annual energy of each installation curtailed. The headline holds
@@ -132,20 +192,21 @@ Three findings worth a sentence each:
 
 - **Which limit binds depends on the MV voltage.** With 1.00 pu at the substation (an
   assumption, not a measurement) and no control, the transformer binds and voltages stay at
-  1.044 pu (limit 1.10); at 1.06 pu the voltage binds first, in all 20 adoption orders, which is
-  why the reference figures are taken over the band. The band is also published as a sensitivity
+  1.044 pu (limit 1.10); over the planning band the low end binds in 11 adoption orders and the
+  high end in 9, which is why the reference figures are taken over the band. The band is also
+  published as a sensitivity
   of the envelopes (`mv_band.json`; the envelopes stay at 1.00 pu): at its low end the
-  published envelopes would overload the transformer in 26 hours (to 101.7 %), at its high end
-  voltage binds in 213 hours. A measured MV voltage is the first thing to ask a DSO for.
+  published envelopes would overload the transformer in 27 hours (to 101.8 %), at its high end
+  voltage binds in 188 hours. A measured MV voltage is the first thing to ask a DSO for.
 - **Envelopes with perfect foresight beat reinforcement on the same asset.** 0.4 MVA with
   envelopes (707 kW, the perfect-foresight planning figure) carries more than a 0.63 MVA
-  transformer studied statically (653 kW, sensitivity run, both at 1.00 pu). At Ei's standard
+  transformer studied statically (612 kW, sensitivity run, both at 1.00 pu). At Ei's standard
   costs that transformer alone costs 156–209 kSEK, as much as 71–96 years of the curtailment the
   envelopes impose, valued at spot prices. Issued the day before, the same deployment curtails far
   more (below), so the comparison is a planning figure, and the screen says so.
 - **Fairness is free in this network.** Max-min, pro-rata, proportional-fair and max-total all
   curtail the same total energy (1.85 % in the showcase year) because one shared constraint
-  binds; they only differ in *who* is curtailed (Jain index 0.61 → 0.86).
+  binds; they only differ in *who* is curtailed (Jain index 0.60 → 0.96).
 
 ## Run it in the browser (GitHub Codespaces)
 
@@ -624,6 +685,12 @@ typically in about a second.
 | Capacity maps (Svk, Vattenfall, Ellevio) | linked and cited only, never scraped | — |
 | LV cables, cabinets, transformer, fuses, household/EV/heat-pump behaviour | modelled here | synthetic, labelled in the UI |
 
+The maps' background is asked of OpenFreeMap unless the installation names its own style
+(`KAPACITET_MAP_TILES=<light style URL>|<dark style URL>`, with its credit in
+`KAPACITET_MAP_ATTRIBUTION`) or none (`KAPACITET_MAP_TILES=off`), so a DSO decides which server learns
+what its planners look at; *View > Map background* turns it off for one person. Without a background
+the modelled layers draw on a plain ground ([docs/deployment.md](docs/deployment.md)).
+
 Model inputs live in `config/assumptions.toml`, each with a value, unit, label,
 tag and source; the Method screen shows them all with links, and the tests fail if any of them
 loses its source.
@@ -699,6 +766,15 @@ computes nothing: every figure is read from `data/processed/results/`, the year'
 `report_data.json`, which the hourly deployment writes. It is a draft until a person signs it; the
 block of signatures is on its first page. No native speaker has reviewed the Swedish, and the
 report says so.
+
+The same document model gives a study's run (`kapacitet report --study <dir> --run <run> --format pdf`,
+or its link in the study's view) and a request's record (`GET /api/v1/requests/{id}/record.pdf`,
+*Record (PDF)* under the answer). The reports kept with a project are in the project tree, under
+*Reports*; *Seal the report* in *Study cases…* seals a kept one in the evidence chain by its hash, with
+who did it and when (`POST /api/v1/reports/{number}/seal`). Where the DSO has set its name and logo
+(the settings' `brand_name` and logo), they head every page. The PDF carries the metadata of PDF/A-2b
+(an sRGB output intent and the XMP identification); it has not been checked with a PDF/A validator,
+so do not file it as PDF/A before checking it.
 
 ## Running it on someone else's network
 
@@ -1127,7 +1203,7 @@ hour needed limiting at all. The deployment itself was sized with perfect foresi
 screens say so on the day-ahead basis.
 
 On the reference year the day-ahead envelope keeps the grid inside its limits in every hour but
-curtails 23.1 % of the non-firm export instead of 2.46 %, in 1 224 hours of which only 122 needed
+curtails 23.1 % of the non-firm export instead of 2.46 %, in 1 228 hours of which only 124 needed
 it: the price of issuing against a bound that dominates the real day, and a reason to say so in the filing rather than
 call it a last resort.
 
@@ -1220,7 +1296,7 @@ both texts on 12 November 2026); Ei's paper itself still cites the old one.
 can make, kept in its settings and sealed on change), **awaiting the DSO** (one of those statements
 not yet made: never met, but not shown as a failure of the model), **not met here**, or **does not
 apply**. On the day-ahead basis the model shows the capacity shortage, the terms and
-the annual report, and says plainly that limiting 1 224 hours where 122 needed it does not meet
+the annual report, and says plainly that limiting 1 228 hours where 124 needed it does not meet
 "only when the grid would otherwise be overloaded", nor "only once the market result shows an
 overload". `POST /api/v1/eipack/export` with `{basis, policy}` downloads the pack sealed with what
 it showed, with the same seal headers, receipt and `Idempotency-Key` as an issued schedule; reading
@@ -1346,7 +1422,7 @@ the Method screen):
   by T years is worth C(1 − (1+r)^−T) today; the envelopes cost the houses their curtailed energy,
   k a year, worth k·a(r, T) over the same years. With Ei's real rate for 2024–2027 (4.53 %) and
   its norm values at 2022 prices, deferring the transformer swap by one regulatory period (four
-  years, the DSO's `deferral_years`) is worth 18–26 kSEK after the curtailment, 2 184 SEK a year
+  years, the DSO's `deferral_years`) is worth 18–26 kSEK after the curtailment, 2 187 SEK a year
   at the spot prices of 2023–2025, the central years (not deflated); `range` gives each figure at
   the horizon over every weather year with prices. It pays at any horizon while the swap
   costs more than k/r, about 48 kSEK, and the swap's own norm cost is 156–209 kSEK. `at_rates`
@@ -1390,10 +1466,10 @@ On the published showcase deployment, 35 non-firm customers in 2025:
 
 | scheme | envelopes issued | limit violations | curtailed | % of export |
 |---|---|---|---|---|
-| static worst case, no envelope | – | 0 | 222 883 kWh | 93.32 |
-| day ahead, no forecast | 1 224 h | **0** | 55 247 kWh | 23.13 |
-| day ahead, yesterday's weather | 112 h | **97** | 3 003 kWh | 1.26 |
-| perfect foresight (published) | 122 h | 0 | 5 865 kWh | 2.46 |
+| static worst case, no envelope | – | 0 | 226 377 kWh | 94.79 |
+| day ahead, no forecast | 1 228 h | **0** | 55 251 kWh | 23.13 |
+| day ahead, yesterday's weather | 114 h | **100** | 3 003 kWh | 1.26 |
+| perfect foresight (published) | 124 h | 0 | 5 883 kWh | 2.46 |
 
 The persistence row is the instructive failure. It curtails *less* than the published
 envelopes and breaks the limits in 97 hours while doing it, because the failure mode is
@@ -1411,7 +1487,7 @@ at the same 3 % budget. `compute --stage extra` runs the published capacity sear
 against the day-ahead state over all 20 adoption orders and writes `foresight.json`, which
 the Method screen reads.
 
-Across the 20 orders the day-ahead search carries a median of 516 kW, against 554 kW for the
+Across the 20 orders the day-ahead search carries a median of 512 kW, against 553 kW for the
 hourly study with no control at all, 413 kW static and 707 kW with perfect foresight (all at
 1.00 pu), and in none of the orders does it carry more than the hourly study. What can be issued
 the day before from the day-ahead bound is less than an hourly study already allows; the step from
@@ -1467,10 +1543,10 @@ digest of their inputs.
 
 On the published data **the replica does not pass its scorecard**. With the quantile forecast,
 the headline variant, no hour goes above a limit, but it carries 534 kW against the hourly
-study's 554 kW (−3.6 %, where the scorecard asks for +15 %), and in the worst adoption order
-only 67 % of the agreements stay within 3 % per installation. Held to 3 % per installation it
-carries 511 kW (−7.8 %). The largest-past-change variant carries 521 kW (−6.0 %). Of the
-64 700 hours the forecast variant limits over the 20 orders and 11 years, 0 kept the grid inside
+study's 553 kW (−3.4 %, where the scorecard asks for +15 %), and in the worst adoption order
+only 65 % of the agreements stay within 3 % per installation. Held to 3 % per installation it
+carries 511 kW (−7.6 %). The largest-past-change variant carries 521 kW (−5.8 %). Of the
+65 925 hours the forecast variant limits over the 20 orders and 11 years, 0 kept the grid inside
 a limit. Its solar forecast is beaten in 1.03 % of the forecast customer-hours, twice the
 nominal 0.50 %. Re-issuing during the day brings the day-ahead figure part of the way back to the
 hourly study and no further: on this network, what can be issued connects less solar than an
@@ -1493,7 +1569,10 @@ the losses that hold at the peak), and has not been run again.
 
 Stated openly on the Method screen and repeated here: the published envelopes use perfect
 foresight (measured against a forecast-free alternative in the section above); the model is hourly while the
-Swedish voltage limit applies to 10-minute means (covered by a 1 % margin); **every published
+Swedish voltage limit applies to 10-minute means (covered on the upper limit by a 1 % margin, and on
+the lower by a margin measured at each connection point from the households' 10-minute load, from
+0.31 % to 0.83 % on the reference network, which leaves out a heat pump's cycling and a charger
+starting inside the hour); **every published
 number comes from the balanced three-phase model**, so single-phase unbalance is not in them
 (a request with a single-phase charger or inverter is checked on the unbalanced model, phase by
 phase, at the static study's worst hour, and a study's station figures get a three-phase check
@@ -1510,29 +1589,31 @@ DSO's compensation.
 Protection is checked by `compute --stage extra --only protection` (`engine/protection.py`, under a
 second): a single-phase fault at the weakest point of each feeder and at each house, at the minimum
 fault current (IEC 60909, pandapower `calc_sc`), must blow its fuse within 5 s (IEC 60364-4-41,
-411.3.2.3). Each feeder's head fuse is the largest gG rating its main cable allows (1.6·I_n within
-1.45·I_z, IEC 60364-4-43, 433.1), and the melting currents are the IEC 60269 gates (Enel GSCL004,
-table 7). On the reference grid every house's main fuse clears (lowest fault current 763 A), but 6 of
-the 11 feeders do not at their far end with a 200 A fuse: the synthetic design would need a smaller
-fuse or a heavier cable there. Cabinet fuses and what inverters add to a fault are not modelled.
+411.3.2.3). A feeder's head fuse is the one on record (`fuse_a` of the cable table) or, where there
+is none, the largest gG rating its main cable allows (1.6·I_n within 1.45·I_z, IEC 60364-4-43,
+433.1), and the melting currents are the IEC 60269 gates (Enel GSCL004, table 7). The builder lays
+each feeder in one cable and `kapacitet design` sizes its head fuse with it:
+the largest gG rating that protects the main cable and melts within the disconnection time at the
+feeder's far-end fault, a heavier main cable where no rating does both, and that fuse is then a limit
+of its feeder in every study. On the reference grid all 11 feeders and every house's main fuse
+clear in time (lowest fault current 799 A); two long feeders took the heavier cable. Cabinet fuses
+and what inverters add to a fault are not modelled.
 
 An unbalanced three-phase model now exists alongside the balanced one
 (`engine/powerflow3ph.py` and `engine/netmodel3ph.py`), validated against pandapower on the
 IEEE European Low Voltage Test Feeder. It does not drive the published results yet, but it
 has already been used to check them, and they hold: with the inverter sizes this model
 produces, a median of 7.0 kW AC, only 6 of the 120 villas fall below the 4.6 kVA
-single-phase infeed limit, so almost every connection is three-phase, voltage unbalance
-stays at 0.27 %, and the static hosting capacity is identical to the balanced answer, 45
-adopters and 402 kW on adoption order 0 (at 1.00 pu, where this check is run).
+single-phase infeed limit, so almost every connection is three-phase, and the static hosting
+capacity is identical to the balanced answer, 45 adopters and 402 kW on adoption order 0 (at
+1.00 pu, where this check is run).
 
 Where it does bite is a neighbourhood of small installations. Forcing every connection
-single-phase on the same grid: 43 adopters and 388 kW when the phases are spread evenly,
-and, when nobody keeps track of which phase each house went on, a median of 225 kW over 20
-random placements, anywhere between 125 and 375 kW (`compute --stage extra --only phases`
-writes `phases.json`). In the median placement 44 % of the static hosting capacity rides on a
-record the operator may not have. Under the same
-export pattern the balanced model sees 1 violating hour out of 300 where the unbalanced one
-sees 75.
+single-phase on the same grid: 41 adopters and 375 kW when the phases are spread evenly,
+and, when nobody keeps track of which phase each house went on, a median of 322 kW over 20
+random placements, anywhere between 149 and 388 kW (`compute --stage extra --only phases`
+writes `phases.json`). In the median placement 20 % of the static hosting capacity rides on a
+record the operator may not have.
 
 The newer parts carry their own limits. An **approval with an envelope** limits what a house
 exports, not what it uses of its own solar: in an hour where the earlier envelopes sit exactly at a

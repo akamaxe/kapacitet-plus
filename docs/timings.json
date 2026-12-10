@@ -1,0 +1,55 @@
+{
+ "what": "how long the program takes to answer, measured by tools/timings.py",
+ "at": "2026-12-10T18:29:08+00:00",
+ "machine": {
+  "system": "Windows",
+  "release": "11",
+  "processor": "Intel64 Family 6 Model 154 Stepping 3, GenuineIntel",
+  "cpus": 12,
+  "memory_gb": 15.7,
+  "python": "3.12.13"
+ },
+ "project": {
+  "customers": 120,
+  "weather_years": 11,
+  "situation": "static",
+  "mv_band_pu": [
+   0.98,
+   1.06
+  ],
+  "request_cid": 118
+ },
+ "repeat": 3,
+ "cases": {
+  "request_live": {
+   "label": "A request (10 kWp of solar, an 11 kW charger, a heat pump) checked across the MV band, the reference year verified",
+   "median_s": 0.91,
+   "min_s": 0.85,
+   "max_s": 1.12,
+   "runs": 3
+  },
+  "request_all_years": {
+   "label": "The same request verified in all 11 weather years (what an approval verifies)",
+   "median_s": 4.22,
+   "min_s": 3.97,
+   "max_s": 6.0,
+   "runs": 3
+  },
+  "new_point": {
+   "label": "A new connection point at the substation's busbar (30 kW of solar, 22 kW of load)",
+   "median_s": 27.63,
+   "min_s": 26.81,
+   "max_s": 27.96,
+   "runs": 3
+  },
+  "report_pdf": {
+   "label": "The capacity report as a PDF, in Swedish",
+   "median_s": 0.52,
+   "min_s": 0.51,
+   "max_s": 0.57,
+   "runs": 3
+  }
+ },
+ "today_by_hand": null,
+ "today_note": "How long the same answers take by hand today is a question for the interviews with DSOs; no figure for it is written here."
+}
