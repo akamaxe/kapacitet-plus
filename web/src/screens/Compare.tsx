@@ -2,6 +2,8 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { AnswerStops, CapacityStops, heroStops } from "../components/AnswerStops";
 import { Deferral } from "../components/Business";
 import { ConsumptionRegion } from "../components/Consumption";
+import { LeversRegion } from "../components/Levers";
+import { levers, tornadoLevel } from "../lib/levers";
 import { PriceBasis, rangeParams } from "../components/PriceBasis";
 import { Chart } from "../components/LazyChart";
 import { axisStyle } from "../lib/chartStyle";
@@ -128,6 +130,7 @@ export default function Compare() {
   const sections: Section[] = [
     { id: "capacity", label: t("cmp.sec.capacity") },
     { id: "consumption", label: t("cmp.sec.consumption") },
+    ...(levers(H.tornado, H.consumption).length ? [{ id: "levers", label: t("cmp.sec.levers"), basis: sensBasis }] : []),
     { id: "verify", label: t("cmp.sec.verify") },
     ...(envelopes && S ? [{ id: "when", label: t("cmp.sec.when") }] : []),
     ...(envelopes ? [{ id: "fair", label: t("cmp.sec.fair") }] : []),
@@ -283,6 +286,7 @@ export default function Compare() {
 
         {/* ---------------------------------------------------------------- consumption */}
         <ConsumptionRegion c={H.consumption} />
+        <LeversRegion tornado={H.tornado} consumption={H.consumption} />
 
         {/* ---------------------------------------------------------------- verification */}
         <section className="region" id="verify">
@@ -513,7 +517,7 @@ export default function Compare() {
                   <tbody>
                     <tr><td>{t("tbl.base")}</td><td>–</td><td className="r">{f(H.tornado.base.static_kw)}</td><td className="r">{f(H.tornado.base.timeseries_kw)}</td>{envelopes && <td className="r">{f(H.tornado.base.doe_kw)}</td>}</tr>
                     {H.tornado.cases.map((c: any) => (
-                      <tr key={c.label + c.level}><td>{tornadoLabel(t, c)}</td><td>{tornadoLevel(t, c.level)}</td><td className="r">{f(c.static_kw)}</td><td className="r">{f(c.timeseries_kw)}</td>{envelopes && <td className="r">{f(c.doe_kw)}</td>}</tr>
+                      <tr key={c.label + c.level}><td>{tornadoLabel(t, c)}</td><td>{tornadoLevel(t, c.level, f)}</td><td className="r">{f(c.static_kw)}</td><td className="r">{f(c.timeseries_kw)}</td>{envelopes && <td className="r">{f(c.doe_kw)}</td>}</tr>
                     ))}
                   </tbody>
                 </table>
@@ -611,10 +615,6 @@ function tornadoLabel(t: (k: string) => string, c: { key: string; label: string 
   return s === `tor.${c.key}` ? c.label : s;
 }
 
-function tornadoLevel(t: (k: string) => string, level: string): string {
-  return level.replace("(no load)", t("tor.noLoad")).replace("(the year's)", t("tor.theYears"))
-    .replace("h/yr, up to", t("tor.hoursUpTo"));
-}
 
 function measureLabel(t: (k: string, v?: any) => string, k: string, z: number) {
   return k === "doe" ? t("m.doe", { z }) : t(`m.${k}`);
@@ -812,7 +812,7 @@ function tornadoOption(tk: Tokens, T: any, t: (k: string) => string, width: numb
   });
   const d = rng(key);
   const s = rng("static_kw");
-  const levels = (l: string) => groups[l].map((c) => `${tornadoLevel(t, c.level)}: ${t("m.static")} ${f(c.static_kw)} kW, ${name} ${f(c[key])} kW`).join("<br/>");
+  const levels = (l: string) => groups[l].map((c) => `${tornadoLevel(t, c.level, f)}: ${t("m.static")} ${f(c.static_kw)} kW, ${name} ${f(c[key])} kW`).join("<br/>");
   return {
     grid: { left: compact ? 116 : 250, right: compact ? 20 : 40, top: 10, bottom: 34 },
     xAxis: { type: "value", ...axisStyle(tk), name: "kW AC", nameLocation: "middle", nameGap: 24, min: 0 },

@@ -619,3 +619,37 @@ def test_the_consumption_section_shows_what_the_file_holds(results):
         n = c["nodal_kw"][basis]
         assert n["min"] <= n["p10"] <= n["median"] <= n["p90"] <= n["max"], basis
     assert len(c["nodal"]["timeseries_kw"]) == len(c["nodal"]["static_kw"]) == c["customers"]
+
+
+def test_what_a_setting_gives_reads_published_rows(results):
+    """The region "What a setting gives, without building anything" (web/src/components/Levers.tsx,
+    V6 of the review of 8-12-2026) shows the hourly study of the sensitivity's order with and without
+    each setting, and where the band binds: the sensitivity must hold those rows for the inverters'
+    power factor and the brief overloads, each searched over the MV band like the base case, and the
+    consumption study its counts by charging rule. A setting may take capacity away; nothing here
+    asks for a sign, only that the rows are there and coherent."""
+    try:
+        t = results("tornado")
+    except FileNotFoundError:
+        pytest.skip("no tornado.json (run: python -m kapacitet compute --stage extra --only tornado)")
+    from kapacitet.engine.hosting import band_ends
+
+    ends = {round(float(e), 4) for e in band_ends()}
+    assert t["base"]["timeseries_kw"] > 0 and t["base"]["binding_mv_pu"] in ends
+    rows = [c for c in t["cases"] if c["key"] in ("pv_pf", "overload")]
+    if not rows:
+        pytest.skip("tornado.json from before the DSO's options of a study (recompute the tornado stage)")
+    assert {c["key"] for c in rows} == {"pv_pf", "overload"}
+    for c in rows:
+        assert c["timeseries_kw"] > 0 and c["binding_mv_pu"] in ends, c
+        assert c["static_kw"] > 0, c
+    # the envelope search is computed at cos φ 1 only: a power factor case carries none
+    assert all("doe_kw" not in c for c in rows if c["key"] == "pv_pf")
+    try:
+        cons = results("consumption")
+    except FileNotFoundError:
+        return
+    keys = {s["key"]: s["adopters"]["median"] for s in (cons.get("ev_charging") or {}).get("scenarios", [])}
+    if keys:
+        assert {"on_arrival", "night_spread", "night_start"} <= set(keys)
+        assert all(v >= 0 for v in keys.values())

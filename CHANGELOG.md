@@ -8,6 +8,17 @@ Changes before 12 November 2026 are only in that history.
 
 ### Added
 
+- **What a setting gives, without building anything.** A region of its own on the Capacity screen
+  (`components/Levers.tsx`, `lib/levers.ts`) sets the hourly capacity of the sensitivity's order
+  with and without new inverters absorbing reactive power (cos φ 0.95 and 0.90) and with brief
+  overloads of the transformer admitted, with the end of the MV band that binds in each case, and
+  the chargers that fit with timers that start the cars at night against charging on arrival. Every
+  figure is read from `tornado.json` and `consumption.json`, with the data's own sign: on the
+  reference network the reactive setting lowers the capacity, because it relieves the voltage at
+  the high end of the band and the binding end moves to the low one, where the transformer carries
+  the reactive power too (the review's +21 % was measured at 1.06 pu alone). A sensitivity level is
+  now written with the reader's decimal sign (V6 of the review of 8 December).
+
 - **A first medium-voltage case, synthetic.** `tools/mv_case.py` builds pandapower's CIGRE
   medium-voltage benchmark (feeder 1: a 110/20 kV transformer of 25 MVA and ten 20 kV buses, radial)
   as a data folder (`grid/mv_example.py`), its points' hourly load a sum of the pool's households
