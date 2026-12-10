@@ -143,6 +143,7 @@ def test_a_sealed_report_is_signed_inside_where_the_installation_has_a_key(tmp_p
     client = TestClient(main.app)
     seal = client.post(f"/api/v1/reports/{number}/seal", json={}).json()["seal"]
     assert list(seal["signed"]) == ["kapacitetsrapport_sv.pdf"] and seal["signer"]["self_signed"] is True
+    assert seal["levels"] == {"kapacitetsrapport_sv.pdf": "B-B"}           # PAdES B-B: no time-stamping authority set
     got = client.get(f"/api/v1/reports/{number}/signed/kapacitetsrapport_sv.pdf")
     assert got.status_code == 200 and got.content.startswith(original)
     assert f"post {seal['seq']}".encode("utf-16-be").hex().upper().encode() in got.content

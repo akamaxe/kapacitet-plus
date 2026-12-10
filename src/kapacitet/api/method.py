@@ -168,7 +168,7 @@ def _signed_copies(number: str, folder, seal: dict) -> dict:
     when = dt.datetime.fromisoformat(str(seal["at"]).replace("Z", "+00:00")) if seal.get("at") else None
     who = seal.get("by") or "–"
     out_dir = paths.inside(paths.DATA / "requests" / SIGNED, number)
-    signed, errors = {}, {}
+    signed, levels, errors = {}, {}, {}
     for p in sorted(folder.glob("kapacitetsrapport_*.pdf")):
         sv = p.name.endswith("_sv.pdf")
         reason = (f"Förseglad i beviskedjan, post {seal['seq']}, av {who}" if sv
@@ -181,7 +181,10 @@ def _signed_copies(number: str, folder, seal: dict) -> dict:
         out_dir.mkdir(parents=True, exist_ok=True)
         write_bytes_atomic(out_dir / p.name, data)
         signed[p.name] = hashlib.sha256(data).hexdigest()
-    return {"signed": signed, "signer": sign.describe(s), **({"signed_error": errors} if errors else {})}
+        # PAdES B-B, or B-T where a time-stamping authority put its token in the signature
+        levels[p.name] = (sign.signature_of(data) or {}).get("level")
+    return {"signed": signed, "levels": levels, "signer": sign.describe(s),
+            **({"signed_error": errors} if errors else {})}
 
 
 @router.get("/reports/{number}/signed/{name}")

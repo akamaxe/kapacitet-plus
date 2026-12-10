@@ -24,14 +24,17 @@ Changes before 12 November 2026 are only in that history.
 
 - **A digital signature inside a report's PDF.** Sealing a kept report also signs each of its PDFs
   inside where the installation has a report signing key (`report/sign.py`): a signature field and a
-  detached CMS signature over the whole file but the signature itself (`adbe.pkcs7.detached`, PAdES
-  Basic in ETSI TS 102 778-2), added as an incremental update over the PDF/A file, the reason naming
+  detached CMS signature over the whole file but the signature itself, a PAdES baseline signature
+  (ETSI EN 319 142-1, `ETSI.CAdES.detached`) at level B-B, with signing-certificate-v2 and no signing
+  time in the CMS, written in DER with the standard library, and at level B-T where `KAPACITET_TSA_URL`
+  names a time-stamping authority (its RFC 3161 token inside the signature; the `timestamp` extra);
+  added as an incremental update over the PDF/A file, the reason naming
   the seal's entry and who sealed it (`GET /reports/{number}/signed/{file}`, *Signed PDF* in *Study
   cases…*). The key and certificate are the DSO's (`KAPACITET_REPORT_SIGN_KEY`, `_CERT`, `_CHAIN`,
   `_PASSWORD`) or a self-signed pair from `kapacitet seals report-cert`; `kapacitet report --format pdf
   --sign` signs from the command line. The tests verify every signature with openssl, a separate
-  implementation, and that a changed byte breaks it. Not done: PAdES B-B and a time stamp inside the
-  signature (phase 3 of the report, review of 8 December).
+  implementation, that a changed byte breaks it and that a B-T token verifies against the authority's
+  certificate. Not done: long-term validation data, B-LT (phase 3 of the report, review of 8 December).
 
 - **What a setting gives, without building anything.** A region of its own on the Capacity screen
   (`components/Levers.tsx`, `lib/levers.ts`) sets the hourly capacity of the sensitivity's order

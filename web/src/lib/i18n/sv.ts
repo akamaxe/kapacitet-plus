@@ -2650,6 +2650,7 @@ const sv: Dict = {
   "case.seal": "Försegla rapporten",
   "case.sealed": "Förseglad av {by}, {when} (rad {seq})",
   "case.signedSv": "Signerad PDF SV",
+  "case.signedLevel": "PAdES {level}: en grundsignatur enligt ETSI EN 319 142-1; B-T har en tidsstämpel från en tidsstämplingstjänst, B-B ingen.",
   "case.signedEn": "Signerad PDF EN",
   "case.signer": "När en rapport förseglas signeras även dess PDF-filer inuti, med certifikatet för {subject} (giltigt till {until}).",
   "case.signer.self": "När en rapport förseglas signeras även dess PDF-filer inuti, med ett självsignerat certifikat för {subject} (giltigt till {until}): en PDF-läsare visar att filen är oförändrad men att undertecknaren inte är betrodd.",

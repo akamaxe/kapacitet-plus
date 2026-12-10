@@ -2649,6 +2649,7 @@ const en: Dict = {
   "case.seal": "Seal this report",
   "case.sealed": "Sealed by {by}, {when} (line {seq})",
   "case.signedSv": "Signed PDF SV",
+  "case.signedLevel": "PAdES {level}: a baseline signature of ETSI EN 319 142-1; B-T carries a time stamp from a time-stamping authority, B-B none.",
   "case.signedEn": "Signed PDF EN",
   "case.signer": "Sealing a report also signs its PDFs inside, with the certificate of {subject} (valid until {until}).",
   "case.signer.self": "Sealing a report also signs its PDFs inside, with a self-signed certificate of {subject} (valid until {until}): a PDF reader shows the file as intact and the signer as not trusted.",

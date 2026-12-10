@@ -187,12 +187,15 @@ Rapporterna ligger också i projektträdet, under *Rapporter*. I *Studiefall* f�
 rapporten* en sparad rapport i beviskedjan med rapportens kontrollsumma, vem som gjorde det och när.
 Har installationen en nyckel för att signera rapporter signeras dessutom varje PDF-fil inuti, och
 *Signerad PDF* hämtar den: en PDF-läsare visar då signaturen och kontrollerar att filen är oförändrad.
+Signaturen är en PAdES-grundsignatur enligt ETSI EN 319 142-1, nivå B-B, och nivå B-T med en
+tidsstämpel inuti där `KAPACITET_TSA_URL` anger en tidsstämplingstjänst; *Studiefall* visar nivån för
+varje signerad fil.
 Nyckeln och certifikatet är nätbolagets egna (`KAPACITET_REPORT_SIGN_KEY` och
 `KAPACITET_REPORT_SIGN_CERT`), eller ett självsignerat par som `kapacitet seals report-cert --name
 "<nätbolaget>"` skapar; med ett självsignerat certifikat visar läsaren undertecknaren som inte betrodd.
 Har nätbolaget angett sitt namn och sin logotyp i inställningarna står de i rapportens sidhuvud.
-PDF-filen bär metadata för PDF/A-2b; den har inte kontrollerats med ett valideringsverktyg för PDF/A,
-så arkivera den inte som PDF/A utan att kontrollera den först.
+PDF-filen är PDF/A-2b: valideringsverktyget veraPDF godkänner alla slags rapporter, även en signerad
+och en med nätbolagets sidhuvud. Vilken del av PDF/A nätbolagets arkiv kräver får bekräftas med det.
 
 **Nätbolagets senaste beslut** (*Resultat > Nätbolagets senaste beslut…*) jämför programmet med
 er egen praxis. Lämna över en CSV med de anslutningsärenden ni har beslutat om på senare tid: kunden

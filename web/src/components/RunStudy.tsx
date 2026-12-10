@@ -221,7 +221,11 @@ interface Case {
   headline?: { static_kw: number | null; hourly_kw: number | null; chargers: number | null };
   /** the seal of the kept report: who sealed it and when (POST /reports/{number}/seal), and the PDFs
       signed inside where the installation has a report signing key (report/sign.py) */
-  seal?: { seq: number; digest: string; at: string; by: string; signed?: Record<string, string>; signed_error?: unknown };
+  seal?: {
+    seq: number; digest: string; at: string; by: string; signed?: Record<string, string>; signed_error?: unknown;
+    /** each signed copy's PAdES level: "B-B", or "B-T" with a time stamp inside its signature */
+    levels?: Record<string, string | null>;
+  };
 }
 
 /** Who signs the reports inside the PDF: the certificate's subject, and whether it is self-signed. */
@@ -304,8 +308,10 @@ export function CasesSheet({ titleId, onClose, onRun }: { titleId: string; onClo
                         {c.seal.signed && Object.keys(c.seal.signed).length > 0 && (
                           <span className="case-files">
                             {Object.keys(c.seal.signed).sort().reverse().map((name) => (
-                              <a key={name} href={`${API}/reports/${c.number}/signed/${name}`} download>
+                              <a key={name} href={`${API}/reports/${c.number}/signed/${name}`} download
+                                title={c.seal?.levels?.[name] ? t("case.signedLevel", { level: c.seal.levels[name] }) : undefined}>
                                 <Icon name="download" size={13} />{t(name.endsWith("_sv.pdf") ? "case.signedSv" : "case.signedEn")}
+                                {c.seal?.levels?.[name] ? ` · ${c.seal.levels[name]}` : null}
                               </a>
                             ))}
                           </span>

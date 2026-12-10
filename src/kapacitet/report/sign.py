@@ -4,34 +4,42 @@
 A kept report is sealed in the evidence chain by its hash (api/method.report_seals). This is the
 other half: a signature that a PDF reader shows and checks on its own, without the evidence chain. It
 is the PDF's own kind: a signature field and a signature dictionary with the filter Adobe.PPKLite and
-the sub-filter adbe.pkcs7.detached (ISO 32000-1, 12.8), the profile ETSI TS 102 778-2 calls PAdES
-Basic. It is written as one more incremental update of the file, so the report above it is still the
-same bytes, and its PDF/A-2b identification (report/pdfa.py) stays: the field's widget is printed,
-locked and of zero size, with an empty appearance of its own.
+the sub-filter ETSI.CAdES.detached, the PAdES baseline signature of ETSI EN 319 142-1 at level B-B, and
+at level B-T where a time-stamping authority is set (KAPACITET_TSA_URL). It is written as one more
+incremental update of the file, so the report above it is still the same bytes, and its PDF/A-2b
+identification (report/pdfa.py) stays: the field's widget is printed, locked and of zero size, with an
+empty appearance of its own.
 
-The signature itself is a detached CMS (PKCS #7) over the byte range, SHA-256, made by
-`cryptography`; the tests check it with openssl, a separate implementation. The key and the
-certificate are the DSO's (KAPACITET_REPORT_SIGN_KEY and KAPACITET_REPORT_SIGN_CERT, PEM, with
-KAPACITET_REPORT_SIGN_CHAIN for its issuers), or the installation's own beside the seal key
-(report_signing_key.pem and report_signing_cert.pem), never in a bundle, a manifest or the repository.
-`kapacitet seals report-cert --name "<the DSO>"` makes a self-signed one: a reader then shows the file
-intact and the signer as not trusted, which is what a self-signed certificate is.
+The signature itself is a detached CMS SignedData over the byte range, SHA-256, written here in DER with
+the standard library (cryptography signs; it has no builder for these attributes). Its signed attributes
+are those EN 319 122-1 asks of a CAdES baseline signature: the content type, the message digest and
+signing-certificate-v2 (RFC 5035: the signer's certificate by its hash, issuer and serial number), and no
+signing time, which PAdES keeps in the dictionary's /M. At level B-T an RFC 3161 token over the signature
+value is its unsigned signature-time-stamp attribute (kapacitet/tsa.py, the timestamp extra); where the
+authority cannot be reached the signature stays B-B and the log says so. The tests check the signature
+with openssl, a separate implementation. The key and the certificate are the DSO's
+(KAPACITET_REPORT_SIGN_KEY and KAPACITET_REPORT_SIGN_CERT, PEM, with KAPACITET_REPORT_SIGN_CHAIN for its
+issuers), or the installation's own beside the seal key (report_signing_key.pem and
+report_signing_cert.pem), never in a bundle, a manifest or the repository. `kapacitet seals report-cert
+--name "<the DSO>"` makes a self-signed one: a reader then shows the file intact and the signer as not
+trusted, which is what a self-signed certificate is.
 
-Not done: PAdES B-B (the ETSI.CAdES.detached sub-filter with the signing-certificate-v2 attribute;
-cryptography's builder writes a signing time and no such attribute), a time stamp inside the
-signature (the evidence chain holds an RFC 3161 token where KAPACITET_TSA_URL is set) and long-term
-validation data.
+Not done: long-term validation data (B-LT: the certificates' revocation status inside the file).
 """
 
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
+import logging
 import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
 
-CONTENTS_BYTES = 16384          # room for the CMS: a certificate chain of a few certificates fits
+log = logging.getLogger(__name__)
+
+CONTENTS_BYTES = 16384          # room for the CMS: a certificate chain of a few certificates, and a token, fit
 KEY_FILE = "report_signing_key.pem"
 CERT_FILE = "report_signing_cert.pem"
 _PLACE = b"/ByteRange [0 0000000000 0000000000 0000000000]"
@@ -151,13 +159,119 @@ def _cn(cert) -> str:
     return str(names[0].value) if names else cert.subject.rfc4514_string()
 
 
-def sign(data: bytes, reason: str, when: dt.datetime | None = None, location: str = "",
-         contact: str = "", s: Signer | None = None) -> bytes:
-    """`data` (a report PDF, after report/pdfa.make) with an invisible signature field on its first page
-    and the signature over the whole file but its own /Contents, as an incremental update."""
-    from cryptography.hazmat.primitives import hashes, serialization
-    from cryptography.hazmat.primitives.serialization import pkcs7
+# ------------------------------------------------------------------------------ the CMS, in DER
 
+OID_DATA = "1.2.840.113549.1.7.1"
+OID_SIGNED_DATA = "1.2.840.113549.1.7.2"
+OID_CONTENT_TYPE = "1.2.840.113549.1.9.3"
+OID_MESSAGE_DIGEST = "1.2.840.113549.1.9.4"
+OID_SIGNING_TIME = "1.2.840.113549.1.9.5"
+OID_SIGNING_CERTIFICATE_V2 = "1.2.840.113549.1.9.16.2.47"
+OID_SIGNATURE_TIME_STAMP = "1.2.840.113549.1.9.16.2.14"
+OID_SHA256 = "2.16.840.1.101.3.4.2.1"
+OID_ECDSA_SHA256 = "1.2.840.10045.4.3.2"
+OID_RSA_SHA256 = "1.2.840.113549.1.1.11"
+
+
+def _tlv(tag: int, body: bytes) -> bytes:
+    n = len(body)
+    if n < 0x80:
+        return bytes([tag, n]) + body
+    size = n.to_bytes((n.bit_length() + 7) // 8, "big")
+    return bytes([tag, 0x80 | len(size)]) + size + body
+
+
+def _seq(*items: bytes) -> bytes:
+    return _tlv(0x30, b"".join(items))
+
+
+def _set(*items: bytes) -> bytes:
+    """A SET OF in DER: its elements in the order of their encodings (X.690, 11.6)."""
+    return _tlv(0x31, b"".join(sorted(items)))
+
+
+def _oid(dotted: str) -> bytes:
+    parts = [int(x) for x in dotted.split(".")]
+    body = bytearray([40 * parts[0] + parts[1]])
+    for p in parts[2:]:
+        chunk = [p & 0x7F]
+        p >>= 7
+        while p:
+            chunk.append(0x80 | (p & 0x7F))
+            p >>= 7
+        body.extend(reversed(chunk))
+    return _tlv(0x06, bytes(body))
+
+
+def _int(v: int) -> bytes:
+    return _tlv(0x02, v.to_bytes(max(1, (v.bit_length() + 8) // 8), "big", signed=True))
+
+
+def _octets(b: bytes) -> bytes:
+    return _tlv(0x04, b)
+
+
+def _attribute(oid: str, value: bytes) -> bytes:
+    return _seq(_oid(oid), _set(value))
+
+
+def _implicit(tag: int, element: bytes) -> bytes:
+    """`element` (a SET or a SEQUENCE) with its universal tag replaced by the context tag `tag`."""
+    return bytes([tag]) + element[1:]
+
+
+def _signature_value(key, to_sign: bytes) -> tuple[bytes, bytes]:
+    """The signature over `to_sign` and its algorithm identifier, for an EC or an RSA key."""
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import ec, padding, rsa
+
+    if isinstance(key, ec.EllipticCurvePrivateKey):
+        return key.sign(to_sign, ec.ECDSA(hashes.SHA256())), _seq(_oid(OID_ECDSA_SHA256))
+    if isinstance(key, rsa.RSAPrivateKey):
+        return key.sign(to_sign, padding.PKCS1v15(), hashes.SHA256()), _seq(_oid(OID_RSA_SHA256), b"\x05\x00")
+    raise SignError(f"a report is signed with an EC or an RSA key, not {type(key).__name__}")
+
+
+def cades(signed: bytes, s: Signer, timestamp: bool | None = None) -> bytes:
+    """A detached CAdES baseline signature over `signed` (CMS SignedData, DER): signed attributes content
+    type, message digest and signing-certificate-v2, no signing time; with `timestamp` (by default where
+    KAPACITET_TSA_URL is set) an RFC 3161 token over the signature value as its signature-time-stamp."""
+    from cryptography.hazmat.primitives import serialization
+
+    der = s.cert.public_bytes(serialization.Encoding.DER)
+    issuer = s.cert.issuer.public_bytes()
+    serial = s.cert.serial_number
+    sha256 = _seq(_oid(OID_SHA256))                        # RFC 5754: the parameters absent
+    # ESSCertIDv2 (RFC 5035): the hash algorithm is SHA-256, its default, so it is left out; the issuer
+    # as a GeneralName's directoryName ([4], explicit, as a Name is a CHOICE) with the serial number
+    issuer_serial = _seq(_seq(_tlv(0xA4, issuer)), _int(serial))
+    signing_certificate = _seq(_seq(_seq(_octets(hashlib.sha256(der).digest()), issuer_serial)))
+    attrs = _set(_attribute(OID_CONTENT_TYPE, _oid(OID_DATA)),
+                 _attribute(OID_MESSAGE_DIGEST, _octets(hashlib.sha256(signed).digest())),
+                 _attribute(OID_SIGNING_CERTIFICATE_V2, signing_certificate))
+    value, algorithm = _signature_value(s.key, attrs)      # over the attributes' SET OF, in DER
+    unsigned = b""
+    if timestamp if timestamp is not None else bool(os.environ.get("KAPACITET_TSA_URL")):
+        from .. import tsa
+
+        try:
+            token = tsa.request(hashlib.sha256(value).digest())
+            unsigned = _implicit(0xA1, _set(_attribute(OID_SIGNATURE_TIME_STAMP, token)))
+        except tsa.TimestampError as exc:
+            log.warning("the report's signature has no time stamp (PAdES B-B, not B-T): %s", exc)
+    signer_info = _seq(_int(1), _seq(issuer, _int(serial)), sha256, _implicit(0xA0, attrs), algorithm,
+                       _octets(value), unsigned)
+    certificates = [der] + [c.public_bytes(serialization.Encoding.DER) for c in s.chain]
+    signed_data = _seq(_int(1), _set(sha256), _seq(_oid(OID_DATA)), _implicit(0xA0, _set(*certificates)),
+                       _set(signer_info))
+    return _seq(_oid(OID_SIGNED_DATA), _tlv(0xA0, signed_data))
+
+
+def sign(data: bytes, reason: str, when: dt.datetime | None = None, location: str = "",
+         contact: str = "", s: Signer | None = None, timestamp: bool | None = None) -> bytes:
+    """`data` (a report PDF, after report/pdfa.make) with an invisible signature field on its first page
+    and the signature over the whole file but its own /Contents, as an incremental update: PAdES B-B,
+    or B-T with a time stamp (`timestamp`; by default where KAPACITET_TSA_URL is set)."""
     s = s if s is not None else signer()
     if s is None:
         raise SignError("no report signing key: set KAPACITET_REPORT_SIGN_KEY and _CERT, or run "
@@ -189,7 +303,7 @@ def sign(data: bytes, reason: str, when: dt.datetime | None = None, location: st
     if not (page.startswith(b"<<") and page.endswith(b">>")) or b"/Annots" in page:
         raise SignError("the first page is not a plain dictionary without annotations")
     n_sig, n_widget, n_ap = size, size + 1, size + 2
-    sig = (b"<< /Type /Sig /Filter /Adobe.PPKLite /SubFilter /adbe.pkcs7.detached " + _PLACE
+    sig = (b"<< /Type /Sig /Filter /Adobe.PPKLite /SubFilter /ETSI.CAdES.detached " + _PLACE
            + b" /Contents <" + b"0" * (2 * CONTENTS_BYTES) + b"> /M " + _date(when)
            + b" /Name " + _text(_cn(s.cert)) + b" /Reason " + _text(reason)
            + (b" /Location " + _text(location) if location else b"")
@@ -228,11 +342,7 @@ def sign(data: bytes, reason: str, when: dt.datetime | None = None, location: st
         raise SignError("the file is too large for the byte range's room")
     out[at:at + len(_PLACE)] = ranges.ljust(len(_PLACE), b" ")
     signed = bytes(out[:lt]) + bytes(out[gt + 1:])
-    builder = pkcs7.PKCS7SignatureBuilder().set_data(signed).add_signer(s.cert, s.key, hashes.SHA256())
-    for c in s.chain:
-        builder = builder.add_certificate(c)
-    cms = builder.sign(serialization.Encoding.DER, [pkcs7.PKCS7Options.DetachedSignature,
-                                                    pkcs7.PKCS7Options.Binary, pkcs7.PKCS7Options.NoCapabilities])
+    cms = cades(signed, s, timestamp)
     hexed = cms.hex().upper().encode("ascii")
     if len(hexed) > 2 * CONTENTS_BYTES:
         raise SignError(f"the signature takes {len(cms)} bytes, more than the {CONTENTS_BYTES} kept for it")
@@ -262,5 +372,11 @@ def signature_of(data: bytes) -> dict | None:
     a, b, c = (int(m.group(i)) for i in (1, 2, 3))
     cms = _der(bytes.fromhex(m.group(4).decode("ascii")))
     covers = data[a:a + 1] == b"<" and data[b - 1:b] == b">" and b + c == len(data) and m.start(4) == a + 1
+    sub = re.findall(rb"/SubFilter /([A-Za-z0-9.]+)", data[:a])
+    # the level, by what the CMS carries: a signature-time-stamp attribute is B-T, signing-certificate-v2
+    # without it B-B (the identifiers' DER is not met elsewhere in a signature)
+    level = ("B-T" if _oid(OID_SIGNATURE_TIME_STAMP) in cms else
+             "B-B" if _oid(OID_SIGNING_CERTIFICATE_V2) in cms else None)
     return {"byte_range": [0, a, b, c], "covers_file": bool(covers), "cms": cms,
-            "signed": data[:a] + data[b:b + c]}
+            "signed": data[:a] + data[b:b + c], "sub_filter": sub[-1].decode("ascii") if sub else None,
+            "level": level}
