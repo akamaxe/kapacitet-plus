@@ -24,6 +24,11 @@ feeder. The peak needs the profiles, so the step runs after them (`kapacitet des
 `kapacitet all`); before them it uses the builder's Velander peak of the feeder's households.
 
 Only for a network this package built: an imported network keeps the DSO's cables and fuses.
+
+The design starts from the network as the builder laid it, so running it again gives the same
+network and the same record: grid/design.json keeps the cable of every main section as it was built
+(`built_sections`), and a second run lays it back before it sizes anything. A network with fuses on
+record and no such record was designed elsewhere, or by hand, and is refused.
 """
 
 from __future__ import annotations
@@ -101,6 +106,43 @@ def _lay(net, idx: list[int], name: str, cable: dict) -> None:
     net.line.loc[idx, "std_type"] = name
 
 
+def cable_data(net, name: str) -> dict:
+    """A cable type's electrical data by name: pandapower's standard library, or the Swedish
+    catalogue (config/cable_types_se.toml)."""
+    from ..importer.cables import catalogue
+
+    if name in pp.available_std_types(net, "line").index:
+        row = pp.load_std_type(net, name, "line")
+        return {k: float(row[k]) for k in ("r_ohm_per_km", "x_ohm_per_km", "c_nf_per_km", "max_i_ka")}
+    cables = catalogue()
+    if name in cables:
+        return cables[name]
+    raise ValueError(f"cable type {name!r} is neither a pandapower standard type nor in config/cable_types_se.toml")
+
+
+def built_sections(net, lines: pd.DataFrame) -> list[dict]:
+    """Every main section's cable as it stands, for the record: what a later run lays back."""
+    main = lines[lines["kind"] == "main"]
+    return [{"line": int(li), "std_type": str(net.line.loc[int(li), "std_type"])} for li in main["line"]]
+
+
+def restore_built(net, lines: pd.DataFrame, record: dict) -> pd.DataFrame:
+    """Lay every main section back in the cable it was built with (`built_sections` of an earlier
+    design's record), in `net` and in the cable table, which comes back without its fuses."""
+    lines = lines.drop(columns=["fuse_a"]) if "fuse_a" in lines.columns else lines.copy()
+    sections = record.get("built_sections")
+    if not sections:
+        raise ValueError("grid/design.json does not say how the network was built (built_sections): build the "
+                         "network again (kapacitet build) before designing it")
+    by_type: dict[str, list[int]] = {}
+    for s in sections:
+        by_type.setdefault(str(s["std_type"]), []).append(int(s["line"]))
+    for name, idx in by_type.items():
+        _lay(net, idx, name, cable_data(net, name))
+        lines.loc[lines["line"].isin(idx), "std_type"] = name
+    return lines
+
+
 def design(net, lines: pd.DataFrame, peaks: dict[int, float], peak_basis: str) -> tuple[pd.DataFrame, list[dict]]:
     """The designed network: `net` is changed in place where a feeder's cable is, and the cable table
     comes back with `fuse_a` on every head section and the new `std_type` of an upgraded feeder; the
@@ -139,7 +181,8 @@ def design(net, lines: pd.DataFrame, peaks: dict[int, float], peak_basis: str) -
             return protection.clearing_fuse(rated(), ik, ratings, imax, conv, over), ik, rated()
 
         fuse, ik, i_z = choose()
-        cable, upgraded = ", ".join(sorted(set(first["std_type"].astype(str)))), False
+        built = ", ".join(sorted(set(first["std_type"].astype(str))))
+        cable, upgraded = built, False
         if fuse is None or fuse < need:
             for name in upgrades:
                 _lay(net, idx, name, cables[name])
@@ -159,7 +202,7 @@ def design(net, lines: pd.DataFrame, peaks: dict[int, float], peak_basis: str) -
         if fuse is not None:
             lines.loc[lines["line"] == heads[0], "fuse_a"] = float(fuse)
         gate = protection.gate_5s(fuse, ratings, imax)[0] if fuse is not None else None
-        decided.append({"feeder": f, "cable": cable, "upgraded": upgraded, "i_z_a": round(i_z, 1),
+        decided.append({"feeder": f, "built_cable": built, "cable": cable, "upgraded": upgraded, "i_z_a": round(i_z, 1),
                         "fuse_a": fuse, "ik1_min_a": round(ik, 1), "gate_5s_a": gate,
                         "clears": bool(gate is not None and ik >= gate),
                         "peak_a": round(peaks[f], 1), "peak_basis": peak_basis, "needed_a": round(need, 1),
@@ -175,8 +218,18 @@ def design_and_save() -> dict:
 
     net = safe_load_net()
     buses, lines, cust = load_tables()
-    if "fuse_a" in lines.columns:
+    earlier = processed("grid", FILE)
+    if earlier.is_file():
+        # designed before: back to the builder's cables, so the design sizes the same network again
+        lines = restore_built(net, lines, json.loads(earlier.read_text(encoding="utf-8")))
+        pp.to_json(net, str(processed("grid", "net.json")))
+    elif "fuse_a" in lines.columns and lines["fuse_a"].notna().any():
+        raise ValueError("this network already has fuses on its cable table and no design record (grid/design.json): "
+                         "its fuses were set elsewhere, and the design is for a network as the builder laid it "
+                         "(kapacitet build, then kapacitet design)")
+    elif "fuse_a" in lines.columns:
         lines = lines.drop(columns=["fuse_a"])
+    built = built_sections(net, lines)
     busbar = int(net.trafo["lv_bus"].iloc[0])
     head = {int(r.feeder): int(r.line) for r in lines[lines["kind"] == "main"].itertuples()
             if int(r.from_bus) == busbar}
@@ -194,6 +247,7 @@ def design_and_save() -> dict:
                     "utilisation": float(A("cable_design_utilisation")),
                     "upgrade_types": [str(t) for t in A("main_cable_upgrade_types")], "peak_basis": basis},
            "feeders": decided,
+           "built_sections": built,
            "summary": {"feeders": len(decided), "clear": sum(d["clears"] for d in decided),
                        "carry_peak": sum(d["carries_peak"] for d in decided),
                        "upgraded": sum(d["upgraded"] for d in decided)}}

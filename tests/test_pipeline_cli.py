@@ -30,6 +30,23 @@ def calls(monkeypatch):
     return seen
 
 
+def test_every_step_all_runs_is_replaced_here():
+    """`all` runs its steps against the data folder in use, which is the reference network's when the
+    suite runs with data: a step the fixture does not replace runs for real there. The design step
+    once did, and wrote a protection design into data/processed/grid before anyone asked for it."""
+    import ast
+    import inspect
+    import textwrap
+
+    tree = ast.parse(textwrap.dedent(inspect.getsource(pipeline.cmd_all)))
+    called = {n.func.id for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
+              and n.func.id.startswith("cmd_")}
+    source = inspect.getsource(calls.__wrapped__ if hasattr(calls, "__wrapped__") else calls)
+    replaced = set(__import__("re").findall(r'monkeypatch\.setattr\(pipeline, "(cmd_\w+)"', source))
+    # cmd_compute is the one step kept, with the engine under it replaced (run.compute_all)
+    assert called - {"cmd_compute"} <= replaced, f"steps of `all` that would run for real: {called - {'cmd_compute'} - replaced}"
+
+
 def _exit_code(argv: list[str]) -> int:
     with pytest.raises(SystemExit) as err:
         pipeline.main(argv)
