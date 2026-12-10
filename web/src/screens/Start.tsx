@@ -196,6 +196,7 @@ export default function Start({ onKeys, onAbout }: {
           <strong>{p.name}</strong>
           {p.current && <Status kind="good">{t("proj.inUse")}</Status>}
           {isSynthetic(p) && <Chip kind="synthetic" />}
+          {p.summary.medium_voltage && <span className="row-mark">{t("proj.mv")}</span>}
         </span>
       ),
     },

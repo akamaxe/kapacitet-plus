@@ -574,6 +574,9 @@ ECharts, modular, wrapped by `Chart.tsx`; every option is built from `tokens()`,
 - Tooltips float (elevated surface, float shadow, small corner, label size, tabular figures) and follow the pointer with no transition.
 - Every chart has a table twin behind a quiet "Table" link (`ChartOrTable`) and a source line with its provenance mark.
 
+### A medium-voltage project
+`screens/MediumVoltage.tsx`, where `/meta` says the open project is medium-voltage: the menus, the tree, the search and the keys hold three screens, Capacity, Connection request and Method. *Capacity* is one region: its h1, a lead naming the buses, the years and the HV band, the synthetic chip with what is made up, then a table of the buses (the bus, its distance in km, generation every hour and static in MW, what stops more generation, the same three for load), the project's limits in a caption that says they are the example's placeholders, a muted note on connections with conditions held to the reading measure, and "Assess a new connection point" as the one primary. *Connection request* is the new connection point standing alone, its title the screen's h1: the protection is a current in amperes, the household is gone, sizes go to the transformer's rating, and a segmented control sets the export (solar by the weather, or flat in any hour, a battery), which the answer's words follow. The start window marks the project "Medium voltage" beside its name, and its data sheet shows the most generation and the most load any one bus takes, in MW.
+
 ### The maps' background
 *View > Map background* turns it off or on for the person (kept in the browser); the installation decides where it comes from (`KAPACITET_MAP_TILES`: OpenFreeMap by default, its own style address, or off) and says the credit (`KAPACITET_MAP_ATTRIBUTION`). Off, or unreachable, the modelled layers draw on the plain ground of the theme; the menu item is disabled where the installation has no background to offer.
 

@@ -99,6 +99,10 @@ class Template:
     make: Callable[[], Any]        # builds the pandapower network (imports pandapower when called)
     customers: int
     trafo_kva: float
+    # a medium-voltage network: built by grid/mv_example.py, not through the low-voltage contract, with the
+    # limits of a medium-voltage study (MV_LIMITS) as its project's [assumptions]
+    medium_voltage: bool = False
+    kv: float = 0.4
 
 
 def _kerber(fn: str) -> Callable[[], Any]:
@@ -142,7 +146,31 @@ def _catalogue() -> tuple[Template, ...]:
             f"dickert-{feeders}", f"Dickert LV network, {feeders} feeders",
             f"pandapower.networks.create_dickert_lv_network(feeders_range='{feeders}', linetype='cable', "
             "customer='multiple', case='average')", _dickert(feeders), customers, 400.0))
+    out.append(Template(MV_TEMPLATE, "CIGRE medium-voltage network, feeder 1 (20 kV)",
+                        "pandapower.networks.create_cigre_network_mv(with_der=False), feeder 1",
+                        _cigre_mv, 9, 25000.0, medium_voltage=True, kv=20.0))
     return tuple(out)
+
+
+MV_TEMPLATE = "cigre-mv-feeder"
+
+
+def _cigre_mv():
+    from ..grid.mv_example import network
+
+    return network()
+
+
+# A medium-voltage study's limits, written into the project's study.toml as its [assumptions]
+# (config._study_layer): placeholders of the example, each saying so, which a DSO's own replace. The HV
+# source held between 1.02 and 1.04 pu stands in for the substation's on-load tap changer holding its
+# 20 kV busbar, which the benchmark's transformer does not have.
+MV_LIMITS = {
+    "v_min_pu": (0.95, "pu"), "v_max_pu": (1.05, "pu"), "v_margin_pu": (0.0, "pu"),
+    "voltage_resolution_margin": ("fixed", ""), "mv_voltage_band_pu": ([1.02, 1.04], "pu"),
+    "thermal_limit_pct": (100.0, "%"),
+}
+MV_LIMITS_SOURCE = "the medium-voltage example's placeholder, not a DSO's limit: a DSO's own replaces it"
 
 
 TEMPLATES: tuple[Template, ...] = _catalogue()
@@ -150,6 +178,10 @@ BY_ID: dict[str, Template] = {t.id: t for t in TEMPLATES}
 SYNTHETIC_PARTS = ("the network: a benchmark network of pandapower, not a real one",
                    "fuses and roof areas: drawn from a fixed seed",
                    "coordinates: a schematic layout around the reference site")
+MV_SYNTHETIC_PARTS = ("the network: pandapower's CIGRE medium-voltage benchmark, not a real one",
+                      "the load of each 20 kV point: the synthetic household pool scaled to the benchmark's peak",
+                      "the limits: placeholders of a medium-voltage study, not a DSO's",
+                      "coordinates: a schematic layout around the reference site")
 
 
 def get(template_id: str) -> Template:
@@ -170,10 +202,13 @@ def tables(template: Template, lat: float, lon: float, seed: int | None = None) 
 
 
 def files(template_id: str) -> dict[str, str]:
-    """The template as CSV text, one entry per table of the contract, around the reference site."""
+    """The template as CSV text, one entry per table of the contract, around the reference site. A
+    medium-voltage template has none: its network is built by grid/mv_example.py (ValueError)."""
     from ..config import settings
     from .contract import TABLES
 
+    if get(template_id).medium_voltage:
+        raise ValueError(f"{template_id} is a medium-voltage network: it is not written in the low-voltage contract")
     site = settings().site
     made = tables(get(template_id), site.center_lat, site.center_lon)
     # the same text on every system: pandas would end the lines as the machine does
@@ -182,15 +217,21 @@ def files(template_id: str) -> dict[str, str]:
 
 def origin(template: Template) -> dict:
     """What a network made from this template says about where it comes from."""
-    return {"kind": "template", "template": template.id, "name": template.name,
-            "generator": template.generator, "synthetic": True, "synthetic_parts": list(SYNTHETIC_PARTS)}
+    out = {"kind": "template", "template": template.id, "name": template.name,
+           "generator": template.generator, "synthetic": True,
+           "synthetic_parts": list(MV_SYNTHETIC_PARTS if template.medium_voltage else SYNTHETIC_PARTS)}
+    if template.medium_voltage:
+        out["medium_voltage"] = True
+    return out
 
 
 def listing() -> list[dict]:
     """The catalogue as the API gives it; nothing is built to answer."""
     return [{"id": t.id, "name": t.name, "customers": t.customers, "trafo_kva": t.trafo_kva,
-             "generator": t.generator, "synthetic": True} for t in TEMPLATES]
+             "generator": t.generator, "synthetic": True, "medium_voltage": t.medium_voltage, "kv": t.kv}
+            for t in TEMPLATES]
 
 
-__all__ = ["BY_ID", "FUSES", "FUSE_SHARE", "SEED", "SYNTHETIC_PARTS", "TEMPLATES", "Template", "customer_map",
+__all__ = ["BY_ID", "FUSES", "FUSE_SHARE", "MV_LIMITS", "MV_SYNTHETIC_PARTS", "MV_TEMPLATE", "SEED", "SYNTHETIC_PARTS",
+           "TEMPLATES", "Template", "customer_map",
            "files", "get", "layout", "listing", "origin", "seeded", "tables"]

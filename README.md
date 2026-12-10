@@ -84,12 +84,16 @@ figure for it is given here until they have.
   reviews, signs and publishes a quarter's run, from the start window or with `kapacitet study`
   ([A study of many stations](#a-study-of-many-stations)). Any substation opens as a project of its
   own, with its map, its feeders and its requests.
-- **Medium voltage, a first case.** Nothing in the power flow is low-voltage. `tools/mv_case.py`
-  builds pandapower's CIGRE medium-voltage benchmark (a 20 kV feeder behind a 25 MVA transformer,
-  synthetic loads) and assesses a 10 MW battery, a 2 MW charging hub and a 5 MW solar farm there as
-  new connection points ([docs/mv-first-case.md](docs/mv-first-case.md), synthetic and labelled so).
-  A medium-voltage project in the app is not built: the import contract and the screens stay
-  low-voltage.
+- **Medium voltage.** Nothing in the power flow is low-voltage. *New project…* offers pandapower's
+  CIGRE medium-voltage benchmark as an example network (a 20 kV feeder behind a 25 MVA transformer,
+  its points' load the synthetic households scaled to the benchmark's peaks), built as a project of
+  its own with the limits of a medium-voltage study in its `study.toml` (`[assumptions]`: the
+  example's placeholders, which a DSO's own replace). Its screens are what each 20 kV bus takes of new
+  generation and new load in every hour of the record at both ends of its HV band (`engine/mv.py`,
+  `GET /mv-capacity`), and a new connection point sized in megawatts, a battery's flat export
+  included, with the hours a connection with conditions would be held back in each weather year.
+  `tools/mv_case.py` runs the same as a script ([docs/mv-first-case.md](docs/mv-first-case.md)). A
+  DSO's own medium-voltage network does not come in yet: the import contract stays low-voltage.
 
 The dynamic operating envelopes, the Sweden screen, the 2030 scenarios and the applicant's portal
 stay in the code and are off unless an installation switches them on

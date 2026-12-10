@@ -74,10 +74,11 @@ MESSAGES = {
     "bus_unknown": "bus {bus} is not a bus of this network",
     "bus_not_lv": "bus {bus} is not on the low-voltage side of the transformer",
     "bus_has_customers": "bus {bus} is a customer's connection point: connect the new point at a cabinet",
-    "service_length": "the service cable is {m} m: give a length above 0 and at most 1000 m",
+    "service_length": "the service cable is {m} m: give a length above 0 and at most {max} m",
     "cable_unknown": "the cable type {name} is neither a pandapower standard type nor in the Swedish catalogue",
-    "fuse": "the main fuse is {fuse} A: give one between 10 and 400 A on a low-voltage network",
+    "fuse": "the main fuse is {fuse} A: give one between {lo} and {hi} A",
     "profile": "the export profile is {profile}: solar or flat",
+    "size": "the largest size this network is assessed for is {max} kW: its transformer's rating, or the new point's bound on a low-voltage network",
     "no_baseline": "the grid {name} has no computed years to meet: compute the project's request baselines",
 }
 
@@ -96,6 +97,9 @@ class NewPoint:
     # the shape of what it exports: "solar" (a roof or a solar farm, by the weather), or "flat" (a
     # battery that may discharge at full power in any hour); `pv_kw_ac` is its size either way
     export_profile: str = "solar"
+    # the bus's own capacity (engine/mv.py): the connection's few metres of cable carry whatever is asked,
+    # so what binds is the network's, never the connection's own cable; not offered to a request
+    bus_itself: bool = False
 
 
 def service_type(point: NewPoint) -> str:
@@ -148,12 +152,13 @@ def validate(model: NetModel, point: NewPoint) -> None:
         if int(point.at_bus) in set(int(b) for b in model.cust["bus"]):
             raise NewPointError("bus_has_customers", bus=point.at_bus)
         raise NewPointError("bus_not_lv", bus=point.at_bus)
-    if not 0.0 < float(point.service_m) <= 1000.0:
-        raise NewPointError("service_length", m=point.service_m)
     vn = float(model.net.bus.at[int(point.at_bus), "vn_kv"])
+    longest = 1000.0 if vn <= 1.0 else 20_000.0                       # a medium-voltage cable runs for kilometres
+    if not 0.0 < float(point.service_m) <= longest:
+        raise NewPointError("service_length", m=point.service_m, max=int(longest))
     low, high = (10.0, 400.0) if vn <= 1.0 else (1.0, 4000.0)       # a medium-voltage connection's current
     if not low <= float(point.fuse_a) <= high:
-        raise NewPointError("fuse", fuse=point.fuse_a)
+        raise NewPointError("fuse", fuse=point.fuse_a, lo=int(low), hi=int(high))
     if point.export_profile not in ("solar", "flat"):
         raise NewPointError("profile", profile=point.export_profile)
     try:
@@ -179,7 +184,7 @@ def extend(model: NetModel, point: NewPoint) -> NetModel:
     nl = int(pp.create_line_from_parameters(
         net, at, nb, length_km=float(point.service_m) / 1000.0, r_ohm_per_km=float(data["r_ohm_per_km"]) * conductor_factor(),
         x_ohm_per_km=float(data["x_ohm_per_km"]), c_nf_per_km=float(data["c_nf_per_km"]),
-        max_i_ka=float(data["max_i_ka"]), name="New service cable"))
+        max_i_ka=1e6 if point.bus_itself else float(data["max_i_ka"]), name="New service cable"))
     net.line.loc[nl, "std_type"] = name
     for col, ratio in (("r0_ohm_per_km", "cable_r0_r1_ratio"), ("x0_ohm_per_km", "cable_x0_x1_ratio")):
         if col in net.line.columns:

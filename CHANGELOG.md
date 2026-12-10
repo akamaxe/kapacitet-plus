@@ -8,6 +8,17 @@ Changes before 12 November 2026 are only in that history.
 
 ### Added
 
+- **A medium-voltage project in the app.** *New project…* offers pandapower's CIGRE medium-voltage
+  benchmark (feeder 1, 20 kV, 25 MVA) as an example network, made without the low-voltage contract
+  (`datasets.create_mv`) and built in two steps (`grid/mv_example.py`, then `engine/mv.py`); the
+  limits of a medium-voltage study are its `study.toml`'s `[assumptions]`, the example's placeholders.
+  Its screens: what each 20 kV bus takes of new generation and new load in every hour of the record at
+  both ends of its HV band, each figure verified with the nonlinear power flow (`GET /mv-capacity`),
+  and the new connection point in megawatts, a battery's flat export included, with its protection in
+  amperes at 20 kV. `kapacitet compute` in such a folder runs its studies; it has no envelope part. A
+  DSO's own medium-voltage network through the import contract is not done (V5 of the review of 8
+  December).
+
 - **A digital signature inside a report's PDF.** Sealing a kept report also signs each of its PDFs
   inside where the installation has a report signing key (`report/sign.py`): a signature field and a
   detached CMS signature over the whole file but the signature itself (`adbe.pkcs7.detached`, PAdES

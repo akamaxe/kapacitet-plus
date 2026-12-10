@@ -11,7 +11,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useApi } from "../lib/api";
 import { useT } from "../lib/i18n";
-import { envelopeView, featuresOf, screenLabel, useEnvelopeView, useFeatures, visibleScreens } from "../lib/features";
+import { envelopeView, featuresOf, screenLabel, useEnvelopeView, useFeatures, useMediumVoltage, visibleScreens } from "../lib/features";
 import { useStore, type Screen } from "../lib/store";
 import { buildTree, keyMove, openAtFirst, pathTo, rowsOf, treeHouses, type TreeNode } from "../lib/tree";
 import { Icon } from "./Icon";
@@ -35,7 +35,7 @@ function useTree(): TreeNode | null {
     // the envelope view of the open project: the switch on and its envelopes part computed
     const view = envelopeView(f, meta.data.run?.parts);
     return buildTree(t, { site: meta.data.site, trafo: meta.data.grid?.trafo_type ?? null, houses: treeHouses(net.data.features, view),
-      screens: visibleScreens(f), label: (s) => screenLabel(t, s, f, view), reports: reports.data?.reports ?? [], lang });
+      screens: visibleScreens(f, !!meta.data.dataset?.medium_voltage), label: (s) => screenLabel(t, s, f, view), reports: reports.data?.reports ?? [], lang });
   }, [t, net.data, meta.data, reports.data, lang]);
 }
 
@@ -195,7 +195,7 @@ export function TreeRail({ onOpen }: { onOpen: () => void }) {
   const screen = useStore((s) => s.screen);
   const features = useFeatures();
   const envView = useEnvelopeView();
-  const shown = visibleScreens(features);
+  const shown = visibleScreens(features, useMediumVoltage());
   return (
     <nav className="tree-rail" aria-label={t("tree.title")}>
       <button className="rail-btn" onClick={onOpen} aria-label={t("tree.open")} title={`${t("tree.open")} (T)`}>

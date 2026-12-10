@@ -26,7 +26,7 @@ import { useCan, useMe } from "./lib/auth";
 import { Tour, TourOffer, tourSeen } from "./components/Tour";
 import { API, useApi } from "./lib/api";
 import { OPENING, initUrlSync, scrollPositions, syncUrl, useStore, type Screen } from "./lib/store";
-import { featuresOf, screenLabel, useEnvelopeView, visibleScreens } from "./lib/features";
+import { featuresOf, screenLabel, useEnvelopeView, useMediumVoltage, visibleScreens } from "./lib/features";
 
 initUrlSync();
 
@@ -34,6 +34,9 @@ const National = lazy(() => import("./screens/National"));
 const Twin = lazy(() => import("./screens/Twin"));
 const Compare = lazy(() => import("./screens/Compare"));
 const Request = lazy(() => import("./screens/Request"));
+// a medium-voltage project's capacity and new connection point (engine/mv.py)
+const MvCapacity = lazy(() => import("./screens/MediumVoltage").then((m) => ({ default: m.MvCapacity })));
+const MvRequest = lazy(() => import("./screens/MediumVoltage").then((m) => ({ default: m.MvRequest })));
 const Operation = lazy(() => import("./screens/Operation"));
 const Report = lazy(() => import("./screens/Report"));
 const Scenarios = lazy(() => import("./screens/Scenarios"));
@@ -80,7 +83,9 @@ function Main() {
   const features = featuresOf(health.data);
   // the open project's envelope view, for the capacity screen's name (lib/features.ts)
   const envView = useEnvelopeView();
-  const shown = visibleScreens(features);
+  // a medium-voltage project shows its own screens (lib/features.ts MV_SCREENS)
+  const mv = useMediumVoltage();
+  const shown = visibleScreens(features, mv);
   const shownRef = useRef(shown);
   shownRef.current = shown;
   // the screen drawn: never one of a part that is off, not even for the moment the redirect takes
@@ -466,8 +471,8 @@ function Main() {
           <Suspense fallback={<ScreenSkeleton screen={showing} />}>
             {showing === "national" && <National />}
             {showing === "twin" && <Twin />}
-            {showing === "compare" && <Compare />}
-            {showing === "request" && <Request />}
+            {showing === "compare" && (mv ? <MvCapacity /> : <Compare />)}
+            {showing === "request" && (mv ? <MvRequest /> : <Request />)}
             {showing === "operation" && <Operation />}
             {showing === "report" && <Report />}
             {showing === "scenarios" && <Scenarios />}

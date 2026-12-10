@@ -29,12 +29,24 @@ export const SCREEN_FEATURE: Partial<Record<Screen, Feature[]>> = {
   scenarios: ["scenarios"],
 };
 
-/** The screens this installation shows, in their order (the keys 1, 2, … follow it). Pure. */
-export function visibleScreens(f: Features): Screen[] {
+/** The screens of a medium-voltage project (engine/mv.py): its buses' capacity, a new connection point
+ * and the method; the neighbourhood's houses, the envelopes and the reports of a low-voltage network do
+ * not apply to it. */
+export const MV_SCREENS: Screen[] = ["compare", "request", "method"];
+
+/** The screens this installation shows for the open project, in their order (the keys 1, 2, … follow
+ * it); `mv` for a medium-voltage project. Pure. */
+export function visibleScreens(f: Features, mv: boolean = false): Screen[] {
+  if (mv) return SCREENS.filter((s) => MV_SCREENS.includes(s));
   return SCREENS.filter((s) => {
     const parts = SCREEN_FEATURE[s];
     return !parts || parts.some((p) => f[p]);
   });
+}
+
+/** Whether the open project is a medium-voltage one (/meta's dataset.medium_voltage). */
+export function useMediumVoltage(): boolean {
+  return !!useApi<any>("/meta").data?.dataset?.medium_voltage;
 }
 
 /** A screen's name where this installation shows it; `view` is the open project's envelope view

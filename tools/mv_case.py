@@ -155,7 +155,8 @@ def markdown(doc: dict) -> str:
               "  there firm; the busbar takes much more, and its limit is the far end's voltage too.",
               "- The answer a promoter of a battery or a charging hub signs against is the last two columns: the hours a",
               "  year a connection above what every hour takes would be held back, with the weather years' spread.",
-              "- Not done: a medium-voltage project built in the app (the import contract and the screens are low-voltage),",
+              "- The same network is an example project in the app (*New project…*), with each bus's capacity and the new",
+              "  connection point on its screens. Not done: a DSO's own medium-voltage network through the import contract,",
               "  the DSO's own limits and load profiles of large customers, and validation against a DSO's network.",
               "  Each figure here is from a synthetic network and stays one until it is run on a DSO's."]
     return "\n".join(lines) + "\n"

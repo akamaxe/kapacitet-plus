@@ -72,16 +72,28 @@ export function ProjectFacts({ p }: { p: Project }) {
           }</span>}
         />
         <Tile label={t("proj.d.trafo")} value={<span className="t-word">{p.summary.trafo_type ?? "–"}</span>} />
-        <Tile
-          label={t("proj.d.static")}
-          value={p.summary.static_kw === null ? "–" : f(p.summary.static_kw)}
-          unit={p.summary.static_kw === null ? undefined : "kW"}
-        />
-        <Tile
-          label={t("proj.d.hourly")}
-          value={p.summary.hourly_kw === null ? "–" : f(p.summary.hourly_kw)}
-          unit={p.summary.hourly_kw === null ? undefined : "kW"}
-        />
+        {p.summary.medium_voltage ? (
+          // a medium-voltage project: the most that any one 20 kV bus takes (engine/mv.py)
+          <>
+            <Tile label={t("proj.d.mvGen")} value={p.summary.mv ? f(p.summary.mv.generation_kw_max / 1000, 2) : "–"}
+              unit={p.summary.mv ? "MW" : undefined} note={p.summary.mv ? t("proj.d.mvNote", { n: f(p.summary.mv.buses) }) : undefined} />
+            <Tile label={t("proj.d.mvLoad")} value={p.summary.mv ? f(p.summary.mv.load_kw_max / 1000, 2) : "–"}
+              unit={p.summary.mv ? "MW" : undefined} />
+          </>
+        ) : (
+          <>
+            <Tile
+              label={t("proj.d.static")}
+              value={p.summary.static_kw === null ? "–" : f(p.summary.static_kw)}
+              unit={p.summary.static_kw === null ? undefined : "kW"}
+            />
+            <Tile
+              label={t("proj.d.hourly")}
+              value={p.summary.hourly_kw === null ? "–" : f(p.summary.hourly_kw)}
+              unit={p.summary.hourly_kw === null ? undefined : "kW"}
+            />
+          </>
+        )}
         {p.summary.ev_chargers !== null && (
           <Tile
             label={t("proj.d.chargers")}

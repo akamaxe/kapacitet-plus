@@ -19,6 +19,13 @@ describe("the parts an installation shows", () => {
     expect(visibleScreens({ ...NONE, envelopes: true })).toEqual(["twin", "compare", "request", "operation", "report", "method"]);
   });
 
+  it("give a medium-voltage project its own three screens, whatever parts are on", () => {
+    const all = featuresOf({ features: { envelopes: true, national: true, scenarios: true, portal: true } });
+    expect(visibleScreens(NONE, true)).toEqual(["compare", "request", "method"]);
+    expect(visibleScreens(all, true)).toEqual(["compare", "request", "method"]);
+    expect(visibleScreens(NONE, false)).not.toEqual(visibleScreens(NONE, true));
+  });
+
   it("keep Operation for the portal's applications, named for them, where only the portal is on", () => {
     expect(visibleScreens({ ...NONE, portal: true })).toEqual(["twin", "compare", "request", "operation", "method"]);
     expect(screenLabel(t, "operation", { ...NONE, portal: true })).toBe("Applications");

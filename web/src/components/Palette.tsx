@@ -16,7 +16,7 @@ import { useFmt } from "../lib/format";
 import { LANGS, LANG_NAMES, useT } from "../lib/i18n";
 import { menuActions, type Menu } from "../lib/menus";
 import { lastScreen, projectsOf, type Listing } from "../lib/projects";
-import { screenLabel, useEnvelopeView, useFeatures, visibleScreens } from "../lib/features";
+import { screenLabel, useEnvelopeView, useFeatures, useMediumVoltage, visibleScreens } from "../lib/features";
 import { houseStatus } from "../lib/houses";
 import { applyTheme, useStore, type Screen } from "../lib/store";
 import { toast } from "./Toast";
@@ -62,12 +62,13 @@ export function Palette({ open, onClose, menus }: {
 
   const features = useFeatures();
   const envView = useEnvelopeView();
+  const mv = useMediumVoltage();
   const items = useMemo<Item[]>(() => {
     const go = (s: Screen) => () => {
       setScreen(s);
       onClose();
     };
-    const screens: Item[] = visibleScreens(features).map((s, i) => ({
+    const screens: Item[] = visibleScreens(features, mv).map((s, i) => ({
       id: `screen:${s}`,
       group: t("pal.screens"),
       label: screenLabel(t, s, features, envView),
@@ -169,7 +170,7 @@ export function Palette({ open, onClose, menus }: {
       },
     ];
     return [...screens, ...found, ...houses, ...actions];
-  }, [net.data, projects.data, t, f, lang, setScreen, select, setLang, setTheme, onClose, menus, envView]);
+  }, [net.data, projects.data, t, f, lang, setScreen, select, setLang, setTheme, onClose, menus, envView, mv]);
 
   const shown = useMemo(() => {
     const needle = fold(q.trim());

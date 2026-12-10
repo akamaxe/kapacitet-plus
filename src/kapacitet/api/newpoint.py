@@ -28,12 +28,17 @@ TIMEOUT_S = float(os.environ.get("KAPACITET_NEWPOINT_TIMEOUT_S", "600"))
 
 class NewPointIn(BaseModel):
     at_bus: int = Field(..., ge=0, description="the bus the new service cable starts at: a cabinet, a junction or the busbar")
-    service_m: float = Field(20.0, gt=0, le=1000, description="the new service cable's length, m")
+    service_m: float = Field(20.0, gt=0, le=20_000, description="the new service cable's length, m")
     service_type: str = Field("", max_length=60, description="its cable type; empty for the network's service cable")
-    fuse_a: float = Field(25.0, ge=10, le=400, description="the new connection's main fuse, A")
-    pv_kw_ac: float = Field(0.0, ge=0, le=250, description="the solar inverter asked for, kW AC (0: none)")
-    load_kw: float = Field(0.0, ge=0, le=250, description="new load at full power beyond a household: a charger, a heat "
-                                                         "pump, a charging point (0: none)")
+    fuse_a: float = Field(25.0, ge=1, le=4000, description="the new connection's main fuse, A: 10 to 400 A on a "
+                                                         "low-voltage network, up to 4000 A on a medium-voltage one")
+    pv_kw_ac: float = Field(0.0, ge=0, le=100_000, description="what it exports at most, kW AC: a solar inverter, or a "
+                                                              "battery's discharge (export_profile); 0: none")
+    load_kw: float = Field(0.0, ge=0, le=100_000, description="new load at full power beyond a household: a charger, a "
+                                                             "heat pump, a charging point, a battery charging (0: none)")
+    export_profile: str = Field("solar", pattern="^(solar|flat)$",
+                                description="solar: the export follows the weather; flat: it may run at full power in "
+                                            "any hour (a battery)")
     annual_kwh: float = Field(5000.0, ge=0, le=100_000, description="the household's annual energy, kWh (0: none)")
     azimuth: float = Field(180.0, ge=0, lt=360, description="the roof's orientation, degrees from north")
     tilt: float = Field(35.0, ge=0, le=90, description="the roof's slope, degrees")
@@ -105,11 +110,30 @@ def places() -> dict:
         raise main.not_computed("net.json")
     model = main._engine()["model"]
     lv = pp.available_std_types(model.net, "line")
-    types = sorted({str(t) for t, row in lv.iterrows() if str(row.get("voltage_rating", "")) == "LV"} | set(catalogue()))
-    return {"places": newpoint.candidates(model), "cable_types": types,
-            "defaults": {"service_type": str(A("service_cable_type")), "service_m": 20.0, "fuse_a": 25.0,
-                         "annual_kwh": float(A("household_kwh_per_year")), "azimuth": 180.0, "tilt": 35.0},
+    mv = main.medium_voltage()
+    rating = "MV" if mv else "LV"
+    types = sorted({str(t) for t, row in lv.iterrows() if str(row.get("voltage_rating", "")) == rating}
+                   | (set() if mv else set(catalogue())))
+    defaults = ({"service_type": MV_SERVICE, "service_m": 200.0, "fuse_a": 300.0, "annual_kwh": 0.0,
+                 "azimuth": 180.0, "tilt": 25.0, "export_profile": "solar"} if mv else
+                {"service_type": str(A("service_cable_type")), "service_m": 20.0, "fuse_a": 25.0,
+                 "annual_kwh": float(A("household_kwh_per_year")), "azimuth": 180.0, "tilt": 35.0,
+                 "export_profile": "solar"})
+    return {"places": newpoint.candidates(model), "cable_types": types, "defaults": defaults,
+            "medium_voltage": mv, "max_kw": max_kw(model),
             "situation": _situation(NewPointIn(at_bus=0))}
+
+
+MV_SERVICE = "NA2XS2Y 1x240 RM/25 12/20 kV"
+
+
+def max_kw(model) -> float:
+    """The largest size an assessment searches: the transformer's rating on a medium-voltage network
+    (a connection of megawatts), the new point's own bound on a low-voltage one."""
+    from ..engine import newpoint
+    from . import main
+
+    return float(model.pf.trafo_sn_mva) * 1000.0 if main.medium_voltage() else newpoint.MAX_KW
 
 
 @router.post("/newpoint")
@@ -121,8 +145,11 @@ def start(body: NewPointIn) -> dict:
 
     eng = main._engine()
     point = body.engine_point()
+    biggest = max_kw(eng["model"])
     try:
         newpoint.validate(eng["model"], point)
+        if max(point.pv_kw_ac, point.load_kw) > biggest + 1e-9:
+            raise newpoint.NewPointError("size", max=round(biggest))
     except newpoint.NewPointError as exc:
         raise HTTPException(422, {"code": exc.code, "message": str(exc), "params": exc.params}) from exc
     ctxs, models, name = _contexts(body)
@@ -135,7 +162,8 @@ def start(body: NewPointIn) -> dict:
             (held if stage == "done" else job["events"]).append(ev)
 
         try:
-            result = newpoint.assess(point, eng["hp"], eng["ev"], ctxs, models=models, emit=emit, check=check)
+            result = newpoint.assess(point, eng["hp"], eng["ev"], ctxs, models=models, emit=emit, check=check,
+                                     max_kw=biggest)
         except newpoint.NewPointError as exc:
             job["refusal"] = {"code": exc.code, "message": str(exc), "params": exc.params}
             raise

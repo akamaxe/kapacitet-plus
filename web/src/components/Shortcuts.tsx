@@ -6,7 +6,7 @@
 import { Dialog } from "./Dialog";
 import { useT } from "../lib/i18n";
 import { useStore } from "../lib/store";
-import { useFeatures, visibleScreens } from "../lib/features";
+import { useFeatures, useMediumVoltage, visibleScreens } from "../lib/features";
 
 /** key hint, i18n key. The handler in App.tsx walks the same list. */
 export const KEYS: [string, string][] = [
@@ -28,7 +28,7 @@ export function Shortcuts({ open, onClose }: { open: boolean; onClose: () => voi
   const singleKeys = useStore((s) => s.singleKeys);
   const setSingleKeys = useStore((s) => s.setSingleKeys);
   // the screens this installation shows: the digits go as far as they do
-  const shownCount = visibleScreens(useFeatures()).length;
+  const shownCount = visibleScreens(useFeatures(), useMediumVoltage()).length;
   return (
     <Dialog open={open} onClose={onClose} title={t("keys.title")} width={460}>
       <div className="sheet">

@@ -58,6 +58,15 @@ class NewDataset(BaseModel):
                                                   "station and prices are that place's; the reference site's without")
 
 
+def _medium_voltage(template_id: str | None) -> bool:
+    from ..importer import templates
+
+    try:
+        return bool(template_id) and templates.get(str(template_id)).medium_voltage
+    except KeyError:
+        return False
+
+
 @memo(maxsize=16)
 def _template_files(template_id: str) -> dict[str, str]:
     """A template's tables are built by pandapower (a second or two) and never change: kept."""
@@ -109,6 +118,15 @@ def create_dataset(body: NewDataset) -> dict:
         ds.can_launch()                 # a build slot first, so a refusal leaves nothing behind
     except ds.DatasetError as err:
         raise refusal(err) from err
+    if body.origin is not None and body.origin.kind == "template" and _medium_voltage(body.origin.template):
+        # a medium-voltage example: built by grid/mv_example.py, not through the low-voltage contract,
+        # so there are no tables to check and no site to place (it takes the reference site's weather)
+        try:
+            rec = ds.create_mv(body.name, str(body.origin.template), quick=body.quick)
+            ds.launch(rec["id"], workers=2)
+        except ds.DatasetError as err:
+            raise refusal(err) from err
+        return ds.record(rec["id"])
     try:
         rec = ds.create(body.name, body.files, quick=body.quick,
                         origin=body.origin.model_dump(exclude_none=True) if body.origin else None,
@@ -177,6 +195,10 @@ def get_template(template_id: str) -> dict:
         template = templates.get(template_id)
     except KeyError:
         raise refusal(ds.DatasetError("unknown_template", id=template_id[:40]), 404) from None
+    if template.medium_voltage:
+        # no contract tables: the network is built by grid/mv_example.py when the project is made
+        return {"id": template.id, "name": template.name, "files": {}, "origin": templates.origin(template),
+                "medium_voltage": True}
     return {"id": template.id, "name": template.name, "files": _template_files(template.id),
             "origin": templates.origin(template)}
 

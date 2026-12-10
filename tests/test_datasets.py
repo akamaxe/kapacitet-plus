@@ -570,7 +570,8 @@ def test_an_example_network_says_it_is_made_up(api, tmp_path, monkeypatch):
     monkeypatch.delenv("KAPACITET_DATASET", raising=False)
     assert ds.current_origin() == {"kind": "reference"}
     assert c.get("/api/v1/meta").json()["dataset"] == {
-        "id": "reference", "imported": False, "origin": {"kind": "reference"}, "synthetic": False, "assumptions": []}
+        "id": "reference", "imported": False, "origin": {"kind": "reference"}, "synthetic": False, "assumptions": [],
+        "medium_voltage": False}
 
     files = templates.files("dickert-short")
     example = c.post("/api/v1/datasets", json={"name": "Short feeders", "files": files, "origin": {

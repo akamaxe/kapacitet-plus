@@ -40,6 +40,9 @@ COMMERCIAL_HOURS = 3500.0       # h/yr: a commercial one's (our placeholder)
 HOUSEHOLD_KWH = 5000.0          # kWh/yr of one synthetic household of the pool
 SOURCE_CABLE = "NA2XS2Y 1x240 RM/25 12/20 kV"   # the short cable to the busbar's own load
 FEEDER_BUSES = (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11)
+# the drawing: a schematic around the reference site, each section at a tenth of its length, so a feeder of
+# several kilometres fits a map of the neighbourhood's size; it is a sketch and says so (drawing.layout)
+DRAW_SCALE = 0.1
 
 
 def network():
@@ -106,8 +109,18 @@ def build(folder: Path, source: Path, years: list[int], reference_year: int | No
         parent[b] = a
     lv = [int(b) for b in net.bus.index if float(net.bus.at[b, "vn_kv"]) < 100.0]
     names = {int(b): str(net.bus.at[b, "name"]) for b in net.bus.index}
+    from ..config import settings
+    from ..importer.templates import layout
+
+    site = settings().site
+    drawn = layout({"buses": pd.DataFrame({"bus_id": [str(b) for b in lv]}),
+                    "lines": pd.DataFrame([{"from_bus": str(a), "to_bus": str(b),
+                                            "length_m": float(net.line.at[i, "length_km"]) * 1000.0 * DRAW_SCALE}
+                                           for i, a, b in oriented]),
+                    "transformer": pd.DataFrame({"lv_bus": [str(root)]})}, site.center_lat, site.center_lon)
+    lonlat = {int(r.bus_id): (float(r.lon), float(r.lat)) for r in drawn.itertuples()}
     buses = pd.DataFrame([{"bus": b, "name": names[b], "kind": "busbar" if b == root else "junction", "x": float(b),
-                           "y": 0.0, "lon": None, "lat": None, "feeder": 0 if b != root else -1,
+                           "y": 0.0, "lon": lonlat[b][0], "lat": lonlat[b][1], "feeder": 0 if b != root else -1,
                            "dist_m": dist.get(b, 0.0), "parent_bus": parent.get(b, -1)} for b in lv])
     downstream: dict[int, int] = {}
     load_buses = set(int(b) for b in net.load["bus"])
@@ -129,7 +142,7 @@ def build(folder: Path, source: Path, years: list[int], reference_year: int | No
                           "levels": 0, "floor_m2": 0.0,
                           # the connection's rated power, kept as the engine's fuse_kva (3 x 230 V x fuse_a)
                           "fuse_a": round(r["rated_kva"] * 1000.0 / (3 * 230.0), 1), "fuse_kva": round(r["rated_kva"], 1),
-                          "lon": None, "lat": None, "x": float(r["bus"]), "y": 0.0, "feeder": 0,
+                          "lon": lonlat[r["bus"]][0], "lat": lonlat[r["bus"]][1], "x": float(r["bus"]), "y": 0.0, "feeder": 0,
                           "dist_m": dist.get(r["bus"], 0.0), "roof_shape": "", "roof_orientation": "", "polygon": None,
                           "existing_pv_kwp": 0.0, "existing_pv_kw_ac": 0.0, "existing_heat_pump": False,
                           "existing_ev_charger_kw": 0.0} for c, r in enumerate(rows)])
@@ -173,9 +186,15 @@ def build(folder: Path, source: Path, years: list[int], reference_year: int | No
     buses.to_parquet(proc / "grid" / "buses.parquet", index=False)
     lines.to_parquet(proc / "grid" / "lines.parquet", index=False)
     cust.to_parquet(proc / "grid" / "customers.parquet", index=False)
+    substation = {"osm_id": "", "real_position": False, "address": "", "lon": lonlat[root][0], "lat": lonlat[root][1],
+                  "polygon": None, "trafo_type": "25 MVA 110/20 kV (CIGRE)", "trafo_sn_mva": float(net.trafo["sn_mva"].iloc[0]),
+                  "velander_peak_kw": None, "other_mapped_substations": [], "medium_voltage": True}
+    (proc / "grid" / "substation.json").write_text(json.dumps(substation, indent=1), encoding="utf-8")
+    # no buildings around it to draw: a synthetic feeder has no neighbourhood (an imported network's is empty too)
+    (proc / "grid" / "context.json").write_text("[]", encoding="utf-8")
     summary = {"site": "Synthetic medium-voltage feeder (CIGRE MV benchmark, feeder 1)", "customers": C, "feeders": 1,
                "buses": len(buses), "lines": len(lines), "trafo_type": "25 MVA 110/20 kV (CIGRE)", "imported": True,
-               "synthetic": True, "medium_voltage": True,
+               "synthetic": True, "medium_voltage": True, "drawing": "schematic", "draw_scale": DRAW_SCALE,
                "points": [{"bus": r["bus"], "name": r["name"], "peak_kw": round(r["peak_kw"], 1),
                            "annual_kwh_ref": round(float(ref_shape[c].sum() * scale[c]))} for c, r in enumerate(rows)],
                "reference_year": ref,

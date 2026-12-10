@@ -229,6 +229,8 @@ API = "/api/v1"
 
 # Which command writes each results file, so a missing one can say exactly what to run.
 _WRITTEN_BY = {
+    # a medium-voltage project's studies (engine/mv.py), which `compute` runs in its folder
+    "mv_capacity.json": "compute",
     # the two parts of the whole computation (engine/run.py PARTS)
     "hosting_summary.json": "compute --part capacity",
     "request/static.json": "compute --stage extra --only requests",
@@ -519,9 +521,27 @@ _NEEDS = {
 }
 
 
+# a medium-voltage project (engine/mv.py): its network and its buses' capacity; the low-voltage parts do
+# not apply to it, and /health says so (`not_applicable`) rather than calling them missing
+_NEEDS_MV = {
+    "network": [("grid", "customers.parquet"), ("grid", "lines.parquet"), ("grid", "substation.json")],
+    "results": [("results", "meta.json"), ("results", "mv_capacity.json")],
+}
+
+
+def medium_voltage() -> bool:
+    from ..engine.mv import is_medium_voltage
+
+    return is_medium_voltage()
+
+
+def needs() -> dict:
+    return _NEEDS_MV if medium_voltage() else _NEEDS
+
+
 def results_ready() -> bool:
     """The results the screens need are on disk: the same test as /health's `results` part."""
-    return all(processed(*f).exists() for f in _NEEDS["results"])
+    return all(processed(*f).exists() for f in needs()["results"])
 
 
 @app.get(f"{API}/health", tags=["system"])
@@ -529,8 +549,12 @@ def health() -> dict:
     """Liveness, the version, and which parts have their data, each with the command that
     computes it (the setup page shows it for what is missing, the computation status for all)."""
     parts = {}
+    wanted = needs()
     for part, files in _NEEDS.items():
-        missing = ["/".join(f) for f in files if not processed(*f).exists()]
+        if part not in wanted:
+            parts[part] = {"ready": False, "missing": [], "not_applicable": True}
+            continue
+        missing = ["/".join(f) for f in wanted[part] if not processed(*f).exists()]
         parts[part] = {"ready": not missing, "missing": missing}
     build = dataset_build_command()
     commands = {**dict.fromkeys(_NEEDS, build), "envelopes": dataset_build_command("envelopes")} if build else {
@@ -641,7 +665,9 @@ def meta() -> dict:
                       "origin": {k: origin[k] for k in ("kind", "template", "name") if k in origin},
                       "synthetic": ds.is_synthetic(origin),
                       # what its build assumed, which the frame says next to what is real
-                      "assumptions": ds.assumptions(out.get("grid") or {})}
+                      "assumptions": ds.assumptions(out.get("grid") or {}),
+                      # a medium-voltage project: its screens are its buses' capacity and new connections
+                      "medium_voltage": bool((out.get("grid") or {}).get("medium_voltage"))}
     if current != ds.REFERENCE:
         try:
             out["dataset"]["name"] = ds.record(current)["name"]
@@ -1088,6 +1114,18 @@ def request_baselines() -> dict:
     return with_prov(out, "synthetic_grid", files=files)
 
 
+@app.get(f"{API}/mv-capacity", tags=["hosting"])
+def mv_capacity() -> dict:
+    """A medium-voltage project's studies (engine/mv.py): each 20 kV bus's capacity for new generation
+    and new load, every hour of the record at both ends of its HV band, with what binds and the limits
+    the project holds."""
+    path = processed("results", "mv_capacity.json")
+    if not path.exists():
+        raise not_computed("mv_capacity.json")
+    return with_prov(json.loads(path.read_text(encoding="utf-8")), "smhi_strang", "smhi_metobs", "synthetic_grid",
+                     files=[path])
+
+
 @app.get(f"{API}/hourly", tags=["hosting"])
 def hourly_deployment() -> dict:
     """The hourly study's deployment for the order whose hourly capacity is the median: the houses
@@ -1482,13 +1520,21 @@ def request_band() -> tuple[float, float] | None:
     from ..engine import hosting
     from ..engine import request as rq
 
-    if features.on("envelopes"):
+    mv = medium_voltage()
+    # a medium-voltage project is checked over its band whatever parts are on: it has no envelope studies
+    if features.on("envelopes") and not mv:
         return None
     try:
         ends = hosting.band_ends()
     except (KeyError, ValueError):
         return None
-    if not all(processed("request", f"{rq.band_name('static', e)}.json").exists() for e in ends):
+
+    def computed(name: str) -> bool:
+        return all(processed("request", f"{rq.band_name(name, e)}.json").exists() for e in ends)
+
+    # the planning situation's baselines, or, on a medium-voltage project, which has only today's grid,
+    # those of today's grid
+    if not (computed("static") or (mv and computed("existing"))):
         return None
     return float(ends[0]), float(ends[-1])
 

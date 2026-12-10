@@ -44,9 +44,11 @@ export interface CheckOptions {
  * The last step, also offered under a check on the method screen: name the project, choose how
  * much to compute, and start its build.
  */
-export function CreateProjectForm({ files, origin, defaultName, onCreated, before, decoded, options, siteHint }: {
+export function CreateProjectForm({ files, origin, defaultName, onCreated, before, decoded, options, siteHint, mv }: {
   /** where the export puts its transformer (the check's site_hint): the site the form offers */
   siteHint?: { lat: number; lon: number } | null;
+  /** a medium-voltage example: no site to place (it takes the reference site's weather), no tables */
+  mv?: boolean;
   files: Files;
   origin: OriginIn;
   /** how each table was read (lib/decode.ts): the ones not in UTF-8 are said in the report */
@@ -79,7 +81,7 @@ export function CreateProjectForm({ files, origin, defaultName, onCreated, befor
     const r = await apiWrite("/datasets", {
       name: name.trim() || t("new.defaultName"), files, quick, origin,
       decoded_as: decodedAs(decoded ?? {}), options: options ?? {},
-      site: placed ? { name: name.trim(), lat: Number(lat), lon: Number(lon), zone } : null,
+      site: placed && !mv ? { name: name.trim(), lat: Number(lat), lon: Number(lon), zone } : null,
     }).catch(() => null);
     setBusy(false);
     if (!r) return setError(t("ui.offline"));
@@ -100,7 +102,8 @@ export function CreateProjectForm({ files, origin, defaultName, onCreated, befor
         <button type="button" aria-pressed={quick} onClick={() => setQuick(true)}>{t("new.quick")}</button>
         <button type="button" aria-pressed={!quick} onClick={() => setQuick(false)}>{t("new.full")}</button>
       </div>
-      <p className="caption">{t(quick ? "new.quickNote" : "new.fullNote")}</p>
+      <p className="caption">{t(quick ? (mv ? "new.quickNote.mv" : "new.quickNote") : (mv ? "new.fullNote.mv" : "new.fullNote"))}</p>
+      {mv ? <p className="caption-muted">{t("new.mv.site")}</p> : (
       <fieldset className="stack new-site">
         <legend>{t("new.site.title")}</legend>
         <p className="caption">{t(siteHint ? "new.site.fromExport" : "new.site.lead")}</p>
@@ -117,9 +120,10 @@ export function CreateProjectForm({ files, origin, defaultName, onCreated, befor
         </div>
         <p className="caption-muted" id="new-site-why">{t(placed ? "new.site.note" : "new.site.reference")}</p>
       </fieldset>
+      )}
       <div className="answer-actions">
         {before}
-        <button className="btn" disabled={busy || !role.ok || !siteReady} title={role.reason} onClick={() => void create()}>
+        <button className="btn" disabled={busy || !role.ok || (!mv && !siteReady)} title={role.reason} onClick={() => void create()}>
           {busy ? t("new.creating") : t("new.create")}
         </button>
       </div>
@@ -134,6 +138,9 @@ interface Template {
   name: string;
   customers: number;
   trafo_kva: number;
+  /** a medium-voltage network: built from pandapower directly, not through the low-voltage contract */
+  medium_voltage?: boolean;
+  kv?: number;
 }
 
 type Source = "csv" | "template" | "file";
@@ -152,6 +159,8 @@ interface Draft {
   label: string;
   /** cable names translated at the check: name to catalogue type, written into cable_types.csv */
   cables: Record<string, string>;
+  /** a medium-voltage example: no check (its network is not in the contract) and no site */
+  mv?: boolean;
 }
 
 /** The tables as they are sent: the export's own, with the check's translation of cable names. */
@@ -234,6 +243,15 @@ export default function NewProject({ onDone, onCancel, initialFile }: {
     setBusy(true);
     setError(null);
     try {
+      if (picked.medium_voltage) {
+        // a medium-voltage network is built from pandapower when the project is made: nothing to check
+        setDraft({ files: {}, decoded: {}, options: {}, origin: { kind: "template", template: picked.id }, name: picked.name,
+          label: t("new.from.template.mv", { name: picked.name }), cables: {}, mv: true });
+        setReport(null);
+        setBusy(false);
+        setStep(3);
+        return;
+      }
       const doc = await getJSON<{ files: Files }>(`/templates/${picked.id}`);
       await check({ files: doc.files, decoded: {}, options: {}, origin: { kind: "template", template: picked.id }, name: picked.name, label: t("new.from.template", { name: picked.name }), cables: {} });
     } catch {
@@ -339,8 +357,8 @@ export default function NewProject({ onDone, onCancel, initialFile }: {
                   <label key={x.id} data-picked={templateId === x.id || undefined}>
                     <input type="radio" name="template" value={x.id} checked={templateId === x.id} onChange={() => setTemplateId(x.id)} />
                     <span className="nt-name">{x.name}</span>
-                    <span className="nt-fact num">{t("proj.d.customers", { n: f(x.customers) })}</span>
-                    <span className="nt-fact num">{f(x.trafo_kva)} kVA</span>
+                    <span className="nt-fact num">{x.medium_voltage ? t("new.mv.points", { n: f(x.customers) }) : t("proj.d.customers", { n: f(x.customers) })}</span>
+                    <span className="nt-fact num">{x.medium_voltage ? t("new.mv.trafo", { kv: f(x.kv ?? 20), mva: f(x.trafo_kva / 1000) }) : `${f(x.trafo_kva)} kVA`}</span>
                   </label>
                 ))}
               </fieldset>
@@ -404,10 +422,10 @@ export default function NewProject({ onDone, onCancel, initialFile }: {
           <div className="block-head"><h2 id="new-build">{t("new.build.title")}</h2></div>
           <p className="caption">{draft.label}</p>
           <CreateProjectForm files={sent(draft)} decoded={draft.decoded} options={draft.options} origin={draft.origin}
-            defaultName={draft.name} onCreated={onDone}
+            defaultName={draft.name} onCreated={onDone} mv={draft.mv}
             // an example network is laid out around the reference site: its position is made up, so none is offered
             siteHint={draft.origin.kind === "template" ? null : report?.site_hint ?? null}
-            before={<button className="btn ghost" onClick={() => setStep(2)}>{t("new.back")}</button>} />
+            before={<button className="btn ghost" onClick={() => setStep(draft.mv ? 1 : 2)}>{t("new.back")}</button>} />
         </section>
       )}
 

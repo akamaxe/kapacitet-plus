@@ -47,6 +47,9 @@ RESTART = 75                       # the exit code that asks the supervisor for 
 PROJECT_SCHEMA = "kapacitet.project/1"
 ORIGIN_KINDS = ("csv", "template", "project_file", "station")
 STEPS = ("import", "households", "site", "profiles", "meters", "compute")
+# a medium-voltage project (importer/templates.MV_TEMPLATE): its network and its load in one step, built
+# by grid/mv_example.py with the reference network's weather and household pool, then its studies
+MV_STEPS = ("import", "compute")
 # the envelope studies of a network already built: a second build, offered where the envelopes are on
 ENVELOPE_STEPS = ("envelopes",)
 PARTS = ("capacity", "envelopes")
@@ -83,6 +86,7 @@ ERRORS = {
     "bad_site": "the site needs a latitude and a longitude in degrees",
     "site_zone": "the site's bidding zone is SE1, SE2, SE3 or SE4, and it is chosen: nothing guesses it",
     "site_outside": "the site lies outside Sweden: latitude {lat}, longitude {lon}",
+    "not_for_mv": "network {id} is a medium-voltage project: it has no envelope studies",
 }
 
 # ---------------------------------------------------------------- a project's own site (task 2.3)
@@ -128,15 +132,22 @@ def site_key(ds_id: str) -> str:
     return ds_id[:41]
 
 
-def write_study_toml(root: Path, ds_id: str, name: str, site: dict, station: dict | None = None) -> Path:
+def write_study_toml(root: Path, ds_id: str, name: str, site: dict, station: dict | None = None,
+                     assumptions: dict[str, tuple] | None = None, source: str = "") -> Path:
     """The project's study.toml: its [site] layer, which config._merge_study lays over site.toml in its
     build and in the server that opens it. Before the station is found only the key, the name and the
-    zone (study/config.Site needs a temperature station beside a position)."""
+    zone (study/config.Site needs a temperature station beside a position). `assumptions` ({key:
+    (value, unit)}, with `source`) is its [assumptions] layer: a medium-voltage project's limits."""
     lines = ["# The site of this project (kapacitet/datasets.py), read as a study's [site] layer.", "",
              "[site]", f'key = "{site_key(ds_id)}"', f"name = {json.dumps(site.get('name') or name)}",
              f'zone = "{site["zone"]}"']
     if station is not None:
         lines += [f"lat = {site['lat']}", f"lon = {site['lon']}", f"temperature_station = {int(station['id'])}"]
+    if assumptions:
+        lines += ["", "# the limits of this project's studies, over config/assumptions.toml (config._study_layer)",
+                  "[assumptions]"]
+        for key, (value, unit) in assumptions.items():
+            lines.append(f"{key} = {{ value = {json.dumps(value)}, unit = {json.dumps(unit)}, source = {json.dumps(source)} }}")
     path = root / "study.toml"
     from .atomic import write_text_atomic
 
@@ -236,6 +247,18 @@ def assumptions(grid: dict) -> list[dict]:
     return sorted(out, key=lambda a: (not a["weighty"], a["code"]))
 
 
+def _mv_facts(base: Path) -> dict | None:
+    """What a project list says of a medium-voltage project's studies (results/mv_capacity.json): how
+    many 20 kV buses, and the most generation and load any one of them takes; None before they are
+    computed."""
+    doc = _read(base / "results" / "mv_capacity.json")
+    rows = doc.get("buses") or []
+    if not rows:
+        return None
+    return {"buses": len(rows), "generation_kw_max": max(float(r["generation_kw"]) for r in rows),
+            "load_kw_max": max(float(r["load_kw"]) for r in rows), "trafo_kva": doc.get("trafo_kva")}
+
+
 def summary(root: Path | None = None) -> dict:
     """What a project list shows of the network in `root` (the reference network's folder by
     default): its size, its transformer, when and how it was computed, the capacity of the static
@@ -282,6 +305,9 @@ def summary(root: Path | None = None) -> dict:
             # where its weather and prices come from (site.json, the build's site step); None: the
             # reference site's
             "site": _read(base / "site.json") or None,
+            # a medium-voltage project (engine/mv.py): its buses' capacity instead of the houses'
+            "medium_voltage": bool(grid.get("medium_voltage")) if grid else None,
+            "mv": _mv_facts(base) if grid.get("medium_voltage") else None,
             # new EV chargers by the hourly study, and by the static convention (a constant load)
             "ev_chargers": chargers("ev"), "ev_chargers_static": chargers("flat"),
             "assumptions": assumptions(grid),
@@ -452,6 +478,38 @@ def create(name: str, files: dict[str, str], quick: bool = True, origin: dict | 
         write_study_toml(root, ds_id, rec["name"], site)
         share_raw(root)
     return _save(rec)
+
+
+def create_mv(name: str, template_id: str, quick: bool = True) -> dict:
+    """A medium-voltage project from its template (importer/templates.MV_TEMPLATE): nothing to check, as
+    its network does not come through the low-voltage contract. Its study.toml holds its [site] (the
+    reference site's weather and prices, said so) and the limits of a medium-voltage study as its
+    [assumptions], so every process of the project, its build and its server, holds them."""
+    from .importer import templates
+
+    try:
+        template = templates.get(template_id)
+    except KeyError:
+        raise DatasetError("unknown_template", id=template_id[:40]) from None
+    if not template.medium_voltage:
+        raise DatasetError("unknown_template", id=template_id[:40])
+    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:24] or "network"
+    ds_id = f"{slug}-{secrets.token_hex(3)}"
+    root = folder(ds_id)
+    root.mkdir(parents=True, exist_ok=False)
+    rec = {"id": ds_id, "name": name.strip()[:80] or template.name, "created": _now(), "status": "uploaded",
+           "quick": quick, "kind": "mv", "origin": templates.origin(template), "customers": template.customers,
+           "steps": [{"name": s, "status": "waiting"} for s in MV_STEPS]}
+    from .config import settings
+
+    write_study_toml(root, ds_id, rec["name"], {"name": rec["name"], "zone": settings().site.bidding_zone},
+                     assumptions=templates.MV_LIMITS, source=templates.MV_LIMITS_SOURCE)
+    share_raw(root)
+    return _save(rec)
+
+
+def is_mv(rec: dict) -> bool:
+    return rec.get("kind") == "mv"
 
 
 def project_archive(name: str, files: dict[str, str], origin: dict, customers: int | None = None) -> bytes:
@@ -672,9 +730,11 @@ def build(ds_id: str, workers: int = 2, quick: bool = True, steps: dict | None =
     # is that the capacity part is computed
     if part == "envelopes" and "capacity" not in had:
         raise DatasetError("not_ready", id=ds_id)
+    if part == "envelopes" and is_mv(rec):
+        raise DatasetError("not_for_mv", id=ds_id)
     rec.update(workers=workers, quick=quick)
-    with_envelopes = part == "envelopes" or "envelopes" in had
-    names = ENVELOPE_STEPS if part == "envelopes" else STEPS
+    with_envelopes = (part == "envelopes" or "envelopes" in had) and not is_mv(rec)
+    names = ENVELOPE_STEPS if part == "envelopes" else (MV_STEPS if is_mv(rec) else STEPS)
     steps = steps or _real_steps(ds_id, workers, quick, envelopes=with_envelopes and part == "capacity")
     out = procs.run_steps(rec, names, steps, _save, _lock(ds_id), logger="kapacitet.datasets",
                           keep=part == "envelopes")
@@ -708,6 +768,15 @@ def _real_steps(ds_id: str, workers: int, quick: bool, envelopes: bool = False) 
         raise DatasetError("wrong_folder", id=ds_id, data=str(DATA))
 
     def do_import():
+        if is_mv(record(ds_id)):
+            # the medium-voltage network and its load, with the reference network's weather and household
+            # pool (HOME: the reference data folder of the server that launched this build)
+            from .config import settings
+            from .grid import mv_example
+
+            cfg = settings()
+            done = mv_example.build(Path(DATA), HOME, list(cfg.weather_years), cfg.reference_year)
+            return {"summary": {k: done[k] for k in ("customers", "feeders", "buses", "lines", "trafo_type")}}
         from .importer.build import import_directory
 
         chosen = record(ds_id).get("options") or {}

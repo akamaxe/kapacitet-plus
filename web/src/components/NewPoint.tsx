@@ -28,6 +28,10 @@ interface Places {
   cable_types: string[];
   defaults: { service_type: string; service_m: number; fuse_a: number; annual_kwh: number; azimuth: number; tilt: number };
   situation: string;
+  /** a medium-voltage network (engine/mv.py): sizes in megawatts, a protection in amperes at its voltage */
+  medium_voltage?: boolean;
+  /** the largest size assessed: the transformer's rating on a medium-voltage network */
+  max_kw?: number;
 }
 interface Form {
   at_bus: number;
@@ -40,13 +44,19 @@ interface Form {
   tilt: number;
   load_kw: number;
   baseline: string;
+  /** what it exports: solar, by the weather, or flat, at full power in any hour (a battery) */
+  export_profile: "solar" | "flat";
 }
 
 const FUSES = [16, 20, 25, 35, 50, 63, 80, 100, 125, 160, 200];
 type Fmt = (x: number | null | undefined, d?: number) => string;
 type T = (k: string, v?: Record<string, string | number>) => string;
 
-export function NewPoint({ onClose }: { onClose: () => void }) {
+export function NewPoint({ onClose, standalone = false }: {
+  onClose: () => void;
+  /** the screen itself (a medium-voltage project's request): its title is the screen's h1 */
+  standalone?: boolean;
+}) {
   const t = useT();
   const f = useFmt();
   const can = useCan("evaluate");
@@ -65,7 +75,7 @@ export function NewPoint({ onClose }: { onClose: () => void }) {
     if (!first) return;
     setForm({ at_bus: first.bus, service_m: d.defaults.service_m, service_type: d.defaults.service_type,
       fuse_a: d.defaults.fuse_a, annual_kwh: d.defaults.annual_kwh, pv_kw_ac: 0, azimuth: d.defaults.azimuth,
-      tilt: d.defaults.tilt, load_kw: 0, baseline: d.situation });
+      tilt: d.defaults.tilt, load_kw: 0, baseline: d.situation, export_profile: "solar" });
   }, [doc.data, form]);
   useEffect(() => () => following.current?.cancel(), []);
 
@@ -76,6 +86,10 @@ export function NewPoint({ onClose }: { onClose: () => void }) {
   const num = (v: string, lo: number, hi: number) => Math.min(hi, Math.max(lo, Number(v.replace(",", ".")) || 0));
   const feeders = [...new Set(places.map((p) => p.feeder))].sort((a, b) => a - b);
   const running = stage !== null && result === null && error === null;
+  const mv = !!doc.data.medium_voltage;
+  const biggest = doc.data.max_kw ?? 250;
+  const longest = mv ? 20000 : 1000;
+  const sizeStep = mv ? 100 : 0.5;
 
   const start = async () => {
     following.current?.cancel();
@@ -113,10 +127,10 @@ export function NewPoint({ onClose }: { onClose: () => void }) {
   return (
     <div className="stack new-point">
       <div className="row new-point-head">
-        <h2 className="house-title">{t("np.title")}</h2>
-        <button type="button" className="btn ghost" onClick={() => { following.current?.cancel(); onClose(); }}>{t("np.back")}</button>
+        {standalone ? <h1 className="headline">{t("np.title")}</h1> : <h2 className="house-title">{t("np.title")}</h2>}
+        <button type="button" className="btn ghost" onClick={() => { following.current?.cancel(); onClose(); }}>{t(mv ? "np.back.mv" : "np.back")}</button>
       </div>
-      <p className="caption">{t("np.lead")}</p>
+      <p className="caption">{t(mv ? "np.lead.mv" : "np.lead")}</p>
 
       <fieldset className="stack form-group" disabled={running}>
         <legend>{t("np.sec.where")}</legend>
@@ -136,8 +150,8 @@ export function NewPoint({ onClose }: { onClose: () => void }) {
           <label>
             <span>{t("np.service.length")}</span>
             <span className="unit-input">
-              <input type="number" inputMode="decimal" min={1} max={1000} step={1} value={form.service_m}
-                onChange={(e) => set("service_m", num(e.target.value, 1, 1000))} />
+              <input type="number" inputMode="decimal" min={1} max={longest} step={mv ? 10 : 1} value={form.service_m}
+                onChange={(e) => set("service_m", num(e.target.value, 1, longest))} />
               <span>m</span>
             </span>
           </label>
@@ -148,38 +162,61 @@ export function NewPoint({ onClose }: { onClose: () => void }) {
             </select>
           </label>
         </div>
-        <label className="req-row">
-          <span>{t("np.fuse")}</span>
-          <select value={form.fuse_a} onChange={(e) => set("fuse_a", Number(e.target.value))}>
-            {FUSES.map((a) => <option key={a} value={a}>{t("req.fuse.other", { a: f(a), kva: f(3 * 230 * a / 1000, 1) })}</option>)}
-          </select>
-        </label>
+        {mv ? (
+          // a medium-voltage connection's protection: its current at the network's own voltage
+          <label className="req-row">
+            <span>{t("np.fuse.mv")}</span>
+            <span className="unit-input">
+              <input type="number" inputMode="decimal" min={1} max={4000} step={10} value={form.fuse_a}
+                onChange={(e) => set("fuse_a", num(e.target.value, 1, 4000))} />
+              <span>A</span>
+            </span>
+          </label>
+        ) : (
+          <label className="req-row">
+            <span>{t("np.fuse")}</span>
+            <select value={form.fuse_a} onChange={(e) => set("fuse_a", Number(e.target.value))}>
+              {FUSES.map((a) => <option key={a} value={a}>{t("req.fuse.other", { a: f(a), kva: f(3 * 230 * a / 1000, 1) })}</option>)}
+            </select>
+          </label>
+        )}
       </fieldset>
 
       <fieldset className="stack form-group" disabled={running}>
         <legend>{t("np.sec.what")}</legend>
-        <label className="req-row">
-          <span>{t("np.household")}</span>
-          <span className="unit-input">
-            <input type="number" inputMode="decimal" min={0} max={100000} step={500} value={form.annual_kwh}
-              onChange={(e) => set("annual_kwh", num(e.target.value, 0, 100000))} />
-            <span>{t("np.kwhYear")}</span>
-          </span>
-        </label>
-        <p className="caption-muted">{t(form.annual_kwh > 0 ? "np.household.note" : "np.household.none")}</p>
+        {!mv && (
+          <>
+            <label className="req-row">
+              <span>{t("np.household")}</span>
+              <span className="unit-input">
+                <input type="number" inputMode="decimal" min={0} max={100000} step={500} value={form.annual_kwh}
+                  onChange={(e) => set("annual_kwh", num(e.target.value, 0, 100000))} />
+                <span>{t("np.kwhYear")}</span>
+              </span>
+            </label>
+            <p className="caption-muted">{t(form.annual_kwh > 0 ? "np.household.note" : "np.household.none")}</p>
+          </>
+        )}
+        <div className="seg" role="group" aria-label={t("np.profile")}>
+          {(["solar", "flat"] as const).map((k) => (
+            <button key={k} type="button" aria-pressed={form.export_profile === k} onClick={() => set("export_profile", k)}>
+              {t(`np.profile.${k}`)}
+            </button>
+          ))}
+        </div>
         <div className="req-grid">
           <label>
-            <span>{t("np.pv")}</span>
+            <span>{t(form.export_profile === "flat" ? "np.pv.flat" : "np.pv")}</span>
             <span className="unit-input">
-              <input type="number" inputMode="decimal" min={0} max={250} step={0.5} value={form.pv_kw_ac}
-                onChange={(e) => set("pv_kw_ac", num(e.target.value, 0, 250))} />
+              <input type="number" inputMode="decimal" min={0} max={biggest} step={sizeStep} value={form.pv_kw_ac}
+                onChange={(e) => set("pv_kw_ac", num(e.target.value, 0, biggest))} />
               <span>kW</span>
             </span>
           </label>
           <label>
             <span>{t("np.azimuth")}</span>
             <span className="unit-input">
-              <input type="number" inputMode="decimal" min={0} max={359} step={5} value={form.azimuth} disabled={form.pv_kw_ac === 0}
+              <input type="number" inputMode="decimal" min={0} max={359} step={5} value={form.azimuth} disabled={form.pv_kw_ac === 0 || form.export_profile === "flat"}
                 onChange={(e) => set("azimuth", num(e.target.value, 0, 359))} />
               <span>°</span>
             </span>
@@ -187,7 +224,7 @@ export function NewPoint({ onClose }: { onClose: () => void }) {
           <label>
             <span>{t("np.tilt")}</span>
             <span className="unit-input">
-              <input type="number" inputMode="decimal" min={0} max={90} step={5} value={form.tilt} disabled={form.pv_kw_ac === 0}
+              <input type="number" inputMode="decimal" min={0} max={90} step={5} value={form.tilt} disabled={form.pv_kw_ac === 0 || form.export_profile === "flat"}
                 onChange={(e) => set("tilt", num(e.target.value, 0, 90))} />
               <span>°</span>
             </span>
@@ -195,19 +232,20 @@ export function NewPoint({ onClose }: { onClose: () => void }) {
           <label>
             <span>{t("np.load")}</span>
             <span className="unit-input">
-              <input type="number" inputMode="decimal" min={0} max={250} step={0.5} value={form.load_kw}
-                onChange={(e) => set("load_kw", num(e.target.value, 0, 250))} />
+              <input type="number" inputMode="decimal" min={0} max={biggest} step={sizeStep} value={form.load_kw}
+                onChange={(e) => set("load_kw", num(e.target.value, 0, biggest))} />
               <span>kW</span>
             </span>
           </label>
         </div>
-        <p className="caption-muted">{t("np.load.note")}</p>
+        <p className="caption-muted">{t(mv ? "np.load.note.mv" : "np.load.note", { max: f(biggest) })}</p>
       </fieldset>
 
       <fieldset className="stack form-group" disabled={running}>
         <legend>{t("req.baseline")}</legend>
         <div className="seg" role="group" aria-label={t("req.baseline")}>
-          {[...new Set([doc.data.situation, "static", "queue"])].map((b) => (
+          {/* a medium-voltage project meets its grid as it is: it has no planning situation and no queue */}
+          {(mv ? [doc.data.situation] : [...new Set([doc.data.situation, "static", "queue"])]).map((b) => (
             <button key={b} type="button" aria-pressed={form.baseline === b} onClick={() => set("baseline", b)}>
               {t(`req.base.${b}`)}
             </button>
@@ -224,7 +262,7 @@ export function NewPoint({ onClose }: { onClose: () => void }) {
       <RoleNote action="evaluate" />
       {running && <p className="caption" role="status" aria-live="polite">{progressText(t, f, stage)}</p>}
       {error && <p className="caption warn" role="alert">{error}</p>}
-      {result && <NewPointAnswer res={result} />}
+      {result && <NewPointAnswer res={result} mv={mv} />}
     </div>
   );
 }
@@ -260,9 +298,11 @@ function sumHours(by: Record<string, number> | undefined): number {
   return Object.values(by ?? {}).reduce((s, n) => s + n, 0);
 }
 
-export function NewPointAnswer({ res }: { res: any }) {
+export function NewPointAnswer({ res, mv = false }: { res: any; mv?: boolean }) {
   const t = useT();
   const f = useFmt();
+  // a battery's export: at its size in any hour, not the weather's solar
+  const flat = res.point?.export_profile === "flat";
   const lang = useStore((s) => s.lang);
   const p = res.production;
   const c = res.consumption;
@@ -273,21 +313,21 @@ export function NewPointAnswer({ res }: { res: any }) {
     <div className="stack result" data-newpoint>
       {p && (
         <section className="stack" aria-labelledby="np-prod">
-          <h3 id="np-prod">{t("np.prod.title", { kw: f(p.asked_kw, 1) })}</h3>
+          <h3 id="np-prod">{t(flat ? "np.prod.title.flat" : "np.prod.title", { kw: f(p.asked_kw, 1) })}</h3>
           <div className="verdicts">
             <div className="verdict">
               <span className="v-method"><Term id="static">{t("req.static")}</Term></span>
               {p.fits.static ? <Status kind="good">{t("np.fits")}</Status> : <Status kind="critical">{t("np.fitsNot")}</Status>}
               <span className="v-big">{f(p.static_kw, 1)} kW</span>
-              <span className="v-basis">{t("np.prod.static")}</span>
+              <span className="v-basis">{t(flat ? "np.prod.static.flat" : "np.prod.static")}</span>
             </div>
             <div className="verdict">
               <span className="v-method"><Term id="hourly">{t("req.hourly")}</Term></span>
               {p.fits.hourly ? <Status kind="good">{t("np.fits")}</Status> : <Status kind="warning">{t("np.fitsNotFirm")}</Status>}
               <span className="v-big">{f(p.room_kw, 1)} kW</span>
-              <span className="v-basis">{t("np.prod.hourly", { n: years })}</span>
+              <span className="v-basis">{t(flat ? "np.prod.hourly.flat" : "np.prod.hourly", { n: years })}</span>
               <span className="v-detail">{limitText(t, f, lang, p.binding)}</span>
-              {res.mv_band_pu?.length > 1 && <span className="caption-muted">{t("np.band.prod", { at: f(p.mv_pu, 2) })}</span>}
+              {res.mv_band_pu?.length > 1 && <span className="caption-muted">{t(flat ? "np.band.prod.flat" : "np.band.prod", { at: f(p.mv_pu, 2) })}</span>}
             </div>
           </div>
           {p.inverter_over_fuse && <p className="caption warn">{t("np.prod.overFuse", { kva: f(c.fuse_kva, 1) })}</p>}
@@ -301,7 +341,7 @@ export function NewPointAnswer({ res }: { res: any }) {
         <h3 id="np-cons">{t("np.cons.title")}</h3>
         <div className="verdicts">
           <div className="verdict">
-            <span className="v-method">{t("np.cons.fuse", { a: f(res.point.fuse_a), kw: f(c.entitlement_kw, 1) })}</span>
+            <span className="v-method">{t(mv ? "np.cons.fuse.mv" : "np.cons.fuse", { a: f(res.point.fuse_a), kw: f(c.entitlement_kw, 1) })}</span>
             {c.entitlement_fits.hourly ? <Status kind="good">{t("np.fits")}</Status> : <Status kind="warning">{t("np.fitsNotFirm")}</Status>}
             <span className="v-big">{f(c.room_kw, 1)} kW</span>
             <span className="v-basis">{t("np.cons.alone", { n: years, st: f(c.static_kw, 1) })}</span>
@@ -322,11 +362,11 @@ export function NewPointAnswer({ res }: { res: any }) {
         {c.room_kw === 0 && sumHours(c.baseline_hours) > 0 && (
           <p className="caption warn">{t("np.already.import", { h: f(sumHours(c.baseline_hours)), n: years })}</p>
         )}
-        {!c.fuse_carries && <p className="caption warn">{t("np.cons.fuseSmall", { peak: f(c.household_peak_kw, 1), kw: f(c.asked_kw, 1), ent: f(c.entitlement_kw, 1) })}</p>}
+        {!c.fuse_carries && <p className="caption warn">{t(mv ? "np.cons.fuseSmall.mv" : "np.cons.fuseSmall", { peak: f(c.household_peak_kw, 1), kw: f(c.asked_kw, 1), ent: f(c.entitlement_kw, 1) })}</p>}
         {res.mv_band_pu?.length > 1 && <p className="caption-muted">{t("np.band.cons", { at: f(c.mv_pu, 2) })}</p>}
         {c.conditional && <Conditional c={c.conditional} side="import" firm={c.room_with_household_kw} />}
       </section>
-      <p className="caption-muted">{t("np.basis", { type: res.service_type, m: f(res.point.service_m), az: f(res.point.azimuth), tilt: f(res.point.tilt) })}</p>
+      <p className="caption-muted">{t(res.point?.export_profile === "flat" ? "np.basis.flat" : "np.basis", { type: res.service_type, m: f(res.point.service_m), az: f(res.point.azimuth), tilt: f(res.point.tilt) })}</p>
     </div>
   );
 }

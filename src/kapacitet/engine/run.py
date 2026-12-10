@@ -357,6 +357,15 @@ def compute_all(quick: bool = False, workers: int = 6, parts=PARTS) -> None:
     the server is running. The envelopes part searches every order's envelope capacity again (it
     needs the static and the hourly study of each, which come back the same), so it runs as well
     after the capacity part as with it."""
+    from . import mv
+
+    if mv.is_medium_voltage():
+        # a medium-voltage project: its studies are each bus's capacity (engine/mv.py); the low-voltage
+        # ones, house after house, do not apply, and it has no envelope studies
+        if set(parts) == {"envelopes"}:
+            raise ValueError("a medium-voltage project has no envelope studies")
+        mv.compute(quick=quick)
+        return
     parts = tuple(p for p in PARTS if p in set(parts))
     if "envelopes" in parts:
         from .scenario import pv_tan_phi
@@ -509,12 +518,16 @@ def compute_extra(quick: bool = False, t0: float | None = None, only: set[str] |
     capacity, validation. `only` runs a subset of EXTRA_STAGES and leaves meta.json alone.
     `envelopes` says whether the sensitivity searches the envelopes too and the requests get the
     envelope baseline; by default, whether the showcase is on disk. The stages that build on the
-    showcase (scenarios, mvband, ...) need it.
+    showcase (scenarios, mvband, ...) need it. A medium-voltage project has none of them (ValueError).
 
     Heavy stages use `workers` processes (4 fits next to a desktop session in 16 GB).
     """
     from . import national, run_extra
 
+    from . import mv
+
+    if mv.is_medium_voltage():
+        raise ValueError("a medium-voltage project has no extra stages: `kapacitet compute` runs its studies")
     warnings.filterwarnings("ignore")
     cfg = settings()
     t0 = t0 if t0 is not None else time.perf_counter()

@@ -53,6 +53,14 @@ exempelnät är syntetiskt och märks så i projektlistan, i statusraden och på
 *Exportera (.zip)* skriver ett projekt som en projektfil: dess tabeller och vad det är, utan
 resultat, som beräknas på nytt där filen öppnas.
 
+Bland exempelnäten finns också ett mellanspänningsnät: pandapowers CIGRE-referensnät, en 20 kV-ledning
+bakom en transformator på 25 MVA. Det blir ett eget projekt, märkt *Mellanspänning*, med gränserna för
+en mellanspänningsstudie i projektets `study.toml` (exemplets platshållare, som nätbolagets egna
+ersätter). Dess vyer är *Kapacitet*, med vad varje 20 kV-nod klarar av ny produktion och ny last varje
+timme i väderserien, och *Anslutningsansökan*, där en ny anslutningspunkt bedöms i megawatt (även ett
+batteri, med jämn export) med de timmar en anslutning med villkor skulle hållas tillbaka varje väderår.
+Ett nätbolags eget mellanspänningsnät kan ännu inte importeras: kontraktet gäller lågspänning.
+
 Startfönstret har två flikar, *Projekt* och *Studier av många stationer*. Kolumnen *Tim över
 statisk* i projekttabellen säger hur mycket mer solel timstudien ansluter än den statiska studien,
 som median och spann över anslutningsordningarna.

@@ -20,19 +20,22 @@ warnings.filterwarnings("ignore")
 def test_the_catalogue_says_what_pandapower_builds():
     """Listing the templates builds nothing, so the customers and the transformer are written in
     the catalogue. They have to be the network's own."""
-    assert len(templates.TEMPLATES) == 13 == len(templates.BY_ID)
+    assert len(templates.TEMPLATES) == 14 == len(templates.BY_ID)
     for t in templates.TEMPLATES:
         assert re.fullmatch(r"[a-z0-9][a-z0-9-]{2,23}", t.id), t.id          # fits a network's id
         assert t.generator.startswith("pandapower.networks.") and t.name
         net = t.make()
-        assert len(net.load) == t.customers, t.id
+        # a medium-voltage point may carry a residential and a commercial load of the benchmark at once
+        points = int(net.load["bus"].nunique()) if t.medium_voltage else len(net.load)
+        assert points == t.customers, t.id
         assert float(net.trafo["sn_mva"].iloc[0]) * 1000.0 == pytest.approx(t.trafo_kva), t.id
+    assert [t.id for t in templates.TEMPLATES if t.medium_voltage] == [templates.MV_TEMPLATE]
     assert templates.listing() == [
         {"id": t.id, "name": t.name, "customers": t.customers, "trafo_kva": t.trafo_kva, "generator": t.generator,
-         "synthetic": True} for t in templates.TEMPLATES]
+         "synthetic": True, "medium_voltage": t.medium_voltage, "kv": t.kv} for t in templates.TEMPLATES]
 
 
-@pytest.mark.parametrize("template_id", [t.id for t in templates.TEMPLATES])
+@pytest.mark.parametrize("template_id", [t.id for t in templates.TEMPLATES if not t.medium_voltage])
 def test_every_template_enters_by_the_contract(template_id):
     from kapacitet.importer.contract import TABLES
     from kapacitet.importer.validate import validate

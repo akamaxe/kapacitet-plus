@@ -60,6 +60,9 @@ export interface Summary {
   ev_chargers_static: number | null;
   /** whether the envelope studies are computed (the second part of a build) */
   envelopes: boolean | null;
+  /** a medium-voltage project (engine/mv.py), and what its buses take once computed */
+  medium_voltage?: boolean;
+  mv?: { buses: number; generation_kw_max: number; load_kw_max: number; trafo_kva: number | null } | null;
   /** the project's own site (its build's site step); null: the reference site's weather and prices */
   site: ProjectSite | null;
   assumptions: Assumption[];
