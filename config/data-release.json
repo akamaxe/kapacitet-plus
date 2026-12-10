@@ -1,8 +1,8 @@
 {
  "url": "https://github.com/akamaxe/kapacitet-plus/releases/download/data/kapacitet-data.zip",
- "sha256": "983db63e591fd3c8ae8533bff550ab4b7479a85b7dfbb7ed0eb799879365d269",
- "size": 414516831,
- "created": "2026-12-10T21:03:48.886947+00:00",
+ "sha256": "8281875d75b4ce9f935fe8a05bd217437446d09aa50e0fcebabb3769e83d7a45",
+ "size": 414516490,
+ "created": "2026-12-10T21:28:29.883110+00:00",
  "kapacitet": "0.1.0",
  "level": "full"
 }
