@@ -137,10 +137,12 @@ def test_a_state_that_is_not_finite_is_a_violation_on_both_sides(grid_model):
 
 
 def test_an_hour_that_does_not_converge_is_a_violation_and_strict_raises(grid_model):
-    """Six times the per-house share of the transformer as load: no power-flow solution exists."""
+    """Twenty times the per-house share of the transformer as load: no power-flow solution exists.
+    (Six times was enough until the reference network got its heavier feeder cables with its fuses:
+    a stiffer network solves more.)"""
     per = _per_house_kw(grid_model)
     p = np.full((grid_model.C, 3), 0.5 * per)
-    p[:, 1] = -6.0 * per
+    p[:, 1] = -20.0 * per
     q = np.zeros_like(p)
     res = grid_model.solve(p, q)
     assert res.converged.tolist() == [True, False, True]

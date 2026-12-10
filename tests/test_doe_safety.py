@@ -110,15 +110,24 @@ def test_the_full_year_check_catches_the_hours_a_screen_missed(grid_model, insta
     assert safe.full_year_violations == _by_hand(grid_model, arrays, safe) == 0
 
 
-def test_envelopes_for_another_mv_voltage_verify_at_that_voltage(grid_model, instance):
+def test_envelopes_for_another_mv_voltage_verify_at_that_voltage(grid_model, instance, request):
     """doe.compute(vm_slack=1.06) on a model built for 1.00 pu: the screen used to look at 1.00 pu,
     so hours critical only at 1.06 pu were handed the inverter rating."""
     arrays, nonfirm, _ = instance
     r = doe.compute(grid_model, arrays, nonfirm, vm_slack=1.06)
     assert r.verified_violations == 0 and r.full_year_violations == 0
     assert _by_hand(grid_model, arrays, r, vm_slack=1.06) == 0
-    at_one = doe.compute(grid_model, arrays, nonfirm, verify="critical")
-    assert r.info["critical_hours"] > at_one.info["critical_hours"], "1.06 pu must make more hours critical"
+    # the search looked at 1.06 pu: the hours it handled are the ones critical there
+    p, q = arrays["p_net"], arrays["q"]
+    high = grid_model.export_critical_hours(p, q, 1.06)
+    assert r.info["critical_hours"] == len(high)
+    if on_tiny(request):
+        # where the voltage binds, some hours are critical only at 1.06 pu: the screen at 1.00 pu would
+        # have handed them the inverter rating. On the reference network the stress binds the
+        # transformer, which carries less current at 1.06 pu, so there is no such hour to show
+        # (the sets, not their sizes: 1.00 pu has critical hours of its own there)
+        only_high = np.setdiff1d(high, grid_model.export_critical_hours(p, q))
+        assert len(only_high) > 0, "some hours are critical only at 1.06 pu"
 
 
 def test_an_hour_without_an_answer_is_never_put_down_to_the_firm_state(grid_model, instance):

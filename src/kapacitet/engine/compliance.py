@@ -89,6 +89,21 @@ def audit_trail(model: NetModel, result: DoeResult, arrays: dict[str, np.ndarray
                        np.where(binding == 1, np.char.add("line ", line.astype(str)), "voltage"))
     loading = np.where(binding == 2, trafo_free[when],
                        np.where(binding == 1, line_free[np.clip(line, 0, None), when], np.nan))
+    # the limit that bound, in % of the component's rating: the transformer's loading limit, or the
+    # section's own, which is its head fuse where one holds it below the cable's rating
+    # (netmodel.line_limits; finding P14 of the review of 8-12-2026)
+    sections = getattr(model, "line_limit_pct", None)
+    limit = np.where(binding == 1, sections[np.clip(line, 0, None)] if sections is not None else model.thermal,
+                     model.thermal)
+    # written to 0.01 %, and a load past its limit never as the limit itself: a row at 100.012 %
+    # would read "100.0" against a rating of 100 and stop proving that it was a last resort
+    shown = np.round(loading, 2)
+    above = np.isfinite(loading) & (loading > limit)
+    shown = np.where(above, np.maximum(shown, np.round(limit, 2) + 0.01), shown)
+    fused = getattr(model, "line_fused", None)
+    if fused is not None:
+        on_fuse = (binding == 1) & np.asarray(fused, dtype=bool)[np.clip(line, 0, None)]
+        element = np.where(on_fuse, np.char.add(element, " (its fuse)"), element)
 
     events = pd.DataFrame({
         "hour": hours[when],
@@ -99,8 +114,8 @@ def audit_trail(model: NetModel, result: DoeResult, arrays: dict[str, np.ndarray
         "curtailed_kwh": np.round(cut[who, when], 3),
         "binding_constraint": [CONSTRAINT[int(b)] for b in binding],
         "binding_element": element,
-        "uncontrolled_pct": np.round(loading, 1),
-        "rating_pct": model.thermal,
+        "uncontrolled_pct": shown,
+        "rating_pct": np.round(limit.astype(float), 2),
     })
     if necessary_hours is not None:
         events["necessary"] = np.isin(events["hour"].to_numpy(), np.asarray(necessary_hours))
@@ -236,7 +251,7 @@ def report_text(report: dict) -> str:
         f"Every envelope was verified against a full nonlinear power flow. Violations "
         f"remaining after verification: {report['verified_violations']}.",
         f"Limits applied: {report['voltage_limits_pu'][0]}–{report['voltage_limits_pu'][1]} pu "
-        f"and {report['thermal_limit_pct']} % of each rating.",
+        f"and {report['thermal_limit_pct']} % of each rating, a feeder's head section held to its fuse.",
         "",
         "Per customer, the ten most curtailed:",
         f"   {'customer':<10}{'hours':>7}{'kWh':>10}{'% of export':>13}",

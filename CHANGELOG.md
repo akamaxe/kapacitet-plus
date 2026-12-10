@@ -477,6 +477,13 @@ Changes before 12 November 2026 are only in that history.
 
 ### Fixed
 
+- **The audit trail names the limit that bound, and never writes a load past it as the limit.** A
+  curtailment bound by a feeder's head section cited the cable's rating, although the section's
+  fuse was its limit; each event now carries the section's own limit (`rating_pct`), the element
+  says "(its fuse)", and the uncontrolled loading is written to 0.01 % without ever rounding a load
+  past its limit down to it (an hour at 100.012 % read "100.0" against 100). The published trails
+  were written again; two tests whose premise was the old network (more critical hours at 1.06 pu,
+  no power-flow solution at six times a house's share) now state what they check on any network.
 - **A project's report carries the project's name.** The report of a project made in the app was
   titled with its grid's site, the word "imported"; it now takes the name the project was given.
 - The comparison with a bigger transformer set the envelopes, computed at 1.00 pu, against the
