@@ -19,6 +19,7 @@ import { useApi } from "../lib/api";
 import { useFmt } from "../lib/format";
 import { useT } from "../lib/i18n";
 import { useStore } from "../lib/store";
+import { studyOptions } from "../lib/studyOptions";
 import { gainKind, hourlyGain, staticIsStrict } from "../lib/verdicts";
 
 export interface Stops {
@@ -72,9 +73,12 @@ export function CapacityStops() {
   const t = useT();
   const f = useFmt();
   const hosting = useApi<any>("/hosting");
+  // the options the study was computed with, as the hourly deployment states them beside its limits
+  const hourly = useApi<any>("/hourly");
   const summary = hosting.data?.data?.summary;
   const m = summary?.measures;
   if (!m?.static || !m?.timeseries) return null;
+  const options = studyOptions(t, f, hourly.data?.data?.limits);
   const s: number = m.static.kw_ac.median;
   const h: number = m.timeseries.kw_ac.median;
   const top = Math.max(s, h) || 1;
@@ -114,6 +118,7 @@ export function CapacityStops() {
         {band && band.length > 1
           ? t("cmp.band", { lo: f(band[0], 2), hi: f(band[band.length - 1], 2), a: highBinds, n: summary.n_orders })
           : band && band.length === 1 ? t("cmp.band.single", { v: f(band[0], 2) }) : null}
+        {options ? <>{" "}<span data-stop="options">{options}</span></> : null}
         {" "}
         {/* the criteria are the lever that moves this comparison most: one press away, not a page away */}
         <button type="button" className="link-btn" data-stop="criteria" onClick={() => useStore.setState({ frameIntent: "criteria" })}>

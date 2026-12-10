@@ -29,6 +29,9 @@ let host: HTMLElement | null = null;
 
 async function render(payload: unknown): Promise<HTMLElement> {
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    // the capacity view also asks for the hourly deployment, for the study's options it states; the
+    // envelope view does not, and neither needs it to show its stops
+    if (url === "/api/v1/hourly") return new Response("{}", { status: 404, headers: { "Content-Type": "application/json" } });
     expect(url).toBe("/api/v1/hosting");
     return new Response(JSON.stringify(payload), { status: 200, headers: { "Content-Type": "application/json" } });
   }));

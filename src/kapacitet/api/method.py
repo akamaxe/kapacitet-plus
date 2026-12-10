@@ -108,6 +108,9 @@ def get_profile() -> dict:
     return {"profile": None if profile is None else profile.model_dump(mode="json"),
             "default": mp.MethodProfile().model_dump(mode="json"),
             "in_use": {k: A(k) for k in KEYS},
+            # two published pairs of Velander's constants, to start from where the DSO has none at hand
+            "velander_published": {"ej_elvarme": [A("velander_k1"), A("velander_k2")],
+                                   "elvarme": [A("velander_elvarme_k1"), A("velander_elvarme_k2")]},
             "schema": mp.MethodProfile.model_json_schema()}
 
 

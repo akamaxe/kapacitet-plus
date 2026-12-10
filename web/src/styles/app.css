@@ -2856,3 +2856,4 @@ main h1:focus, main h1:focus-visible { outline: none; }
 /* a new connection point's form in the request panel (components/NewPoint.tsx): its title and the way
    back on one line */
 .new-point-head { justify-content: space-between; align-items: baseline; }
+.mp-sub { margin-top: var(--space-3); font-size: var(--text-body); font-weight: 600; }
