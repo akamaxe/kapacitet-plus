@@ -53,6 +53,8 @@ export interface Summary {
   /** medians over the adoption orders, in kW AC */
   static_kw: number | null;
   hourly_kw: number | null;
+  /** the hourly study over the static one, order by order, in %: median and range (datasets.summary) */
+  gain_pct?: { median: number; lo: number; hi: number; n: number } | null;
   /** new EV chargers it takes, median over the orders: by the hourly study, and by the static convention */
   ev_chargers: number | null;
   ev_chargers_static: number | null;

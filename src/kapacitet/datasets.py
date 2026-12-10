@@ -256,13 +256,26 @@ def summary(root: Path | None = None) -> dict:
         value = ((devices.get(device) or {}).get("adopters") or {}).get("median")
         return float(value) if isinstance(value, (int, float)) else None
 
+    def gain() -> dict | None:
+        """The hourly study over the static one, order by order, in %: the median and the range, as
+        the capacity screen says it (web/src/lib/verdicts.hourlyGain)."""
+        per = _read(base / "results" / "hosting_summary.json").get("per_order") or []
+        pct = sorted((float(r["timeseries"]["kw_ac"]) / float(r["static"]["kw_ac"]) - 1.0) * 100.0
+                     for r in per if (r.get("static") or {}).get("kw_ac") and (r.get("timeseries") or {}).get("kw_ac") is not None
+                     and float(r["static"]["kw_ac"]) > 0)
+        if not pct:
+            return None
+        mid = len(pct) // 2
+        median = pct[mid] if len(pct) % 2 else (pct[mid - 1] + pct[mid]) / 2.0
+        return {"median": median, "lo": pct[0], "hi": pct[-1], "n": len(pct)}
+
     years = [y for y in meta.get("years") or [] if isinstance(y, int)]
     return {"customers": grid.get("customers"), "feeders": grid.get("feeders"), "buses": grid.get("buses"),
             "lines": grid.get("lines"), "trafo_type": grid.get("trafo_type"),
             "computed_at": meta.get("computed_at"), "quick": meta.get("quick"),
             "reference_year": meta.get("reference_year"),
             "years": [min(years), max(years)] if years else None, "n_years": len(years) or None,
-            "static_kw": median_kw("static"), "hourly_kw": median_kw("timeseries"),
+            "static_kw": median_kw("static"), "hourly_kw": median_kw("timeseries"), "gain_pct": gain(),
             # whether the envelope studies are computed (the showcase is on disk): nothing to say
             # before the capacity is
             "envelopes": (base / "results" / "showcase.json").exists() if measures else None,

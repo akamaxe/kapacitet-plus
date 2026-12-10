@@ -109,6 +109,8 @@ export default function Start({ onKeys, onAbout }: {
   const [makingStudy, setMakingStudy] = useState(false);
   const studies = useApi<{ folder: string; items: StudySummary[] }>("/studies");
   const [studyPick, setStudyPick] = useState<string | null>(null);
+  // projects or studies on show: both kinds of work above the fold (finding U17 of the review of 8-12-2026)
+  const [tab, setTab] = useState<"projects" | "studies">("projects");
   const studyRole = useCan("studies");
 
   const projects = useMemo(() => (list.data ? sortProjects(projectsOf(list.data), readRecents()) : []), [list.data]);
@@ -204,6 +206,15 @@ export default function Start({ onKeys, onAbout }: {
       cell: (p) => (p.summary.static_kw == null ? "–" : f(p.summary.static_kw)) },
     { key: "hourly", label: t("start.col.hourly"), unit: "kW", numeric: true, value: (p) => p.summary.hourly_kw,
       cell: (p) => (p.summary.hourly_kw == null ? "–" : f(p.summary.hourly_kw)) },
+    // the gain as the capacity screen says it: the median over the adoption orders, with their range
+    { key: "gain", label: t("start.col.gain"), unit: "%", numeric: true, value: (p) => p.summary.gain_pct?.median ?? null,
+      cell: (p) => {
+        const g = p.summary.gain_pct;
+        if (!g) return "–";
+        const sign = (v: number) => (v > 0.05 ? "+" : "");
+        return <span className="num" title={t("start.col.gainNote", { lo: f(g.lo), hi: f(g.hi), n: g.n })}>
+          {sign(g.median)}{f(g.median)}<span className="caption-muted"> ({f(g.lo)}–{f(g.hi)})</span></span>;
+      } },
     {
       key: "results",
       label: t("start.col.results"),
@@ -275,11 +286,22 @@ export default function Start({ onKeys, onAbout }: {
         ) : (
         <div className="page-inner start-main">
           <header className="stack">
-            <h1 className="headline">{t("start.projects")}</h1>
-            <p className="headline-sub">{t("start.lead")}</p>
+            <h1 className="headline">{t(tab === "studies" ? "start.studies" : "start.projects")}</h1>
+            <p className="headline-sub">{t(tab === "studies" ? "start.studiesLead" : "start.lead")}</p>
+            {/* both kinds of work above the fold: a project (one station) and a study (many) */}
+            <div className="seg start-tabs" role="group" aria-label={t("start.tabs")}>
+              <button type="button" aria-pressed={tab === "projects"} onClick={() => setTab("projects")}>
+                {t("start.tab.projects", { n: f(projects.length) })}
+              </button>
+              <button type="button" aria-pressed={tab === "studies"} onClick={() => setTab("studies")}>
+                {t("start.tab.studies", { n: studies.data ? f(studies.data.items.length) : "–" })}
+              </button>
+            </div>
           </header>
 
-          {list.isError ? <Missing of={[list]} /> : !list.data ? <PageSkeleton blocks={1} /> : (
+          {tab === "studies" ? (
+            <StudyList data={studies.data} error={studies.isError} picked={studyPick} onPick={setStudyPick} bare />
+          ) : list.isError ? <Missing of={[list]} /> : !list.data ? <PageSkeleton blocks={1} /> : (
             <>
               <DataTable
                 className="start-table"
@@ -374,7 +396,6 @@ export default function Start({ onKeys, onAbout }: {
             </>
           )}
 
-          <StudyList data={studies.data} error={studies.isError} picked={studyPick} onPick={setStudyPick} />
         </div>
         )}
       </div>
@@ -413,8 +434,10 @@ export default function Start({ onKeys, onAbout }: {
 
 /** The DSO's studies of many stations (GET /studies): each opens in the study view, read from its
  *  folder, so no server restart is needed. */
-function StudyList({ data, error, picked, onPick }: {
+function StudyList({ data, error, picked, onPick, bare = false }: {
   data?: { folder: string; items: StudySummary[] }; error: boolean; picked: string | null; onPick: (id: string) => void;
+  /** under the start window's own heading (its tab): no heading of its own */
+  bare?: boolean;
 }) {
   const t = useT();
   const f = useFmt();
@@ -430,9 +453,10 @@ function StudyList({ data, error, picked, onPick }: {
   ];
   const chosen = data?.items.find((s) => s.id === picked) ?? null;
   return (
-    <section className="block stack start-studies" aria-labelledby="studies-title">
-      <div className="block-head"><h2 id="studies-title">{t("start.studies")}</h2></div>
-      <p className="caption">{t("start.studiesLead")}</p>
+    <section className={bare ? "stack" : "block stack start-studies"} aria-labelledby={bare ? undefined : "studies-title"}
+      aria-label={bare ? t("start.studies") : undefined}>
+      {!bare && <div className="block-head"><h2 id="studies-title">{t("start.studies")}</h2></div>}
+      {!bare && <p className="caption">{t("start.studiesLead")}</p>}
       {error ? <p className="caption-muted">{t("start.studies.unreadable")}</p> : !data ? null : data.items.length === 0 ? (
         <p className="caption-muted">{t("start.studies.none", { folder: data.folder })}</p>
       ) : (

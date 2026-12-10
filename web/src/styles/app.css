@@ -2857,3 +2857,5 @@ main h1:focus, main h1:focus-visible { outline: none; }
    back on one line */
 .new-point-head { justify-content: space-between; align-items: baseline; }
 .mp-sub { margin-top: var(--space-3); font-size: var(--text-body); font-weight: 600; }
+/* the start window's two kinds of work, both above the fold (finding U17) */
+.start-tabs { margin-top: var(--space-2); }
