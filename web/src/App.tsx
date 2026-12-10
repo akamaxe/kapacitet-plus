@@ -321,6 +321,7 @@ function Main() {
         st().setScreen("request");
         useStore.setState({ newPoint: true });
       },
+      decisions: () => openDialog("decisions"),
       runStudy: () => openDialog("run"),
       criteria: () => openDialog("criteria"),
       cases: () => openDialog("cases"),

@@ -9,6 +9,7 @@ import { Icon } from "./Icon";
 import { Logo } from "./Logo";
 import { ProjectFacts, useKind } from "./ProjectFacts";
 import { CasesSheet, CriteriaSheet, RunSheet } from "./RunStudy";
+import { DecisionsSheet } from "./DecisionsSheet";
 import { Bar } from "./Skeleton";
 import { useApi } from "../lib/api";
 import { dateTime, duration, useFmt } from "../lib/format";
@@ -17,7 +18,7 @@ import { DATA_LICENSE, LICENSE, REPOSITORY } from "../lib/links";
 import { projectFileUrl, projectsOf, useProjects } from "../lib/projects";
 import { useStore } from "../lib/store";
 
-export type FrameDialog = "properties" | "computation" | "about" | "run" | "criteria" | "cases";
+export type FrameDialog = "properties" | "computation" | "about" | "run" | "criteria" | "cases" | "decisions";
 
 const TITLE = "frame-dialog-title";
 
@@ -167,7 +168,8 @@ function About({ onClose }: { onClose: () => void }) {
   );
 }
 
-const WIDTH: Record<FrameDialog, number> = { properties: 620, computation: 760, about: 480, run: 680, criteria: 720, cases: 920 };
+const WIDTH: Record<FrameDialog, number> = { properties: 620, computation: 760, about: 480, run: 680, criteria: 720, cases: 920,
+  decisions: 980 };
 
 export default function FrameDialogs({ which, onClose, onStart, onOpen }: {
   which: FrameDialog | null; onClose: () => void;
@@ -184,6 +186,7 @@ export default function FrameDialogs({ which, onClose, onStart, onOpen }: {
       {which === "run" && <RunSheet titleId={TITLE} onClose={onClose} onCriteria={() => onOpen("criteria")} onCases={() => onOpen("cases")} />}
       {which === "criteria" && <CriteriaSheet titleId={TITLE} onClose={onClose} onRun={() => onOpen("run")} />}
       {which === "cases" && <CasesSheet titleId={TITLE} onClose={onClose} onRun={() => onOpen("run")} />}
+      {which === "decisions" && <DecisionsSheet titleId={TITLE} onClose={onClose} />}
     </Dialog>
   );
 }

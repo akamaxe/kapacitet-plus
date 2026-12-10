@@ -82,6 +82,8 @@ export interface MenuActions {
   runStudy: () => void;
   criteria: () => void;
   cases: () => void;
+  /** the DSO's recent decisions set against the hourly study (components/DecisionsSheet.tsx) */
+  decisions?: () => void;
   /** a new connection point on a new service cable, on the request screen (components/NewPoint.tsx) */
   newPoint?: () => void;
   search: () => void;
@@ -189,7 +191,8 @@ export function buildMenus(t: TFn, s: MenuState, a: MenuActions): Menu[] {
   const results: Menu = {
     id: "results",
     label: t("menu.results"),
-    items: [...screens("results"), { id: "results.cases", label: t("menu.results.cases"), run: a.cases, disabled: !s.ready, sep: true }],
+    items: [...screens("results"), { id: "results.cases", label: t("menu.results.cases"), run: a.cases, disabled: !s.ready, sep: true },
+      ...(a.decisions ? [{ id: "results.decisions", label: t("menu.results.decisions"), run: a.decisions, disabled: !s.ready }] : [])],
   };
 
   const tools: Menu = {

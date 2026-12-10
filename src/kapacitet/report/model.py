@@ -505,6 +505,9 @@ def project(data_dir: Path | None = None, lang: str = "sv") -> Report:
         b.append(F("tornado", _tornado(tornado, w), w("sens.caption", order=tornado.get("order")),
                    10.0 + 5.2 * len({c["key"] for c in tornado["cases"]})))
 
+    # the DSO's recent decisions set against the hourly study, where a comparison is kept (V3)
+    b.extend(_decisions(_read(root / "requests" / "decisions.json"), w, n))
+
     # ---------------------------------------------------------------- 5 method, data, traceability
     b.append(H(w("h.method"), 1))
     b.append(H(w("h.methodShort")))
@@ -670,6 +673,44 @@ def _criteria(static_def: dict, profile, w, n, lang: str, limits: dict | None = 
         rows.append([w("crit.consrule"), w("crit.consrule.peak"), basis("static_consumption_rule")])
     rows.append([w("crit.evco"), f"× {n(val('static_ev_coincidence'), 2)}", basis("static_ev_coincidence")])
     return T([w("t.criterion"), w("t.value"), w("t.basis")], rows, widths=[0.31, 0.2, 0.49], small=True)
+
+
+def _decisions(doc: dict, w, n) -> list:
+    """The comparison with the DSO's recent decisions (data/requests/decisions.json, api/decisions.py):
+    the counts, and every request where the DSO and the hourly study disagree. Nothing without one."""
+    rows = doc.get("rows") or []
+    if not rows:
+        return []
+    c = doc.get("counts") or {}
+    out = [H(w("h.decisions")),
+           P(w("dec.summary", n=n(doc.get("assessed")), dso=n(doc.get("dso_yes")), st=n(doc.get("static_yes")),
+               h=n(doc.get("hourly_yes")), date=str(doc.get("compared_at", ""))[:10])),
+           T([w("dec.agreement"), w("t.count")],
+             [[w(f"dec.agree.{k}"), n(c.get(k, 0))] for k in ("dso_no_hourly_yes", "dso_yes_hourly_no", "both_yes", "both_no")],
+             widths=[0.85, 0.15], align=["l", "r"], small=True)]
+    differ = [r for r in rows if r.get("agreement") in ("dso_no_hourly_yes", "dso_yes_hourly_no")]
+    if differ:
+        out.append(T([w("dec.case"), w("dec.house"), w("dec.asked"), w("dec.dso"), w("dec.hourly")],
+                     [[r.get("reference") or str(r.get("line")), r.get("address") or r.get("customer_id") or str(r.get("cid")),
+                       _asked(r.get("request") or {}, w, n), w(f"dec.decision.{r.get('decision')}"),
+                       w("dec.fits") if (r.get("app") or {}).get("hourly") else
+                       w("dec.held", h=n((r.get("app") or {}).get("held_hours")))] for r in differ],
+                     widths=[0.16, 0.26, 0.26, 0.14, 0.18], align=["l", "l", "l", "l", "l"], small=True))
+    out.append(P(w("dec.note"), "note"))
+    return out
+
+
+def _asked(r: dict, w, n) -> str:
+    parts = []
+    if r.get("pv_kwp"):
+        parts.append(w("dec.ask.pv", kwp=n(r["pv_kwp"], 1)))
+    if r.get("ev_kw"):
+        parts.append(w("dec.ask.ev", kw=n(r["ev_kw"], 1)))
+    if r.get("hp"):
+        parts.append(w("dec.ask.hp"))
+    if r.get("fuse_a"):
+        parts.append(w("dec.ask.fuse", a=n(r["fuse_a"])))
+    return ", ".join(parts)
 
 
 def _tornado(tornado: dict, w) -> dict:

@@ -8,6 +8,27 @@ Changes before 12 November 2026 are only in that history.
 
 ### Added
 
+- **The DSO's recent decisions, set against the hourly study.** *Results > The DSO's recent
+  decisions…* takes a CSV of the requests the DSO decided lately (the customer, what was asked for,
+  approved, refused or with conditions) and assesses each as the application assesses one today
+  (`POST /api/v1/decisions`, `engine/decisions.py`), classified by the DSO's own rule without
+  envelopes. It says where the two disagree: requests it refused that every hour of the record
+  carries, the capacity its method leaves, and requests it approved that break a limit in some hour.
+  The last comparison is kept (`data/requests/decisions.json`), can be downloaded as a table, and the
+  capacity report lists it with every disagreement (V3 of the review of 8 December).
+- **The study criteria take the DSO's options.** *Study > Study criteria…* sets the conductor
+  temperature, the inverters' power factor, the brief overloads admitted, the margin under the lower
+  voltage limit, Velander's constants (with two published pairs to start from), a charger's share of
+  its rating and a floor under the households' load, and the capacity screen's basis line says the
+  options the figures hold.
+- **The maps' background is the installation's to decide.** `KAPACITET_MAP_TILES` keeps OpenFreeMap,
+  turns the background off (nothing fetched from anyone) or points it at a MapLibre style of the
+  DSO's own with its credit (`KAPACITET_MAP_ATTRIBUTION`); a map is made only once `/meta` has said
+  which, and *View > Map background* turns it off for one person (U16).
+- **The start window shows what a project is worth.** The table of projects gives the hourly study
+  over the static one (the median over the adoption orders, with their range), and projects and
+  studies of many stations are two tabs at its top, both above the fold (U17).
+
 - **A new connection point.** The request form assessed only the houses already in the network; the
   commonest request after a fuse upgrade is a new connection: a house on an empty plot, a garage, a
   charging point, a small solar farm, on a new service cable from a cabinet (finding U13 of the review
