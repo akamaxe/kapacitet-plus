@@ -637,9 +637,9 @@ def cmd_method_dossier(args: argparse.Namespace) -> None:
 
 def cmd_report(args: argparse.Namespace) -> None:
     """The report a DSO files (report/): the project in this data folder as PDF (with ReportLab, the
-    `report` extra) or DOCX, in Swedish or English; or with --study and --run a study's run, as DOCX
-    in Swedish."""
-    from .report.build import project_pdf, project_report, study_report
+    `report` extra) or DOCX, in Swedish or English; or with --study and --run a study's run, the same
+    two ways."""
+    from .report.build import project_pdf, project_report, study_pdf, study_report
 
     fmt, lang = getattr(args, "format", "docx"), getattr(args, "lang", "sv")
     if args.study:
@@ -648,12 +648,19 @@ def cmd_report(args: argparse.Namespace) -> None:
         try:
             study = open_study(args.study)
             run = args.run or runs.current(study.config.publication.cadence)
-            doc = study_report(study, run)
+            if fmt == "pdf":
+                data = study_pdf(study, run, lang)
+            else:
+                data = study_report(study, run, lang).to_bytes()
         except StudyError as err:
             print(f"No report: {err}")
             sys.exit(1)
-        out = Path(args.out or study.runs / run / f"rapport_{run}.docx")
-        data = doc.to_bytes()
+        except Exception as err:  # noqa: BLE001 - ReportLab missing is said as the command's answer
+            if type(err).__name__ != "ReportLabMissing":
+                raise
+            print(f"No report: {err}")
+            sys.exit(1)
+        out = Path(args.out or study.runs / run / f"rapport_{run}.{fmt}")
     elif fmt == "pdf":
         from .report import pdf
 

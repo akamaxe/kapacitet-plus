@@ -7,7 +7,7 @@ import type { Screen } from "./store";
  * lists it. The network (its map, its transformer, its feeders and the houses on each), the
  * studies, the results and the reference. Pure: the component draws it and moves the focus.
  */
-export type NodeKind = "project" | "group" | "screen" | "trafo" | "feeder" | "house";
+export type NodeKind = "project" | "group" | "screen" | "trafo" | "feeder" | "house" | "report";
 
 export interface TreeNode {
   id: string;
@@ -20,7 +20,16 @@ export interface TreeNode {
   status?: HouseStatus;
   /** how many houses a feeder has, said after its name */
   count?: number;
+  /** a kept report this entry opens: its PDF's address */
+  href?: string;
   children?: TreeNode[];
+}
+
+/** A report kept with a computation of the project (GET /reports). */
+export interface TreeReport {
+  number: string;
+  computed?: string | null;
+  files?: string[];
 }
 
 /** A house as the tree needs it, from a feature of `/network`. */
@@ -42,6 +51,10 @@ export interface TreeInput {
   /** the screens this installation shows and their names (lib/features.ts); all of them when left out */
   screens?: Screen[];
   label?: (s: Screen) => string;
+  /** the reports kept with the project's computations, newest first (phase 2 of the report) */
+  reports?: TreeReport[];
+  /** the language a report opens in */
+  lang?: string;
 }
 
 /** The houses of a network answer, as the tree needs them; `envelopes` says whose deployment
@@ -102,6 +115,12 @@ export function buildTree(t: TFn, input: TreeInput): TreeNode {
       },
       { id: "group:studies", kind: "group", label: t("tree.studies"), children: shown(["compare", "request", "operation", "scenarios"]) },
       { id: "group:results", kind: "group", label: t("tree.results"), children: shown(["report", "method"]) },
+      // every computation keeps its report: the newest first, each one's PDF in the language on show
+      { id: "group:reports", kind: "group", label: t("tree.reports"), children: (input.reports ?? []).map((r): TreeNode => {
+        const want = `kapacitetsrapport_${input.lang === "en" ? "en" : "sv"}.pdf`;
+        const file = r.files?.includes(want) ? want : r.files?.[0] ?? want;
+        return { id: `report:${r.number}`, kind: "report", label: r.number, href: `/api/v1/reports/${r.number}/${file}` };
+      }) },
       { id: "group:reference", kind: "group", label: t("tree.reference"), children: shown(["national"]) },
   ];
   // a group whose screens are all switched off is not shown at all

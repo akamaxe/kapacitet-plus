@@ -26,14 +26,17 @@ function useTree(): TreeNode | null {
   const t = useT();
   const net = useApi<any>("/network");
   const meta = useApi<any>("/meta");
+  // the reports kept with the project's computations (an empty list where none is kept yet)
+  const reports = useApi<{ reports: { number: string; computed?: string; files?: string[] }[] }>("/reports");
+  const lang = useStore((s) => s.lang);
   return useMemo(() => {
     if (!net.data || !meta.data) return null;
     const f = featuresOf(meta.data);
     // the envelope view of the open project: the switch on and its envelopes part computed
     const view = envelopeView(f, meta.data.run?.parts);
     return buildTree(t, { site: meta.data.site, trafo: meta.data.grid?.trafo_type ?? null, houses: treeHouses(net.data.features, view),
-      screens: visibleScreens(f), label: (s) => screenLabel(t, s, f, view) });
-  }, [t, net.data, meta.data]);
+      screens: visibleScreens(f), label: (s) => screenLabel(t, s, f, view), reports: reports.data?.reports ?? [], lang });
+  }, [t, net.data, meta.data, reports.data, lang]);
 }
 
 export function ProjectTree({ onFold, onLeaf }: {
@@ -105,6 +108,9 @@ export function ProjectTree({ onFold, onLeaf }: {
       // the station's own reading is the neighbourhood with no house picked
       st.select(null);
       st.setScreen("twin");
+    } else if (node.kind === "report" && node.href) {
+      // a kept report opens as its PDF, in a tab of its own
+      window.open(node.href, "_blank", "noopener");
     } else if (node.kind === "house" && node.cid !== undefined) {
       st.select(node.cid);
       // on the request screen a house is the thing being asked about, so it stays
@@ -169,6 +175,7 @@ export function ProjectTree({ onFold, onLeaf }: {
             >
               <span className="tree-twist">{parent && <Icon name="next" size={14} />}</span>
               {node.kind === "screen" && node.screen && <Icon name={node.screen} size={15} />}
+              {node.kind === "report" && <Icon name="download" size={15} />}
               {house && <i className={`house-key ${statusOf(node) === "none" ? "" : statusOf(node)}`} aria-hidden="true" />}
               <span className="tree-label">{node.label}</span>
               {node.count !== undefined && <span className="tree-count num">{node.count}</span>}

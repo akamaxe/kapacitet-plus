@@ -231,6 +231,15 @@ def test_a_runs_report_carries_each_stations_published_figures(client, studies):
     assert r.status_code == 200
     lines = set(text_of(r.content).splitlines())
     assert {"Station S1", sv(120.0), sv(80.0), "Körningen är inte signerad."} <= lines
+    # in English too, and as PDF: the same model drawn twice
+    english = set(text_of(client.get(f"{base}/runs/{Q2}/report.docx?lang=en").content).splitlines())
+    assert {"Station S1", "The run is not signed."} <= english
+    from kapacitet.report import pdf
+
+    if pdf.available():
+        doc = client.get(f"{base}/runs/{Q2}/report.pdf")
+        assert doc.status_code == 200 and doc.content.startswith(b"%PDF") and doc.headers["content-type"] == "application/pdf"
+        assert client.get(f"{base}/runs/{Q2}/report.pdf").content == doc.content        # the same run, the same file
 
 
 def test_a_station_is_opened_as_a_project_of_its_own_and_only_once(client, studies, tmp_path, monkeypatch):

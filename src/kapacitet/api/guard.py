@@ -108,6 +108,8 @@ ROUTE_POLICY: dict[tuple[str, str], Policy] = {
                                         "KAPACITET_NEWPOINT_TIMEOUT_S", roles=PLANNER_UP),
     ("DELETE", f"{API}/newpoint/{{job_id}}"): Policy("write", "nothing: a waiting or running assessment stops",
                                                      "only one that has not finished", roles=PLANNER_UP),
+    ("POST", f"{API}/reports/{{number}}/seal"): Policy("write", "data/requests/report-seals.json and a seal",
+                                                       "a report is sealed once", roles=ADMIN_APPROVER),
     ("POST", f"{API}/decisions"): Policy("compute", "data/requests/decisions.json, the last comparison",
                                          "a slot of the evaluations' pool, within a time allowed by the file's size",
                                          roles=PLANNER_UP),

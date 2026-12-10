@@ -8,6 +8,22 @@ Changes before 12 November 2026 are only in that history.
 
 ### Added
 
+- **A study's run and a request's record as PDF.** The report of a run (each station's published
+  figures, the limit, the validation in words, the method, and who signed it with its seal and how to
+  verify it) comes from the same document model as a project's, so it is a PDF and a DOCX, in Swedish
+  or English (`GET /api/v1/studies/{id}/runs/{run}/report.pdf`, `kapacitet report --study --run
+  --format pdf`, a link in the study's view). A saved assessment prints as a record (what was asked,
+  each study's verdict, the hours over a limit by weather year, the verification and its seal:
+  `GET /api/v1/requests/{id}/record.pdf`, *Record (PDF)* under an answer). The project tree has a
+  *Reports* group with every report kept, each opening its PDF (phase 2 of the report).
+- **A DSO's own letterhead, a sealed report and PDF/A metadata.** With a name or a logo in the DSO's
+  settings, its reports carry them in the band and "computed with Kapacitet+" in the foot. A kept
+  report can be sealed in the chain of evidence by an approver (`POST /api/v1/reports/{number}/seal`,
+  *Results > Study cases…*): the digest of each PDF, who sealed it and when, kept in
+  `data/requests/report-seals.json`; the files stay as they were computed. Every PDF carries PDF/A-2b's
+  XMP metadata and an sRGB output intent (the profile made by Pillow, nothing downloaded), added as an
+  incremental update; a PDF/A validator has not been run on them (phase 3 of the report).
+
 - **The DSO's recent decisions, set against the hourly study.** *Results > The DSO's recent
   decisions…* takes a CSV of the requests the DSO decided lately (the customer, what was asked for,
   approved, refused or with conditions) and assesses each as the application assesses one today

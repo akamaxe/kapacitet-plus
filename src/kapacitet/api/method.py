@@ -11,6 +11,8 @@ the answer says what to run. It writes only in data/requests/, the API's first p
 
 from __future__ import annotations
 
+import json
+
 from fastapi import APIRouter, HTTPException
 
 from .. import method_profile as mp
@@ -76,7 +78,61 @@ def project_reports() -> dict:
     each computation of the capacity leaves its own, so an earlier one is still there to open."""
     from ..report import build, pdf
 
-    return {"reports": build.archived(), "pdf": pdf.available()}
+    sealed = report_seals()
+    return {"reports": [{**r, **({"seal": sealed[r.get("number")]} if r.get("number") in sealed else {})}
+                        for r in build.archived()], "pdf": pdf.available()}
+
+
+REPORT_SEALS = "report-seals.json"
+
+
+def report_seals() -> dict:
+    """The seals of the kept reports, by number (data/requests/report-seals.json): the API writes only
+    in data/requests, so a report's seal is kept there and not beside the report."""
+    from .. import paths
+
+    p = paths.DATA / "requests" / REPORT_SEALS
+    try:
+        return json.loads(p.read_text(encoding="utf-8")) if p.is_file() else {}
+    except (OSError, ValueError):
+        return {}
+
+
+@router.post("/reports/{number}/seal")
+def seal_report(number: str) -> dict:
+    """Seal a kept report (phase 3 of the report): the digest of each of its PDFs and of its
+    report.json, chained and signed in data/requests/seals.jsonl, with who sealed it. The files stay as
+    they were computed; the seal says these bytes are the report, and `kapacitet seals verify` with a
+    file's sha256 checks it. A report is sealed once."""
+    import hashlib
+    import re
+
+    from .. import actor, paths, seals
+    from ..atomic import write_json_atomic
+
+    if not re.fullmatch(r"KAP-\d{8}-[0-9A-F]{8}", number):
+        raise HTTPException(404, "unknown report")
+    folder = paths.inside(paths.DATA / "processed" / "results" / "reports", number)
+    doc_path = folder / "report.json"
+    if not doc_path.is_file():
+        raise HTTPException(404, "unknown report")
+    kept = report_seals()
+    if number in kept:
+        raise HTTPException(409, {"code": "report_sealed", "message": "the report is sealed already",
+                                  "params": {"number": number}})
+    doc = json.loads(doc_path.read_text(encoding="utf-8"))
+    who = actor.current() or {}
+    files = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(folder.glob("kapacitetsrapport_*.pdf"))}
+    record = {"number": number, "computed": doc.get("computed"), "fingerprint": doc.get("fingerprint"),
+              "files": files, "report_json": hashlib.sha256(doc_path.read_bytes()).hexdigest(),
+              "by": str(who.get("name") or who.get("sub") or ""), "roles": list(who.get("roles") or [])}
+    entry = seals.seal("report", number, record)
+    kept[number] = {"seq": entry.get("seq"), "digest": entry.get("digest"), "at": entry.get("at"), "by": record["by"],
+                    "roles": record["roles"], "files": files}
+    out = paths.DATA / "requests" / REPORT_SEALS
+    out.parent.mkdir(parents=True, exist_ok=True)
+    write_json_atomic(out, kept)
+    return {"number": number, "seal": kept[number]}
 
 
 @router.get("/reports/{number}/{name}")

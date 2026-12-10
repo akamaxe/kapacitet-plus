@@ -57,6 +57,7 @@ ACTIONS = {
     "sign_study": ("POST", f"{API}/studies/{{study_id}}/runs/{{run}}/sign"),
     "method_profile": ("PUT", f"{API}/method-profile"),
     "run": ("POST", f"{API}/run"),
+    "seal_report": ("POST", f"{API}/reports/{{number}}/seal"),
     "ocpp": ("GET", f"{API}/operation/schedule.ocpp.json"),
 }
 

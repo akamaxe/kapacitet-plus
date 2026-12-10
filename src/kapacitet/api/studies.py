@@ -670,19 +670,44 @@ def put_dso_static(study_id: str, body: DsoStaticIn) -> dict:
 
 
 @router.get("/studies/{study_id}/runs/{run}/report.docx")
-def run_report(study_id: str, run: str):
-    """The report of a run, as DOCX in Swedish: each station's published figures and the run's signature."""
+def run_report(study_id: str, run: str, lang: str = "sv"):
+    """The report of a run, as DOCX: each station's published figures, the method and the run's
+    signature, in Swedish or English."""
     from fastapi.responses import Response
 
     from ..report.build import study_report
 
     study = _study(study_id)
+    if lang not in ("sv", "en"):
+        raise HTTPException(422, "the report is written in sv or en")
     try:
-        doc = study_report(study, _run(study, run))
+        doc = study_report(study, _run(study, run), lang)
     except StudyError as err:
         raise _refused(err) from err
     return Response(doc.to_bytes(), media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                    headers={"Content-Disposition": f'attachment; filename="rapport_{run}.docx"'})
+                    headers={"Content-Disposition": f'attachment; filename="rapport_{run}_{lang}.docx"'})
+
+
+@router.get("/studies/{study_id}/runs/{run}/report.pdf")
+def run_report_pdf(study_id: str, run: str, lang: str = "sv"):
+    """The same report of a run as PDF (the `report` extra), numbered by the run and the fingerprint of
+    its stations and signature; signed, it says who signed, when, and the seal."""
+    from fastapi.responses import Response
+
+    from ..report import build, pdf
+
+    study = _study(study_id)
+    if lang not in ("sv", "en"):
+        raise HTTPException(422, "the report is written in sv or en")
+    if not pdf.available():
+        raise HTTPException(501, {"code": "report_pdf_unavailable",
+                                  "message": "the PDF report needs ReportLab, the report extra of the installation", "params": {}})
+    try:
+        data = build.study_pdf(study, _run(study, run), lang)
+    except StudyError as err:
+        raise _refused(err) from err
+    return Response(data, media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="rapport_{run}_{lang}.pdf"'})
 
 
 @router.get("/studies/{study_id}/runs/{run}/files")

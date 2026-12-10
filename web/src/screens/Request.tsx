@@ -786,6 +786,9 @@ function AnswerActions({ id, seal }: { id: string; seal?: { digest: string; seq:
   return (
     <div className="answer-actions" role="group" aria-label={t("req.keep")}>
       <button className="btn ghost small" onClick={() => window.print()}>{t("req.print")}</button>
+      <a className="btn ghost small" href={`${API}/requests/${id}/record.pdf?lang=${useStore.getState().lang}`} download>
+        <Icon name="download" size={15} />{t("req.recordPdf")}
+      </a>
       <a className="btn ghost small" href={`${API}/requests/${id}/hourly.csv`} download>
         <Icon name="download" size={15} />{t("req.csv")}
       </a>

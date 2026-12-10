@@ -219,6 +219,8 @@ interface Case {
   files: string[];
   settings?: { method_profile: Record<string, any> | null; years: number[]; orders: number | null; mv_band_pu: number[] | null };
   headline?: { static_kw: number | null; hourly_kw: number | null; chargers: number | null };
+  /** the seal of the kept report: who sealed it and when (POST /reports/{number}/seal) */
+  seal?: { seq: number; digest: string; at: string; by: string };
 }
 
 /** The cases kept: every computation of this project's capacity, with its report and its settings. */
@@ -228,6 +230,13 @@ export function CasesSheet({ titleId, onClose, onRun }: { titleId: string; onClo
   const lang = useStore((s) => s.lang);
   const q = useApi<{ reports: Case[]; pdf: boolean }>("/reports");
   const cases = q.data?.reports ?? [];
+  const canSeal = useCan("seal_report");
+  const seal = async (c: Case) => {
+    const r = await apiWrite(`/reports/${c.number}/seal`, {});
+    if (!r.ok) return toast.error(await responseRefusal(t, r));
+    log.ok(t("case.sealed.log", { number: c.number }));
+    await q.refetch();
+  };
   const settings = (c: Case): string => {
     const s = c.settings;
     if (!s) return "–";
@@ -280,6 +289,15 @@ export function CasesSheet({ titleId, onClose, onRun }: { titleId: string; onClo
                         </a>
                       ))}
                     </span>
+                    {/* sealed: these bytes are the report, said in the chain of evidence with who said it */}
+                    {c.seal ? (
+                      <span className="caption-muted" title={c.seal.digest}>
+                        {t("case.sealed", { by: c.seal.by || "–", when: dateTime(lang, c.seal.at), seq: c.seal.seq })}
+                      </span>
+                    ) : c.files.length > 0 && (
+                      <button type="button" className="link-btn" disabled={!canSeal.ok} title={canSeal.reason}
+                        onClick={() => void seal(c)}>{t("case.seal")}</button>
+                    )}
                   </td>
                 </tr>
               ))}

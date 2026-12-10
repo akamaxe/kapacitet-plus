@@ -1913,6 +1913,24 @@ def request_result(job_id: str, download: bool = Query(False)) -> JSONResponse:
     return JSONResponse(body)
 
 
+@app.get(f"{API}/requests/{{job_id}}/record.pdf", tags=["requests"])
+def request_record_pdf(job_id: str, lang: str = Query("sv", pattern="^(sv|en)$")):
+    """The record of a saved assessment as PDF (report/model.request_record): what was asked, each
+    study's verdict, the hours over the weather record and the seal of the assessment."""
+    from fastapi.responses import Response
+
+    from ..report import build, pdf
+
+    rec = _finished(job_id)
+    if not pdf.available():
+        raise api_error(501, "report_pdf_unavailable")
+    entry = seals.entry_for("assessment", job_id)
+    rec = {**rec, **({"seal": {k: entry[k] for k in ("digest", "at", "seq")}} if entry else {})}
+    data = build.request_pdf(rec, lang)
+    return Response(data, media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="KAP-REQ-{job_id}_{lang}.pdf"'})
+
+
 @app.get(f"{API}/requests/{{job_id}}/owner-case", tags=["requests"], dependencies=[Depends(features.require("envelopes"))])
 def request_owner_case(job_id: str, years: int | None = Query(None, ge=1, le=40)) -> dict:
     """Connect now with the envelope, or wait for the reinforcement: what the house's solar is worth

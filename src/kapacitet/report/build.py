@@ -40,13 +40,15 @@ def _read(path: Path) -> dict:
 
 # ------------------------------------------------------------------------------ a project
 
-def project_report(data_dir: Path | None = None, lang: str = "sv") -> Document:
-    """The report of the project whose data folder is `data_dir` (the one in use by default), as a
-    DOCX document: the model's headings, paragraphs and tables. A figure leaves its caption, as the
-    tables beside it hold its numbers; the PDF draws it."""
-    rep = model.project(data_dir, lang)
-    doc = Document(rep.title, header=f"Kapacitet+ · {rep.name} · {rep.number} · {rep.computed}",
-                   footer=" · ".join(x for x in (rep.footer, rep.status, rep.note) if x),
+def to_docx(rep: model.Report) -> Document:
+    """A report of the model (a project's, a run's, a request's record) as a DOCX document: the
+    model's headings, paragraphs and tables. A figure leaves its caption, as the tables beside it hold
+    its numbers; the PDF draws it."""
+    lang = rep.lang
+    by = ((rep.brand or {}).get("name") or "").strip()
+    doc = Document(rep.title, header=f"{by or 'Kapacitet+'} · {rep.name} · {rep.number} · {rep.computed}",
+                   footer=" · ".join(x for x in (rep.footer, words(lang, "doc.computedWith") if rep.brand else "",
+                                                 rep.status, rep.note) if x),
                    language="sv-SE" if lang == "sv" else "en-GB")
     doc.paragraph(rep.subtitle, italic=True)
     for b in rep.blocks:
@@ -64,6 +66,11 @@ def project_report(data_dir: Path | None = None, lang: str = "sv") -> Document:
         elif isinstance(b, model.S):
             doc.table(b.roles, [[b.line] * len(b.roles)])
     return doc
+
+
+def project_report(data_dir: Path | None = None, lang: str = "sv") -> Document:
+    """The report of the project whose data folder is `data_dir` (the one in use by default), as DOCX."""
+    return to_docx(model.project(data_dir, lang))
 
 
 def project_pdf(data_dir: Path | None = None, lang: str = "sv") -> bytes:
@@ -124,43 +131,21 @@ def archived(data_dir: Path | None = None) -> list[dict]:
 # ------------------------------------------------------------------------------ a study's run
 
 def study_report(study, run: str, lang: str = "sv") -> Document:
-    """The report of a study's run: each station's published figures, the run's signature. The
-    limits and the validation are said in words, never as the engine's codes."""
-    import pandas as pd
+    """The report of a study's run as DOCX: each station's published figures, the limit, the
+    validation in words (never the engine's codes), the method and the run's signature."""
+    return to_docx(model.study_run(study, run, lang))
 
-    from .. import __version__
-    from ..study.config import METHOD_VERSION
 
-    folder = study.runs / run
-    stations = folder / "stations.parquet"
-    if not stations.is_file():
-        from ..study import StudyError
+def study_pdf(study, run: str, lang: str = "sv") -> bytes:
+    """The same report of a run as PDF (the `report` extra)."""
+    from . import pdf
 
-        raise StudyError("not_collected", quarter=run, path=str(study.root))
-    rows = pd.read_parquet(stations).to_dict("records")
-    signoff = _read(folder / "signoff.json")
-    manifest = _read(folder / "publication" / "manifest.json")
-    name = study.config.dso.name or study.id
-    doc = Document(f"Kapacitetsstudie {run} – {name}", header=f"Kapacitet+ · {name} · körning {run}",
-                   footer=f"Metod {study.config.dso.method_version} · Kapacitet+ {__version__} · {NOT_REVIEWED_SV}")
-    doc.heading("Nätstationer")
-    doc.paragraph(f"{sv(len(rows))} nätstationer, {sv(sum(int(r.get('customers') or 0) for r in rows))} kunder.")
-    doc.table(["Nätstation", "Kunder", "Produktion (kW)", "Förbrukning (kW)", "Begränsar", "Validering"], [
-        [r.get("name") or r["station_id"], sv(r.get("customers")), sv(r.get("published_generation_kw")),
-         sv(r.get("published_consumption_kw")), code("sv", "limit", r.get("generation_limit")),
-         code("sv", "val", r.get("validation_status"))]
-        for r in rows])
-    doc.heading("Metod")
-    doc.paragraph(f"Metodversion {study.config.dso.method_version} (programmet räknar med {METHOD_VERSION}); "
-                  f"percentil {sv(study.config.method.percentile)}; banden på mellanspänningssidan "
-                  f"{sv(study.config.mv.band_low_pu, 2)}–{sv(study.config.mv.band_high_pu, 2)} pu.")
-    doc.heading("Signatur")
-    if signoff:
-        doc.paragraph(f"Signerad av {signoff.get('by', '–')} {str(signoff.get('signed_at', ''))[:19].replace('T', ' ')}; "
-                      f"förseglad som {((signoff.get('seal') or {}).get('id')) or '–'} i studiens beviskedja.")
-    else:
-        doc.paragraph("Körningen är inte signerad.")
-    status = {"draft": "utkast", "signed": "signerad", "published": "publicerad"}.get(str(manifest.get("status")), None)
-    doc.paragraph(f"Publiceringen: {status or 'inte publicerad'}.")
-    doc.paragraph(NOT_REVIEWED_SV, italic=True)
-    return doc
+    return pdf.render(model.study_run(study, run, lang))
+
+
+def request_pdf(record: dict, lang: str = "sv") -> bytes:
+    """The record of one assessed request as PDF: what was asked, each study's verdict, the hours
+    over the weather record and its seal (the `report` extra)."""
+    from . import pdf
+
+    return pdf.render(model.request_record(record, lang))

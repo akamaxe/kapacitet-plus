@@ -28,6 +28,7 @@ const STATE_KIND: Record<string, "good" | "warning" | "critical" | undefined> = 
 
 export default function Study({ id }: { id: string }) {
   const t = useT();
+  const lang = useStore((s) => s.lang);
   const f = useFmt();
   const qc = useQueryClient();
   const can = useCan("studies");
@@ -298,9 +299,14 @@ export default function Study({ id }: { id: string }) {
           <div className="stack">
             <h3>{t("study.files.title")}</h3>
             {state?.collected && (
-              <p><a className="btn ghost small" href={`${API}/studies/${id}/runs/${run}/report.docx`} download>
-                <Icon name="download" size={14} />{t("study.report")}
-              </a></p>
+              <p className="row">
+                <a className="btn ghost small" href={`${API}/studies/${id}/runs/${run}/report.pdf?lang=${lang}`} download>
+                  <Icon name="download" size={14} />{t("study.reportPdf")}
+                </a>
+                <a className="btn ghost small" href={`${API}/studies/${id}/runs/${run}/report.docx?lang=${lang}`} download>
+                  <Icon name="download" size={14} />{t("study.report")}
+                </a>
+              </p>
             )}
             <ul className="study-files">
               {files.data.files.map((x) => (

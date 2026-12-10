@@ -304,7 +304,25 @@ def render(report: Report) -> bytes:
             self.saveState()
             self.setFillColor(fig.BLUE)
             self.rect(0, Hh - band, W, band, stroke=0, fill=1)
-            draw_logo(self, left, Hh - band + 4.6 * mm, 6.8 * mm)
+            brand = report.brand or {}
+            if brand.get("logo"):
+                # the DSO's logo on a white plate, so that a dark mark stays legible on the band
+                from reportlab.lib.utils import ImageReader
+
+                img = ImageReader(io.BytesIO(brand["logo"]))
+                iw, ih = img.getSize()
+                h_img = 9.0 * mm
+                w_img = min(60 * mm, h_img * iw / max(ih, 1))
+                self.setFillColor(fig.WHITE)
+                self.roundRect(left - 1.5 * mm, Hh - band + 2.6 * mm, w_img + 3 * mm, h_img + 1.6 * mm, 1.2 * mm, stroke=0, fill=1)
+                self.drawImage(img, left, Hh - band + 3.4 * mm, width=w_img, height=h_img, mask="auto",
+                               preserveAspectRatio=True, anchor="w")
+            elif brand.get("name"):
+                self.setFillColor(fig.WHITE)
+                self.setFont("Familjen-Bold", 11)
+                self.drawString(left, Hh - band + 6.0 * mm, brand["name"][:60])
+            else:
+                draw_logo(self, left, Hh - band + 4.6 * mm, 6.8 * mm)
             self.setFillColor(fig.WHITE)
             self.setFont("Familjen", 9)
             self.drawRightString(W - right, Hh - band + 6.4 * mm, report.kind)
@@ -313,7 +331,7 @@ def render(report: Report) -> bytes:
             self.line(left, 14.5 * mm, W - right, 14.5 * mm)
             self.setFillColor(fig.MUTED)
             self.setFont("Familjen", 6.8)
-            self.drawString(left, 10.6 * mm, report.footer)
+            self.drawString(left, 10.6 * mm, report.footer + (f" · {words(lang, 'doc.computedWith')}" if report.brand else ""))
             self.drawRightString(W - right, 10.6 * mm, words(lang, "doc.page", n=self._pageNumber, of=total))
             if footer_note:
                 self.setFillColor(fig.AMBER)
@@ -348,4 +366,13 @@ def render(report: Report) -> bytes:
                 os.environ.pop("SOURCE_DATE_EPOCH", None)
             else:
                 os.environ["SOURCE_DATE_EPOCH"] = before
-    return buf.getvalue()
+    # PDF/A-2b's metadata and output intent, as an incremental update (report/pdfa.py)
+    from . import pdfa
+
+    try:
+        return pdfa.make(buf.getvalue(), lang)
+    except (ImportError, pdfa.NotAReportLabFile) as err:
+        import logging
+
+        logging.getLogger(__name__).warning("the report is written without PDF/A metadata: %s", err)
+        return buf.getvalue()

@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .words import t as words
+from .words import code, t as words
 
 NBSP = " "
 
@@ -96,10 +96,32 @@ class Report:
     footer: str
     note: str
     blocks: list = field(default_factory=list)
+    heading: str = ""             # the document's own title, where it is not a project's capacity report
+    # the DSO's own name and logo (its portal settings): its report carries them, with "computed with
+    # Kapacitet+" in the foot; None for Kapacitet+'s own look (phase 3 of the report)
+    brand: dict | None = None
 
     @property
     def title(self) -> str:
-        return f"{words(self.lang, 'doc.title')} – {self.name}"
+        return self.heading or f"{words(self.lang, 'doc.title')} – {self.name}"
+
+
+# ------------------------------------------------------------------------------ the DSO's brand
+
+def _brand() -> dict | None:
+    """The DSO's name and logo as its settings have them (brand_name, data/requests/brand-logo.png):
+    {"name", "logo"} with the logo's PNG bytes or None; None where neither is set or they cannot be
+    read, and the report keeps Kapacitet+'s own look."""
+    try:
+        from .. import brand, dso
+
+        name = (dso.load().brand_name or "").strip()
+        logo = brand.load_logo()
+    except Exception:  # noqa: BLE001 - a report is never refused for its letterhead
+        return None
+    if not name and logo is None:
+        return None
+    return {"name": name, "logo": logo.png if logo is not None else None}
 
 
 # ------------------------------------------------------------------------------ reading
@@ -271,6 +293,7 @@ def project(data_dir: Path | None = None, lang: str = "sv") -> Report:
         method=METHOD_VERSION, version=__version__, fingerprint=fp,
         footer=w("doc.footer", number=num, name=name, method=METHOD_VERSION, version=__version__),
         note=" ".join(x for x in (w("doc.synthetic") if synthetic else "", NOT_REVIEWED_SV if lang == "sv" else "") if x),
+        brand=_brand(),
     )
     b = out.blocks
     m = hosting.get("measures") or {}
@@ -776,3 +799,167 @@ def _plan(base: Path, hourly: dict, rep: dict) -> dict | None:
     at = sub.iloc[0] if len(sub) else None
     return {"lines": segs, "houses": houses,
             "substation": [float(at.lon), float(at.lat)] if at is not None and pd.notna(at.lon) else None}
+
+
+# ------------------------------------------------------------------------------ a study's run
+
+def study_run(study, run: str, lang: str = "sv") -> Report:
+    """The report of a study's run (phase 2 of the report, section 5.9 of the review of 8-12-2026):
+    each station's published figures, the limit that binds, its validation, the method, and who
+    signed the run with its seal and how to verify it. One model, drawn as PDF and as DOCX."""
+    import hashlib
+
+    import pandas as pd
+
+    from .. import __version__
+    from ..language import NOT_REVIEWED_SV
+    from ..study.config import METHOD_VERSION
+
+    folder = study.runs / run
+    stations = folder / "stations.parquet"
+    if not stations.is_file():
+        from ..study import StudyError
+
+        raise StudyError("not_collected", quarter=run, path=str(study.root))
+    rows = pd.read_parquet(stations).to_dict("records")
+    signoff = _read(folder / "signoff.json")
+    manifest = _read(folder / "publication" / "manifest.json")
+
+    def w(key: str, **values) -> str:
+        return words(lang, key, **values)
+
+    def n(x, d: int = 0) -> str:
+        return number(x, d, lang)
+
+    digest = hashlib.sha256(stations.read_bytes() + json.dumps(signoff, sort_keys=True).encode()).hexdigest()
+    name = study.config.dso.name or study.id
+    when = str(signoff.get("signed_at") or manifest.get("created_at") or "")
+    epoch = None
+    if when:
+        try:
+            epoch = int(datetime.fromisoformat(when.replace("Z", "+00:00")).timestamp())
+        except ValueError:
+            epoch = None
+    status = w("run.status.signed") if signoff else w("doc.draft")
+    published = {"draft": "run.pub.draft", "signed": "run.pub.signed", "published": "run.pub.published"}.get(
+        str(manifest.get("status")), "run.pub.none")
+    blocks: list = [H(w("run.h.stations"), 1),
+                    P(w("run.summary", n=n(len(rows)), c=n(sum(int(r.get("customers") or 0) for r in rows)))),
+                    T([w("run.t.station"), w("run.t.customers"), w("run.t.generation"), w("run.t.consumption"),
+                       w("run.t.limit"), w("run.t.validation")],
+                      [[str(r.get("name") or r["station_id"]), n(r.get("customers")), n(r.get("published_generation_kw")),
+                        n(r.get("published_consumption_kw")), code(lang, "limit", r.get("generation_limit")),
+                        code(lang, "val", r.get("validation_status"))] for r in rows],
+                      widths=[0.26, 0.11, 0.16, 0.16, 0.16, 0.15], align=["l", "r", "r", "r", "l", "l"], small=True),
+                    H(w("run.h.method"), 1),
+                    P(w("run.method", v=study.config.dso.method_version, code=METHOD_VERSION,
+                        p=n(study.config.method.percentile), lo=n(study.config.mv.band_low_pu, 2),
+                        hi=n(study.config.mv.band_high_pu, 2))),
+                    H(w("run.h.signature"), 1)]
+    if signoff:
+        seal = signoff.get("seal") or {}
+        blocks += [P(w("run.signed", by=signoff.get("by", "–"), at=str(signoff.get("signed_at", ""))[:19].replace("T", " "),
+                       seal=seal.get("id") or "–", seq=str(seal.get("seq", "–")))),
+                   P(w("run.verify", digest=str(seal.get("digest") or seal.get("hash") or "–")[:16]), "note")]
+    else:
+        blocks += [P(w("run.unsigned")), S([w("sign.prepared"), w("sign.checked"), w("sign.approved")], w("sign.line"))]
+    blocks.append(P(w(published)))
+    if lang == "sv":
+        blocks.append(P(NOT_REVIEWED_SV, "note"))
+    return Report(lang=lang, name=name, number=f"KAP-{run}-{digest[:8].upper()}", kicker=w("run.kicker"),
+                  kind=w("run.kind", run=run), subtitle=w("run.subtitle", n=n(len(rows)), study=study.id),
+                  status=status, computed=when[:19].replace("T", " ") or "–", computed_epoch=epoch,
+                  method=study.config.dso.method_version, version=__version__, fingerprint=digest,
+                  footer=w("run.footer", version=__version__, method=study.config.dso.method_version),
+                  note=NOT_REVIEWED_SV if lang == "sv" else "", blocks=blocks,
+                  heading=w("run.title", run=run, name=name), brand=_brand())
+
+
+# ------------------------------------------------------------------------------ a request's record
+
+def request_record(rec: dict, lang: str = "sv") -> Report:
+    """The record of one assessed request (phase 2 of the report): what was asked, the house, each
+    study's verdict, the hours a limit would be exceeded in over the weather record, the
+    verification, and the seal where the assessment was sealed. From the saved assessment
+    (api/records.py); nothing is computed here."""
+    from .. import __version__
+    from ..language import NOT_REVIEWED_SV
+    from ..engine.rules import held_hours
+
+    res = rec.get("result") or {}
+    req = res.get("request") or rec.get("request") or {}
+    cust = res.get("customer") or {}
+
+    def w(key: str, **values) -> str:
+        return words(lang, key, **values)
+
+    def n(x, d: int = 0) -> str:
+        return number(x, d, lang)
+
+    def yes(v) -> str:
+        return w("rec.yes") if v else w("rec.no")
+
+    when = str(rec.get("created") or rec.get("finished") or "")
+    epoch = None
+    try:
+        epoch = int(float(when)) if when.replace(".", "", 1).isdigit() else int(
+            datetime.fromisoformat(when.replace("Z", "+00:00")).timestamp())
+    except ValueError:
+        epoch = None
+    stamp = datetime.fromtimestamp(epoch, tz=timezone.utc).strftime("%Y-%m-%d %H:%M") if epoch else "–"
+    asked = []
+    if req.get("pv_kwp"):
+        asked.append(w("dec.ask.pv", kwp=n(req["pv_kwp"], 1)))
+    if req.get("ev_kw"):
+        asked.append(w("dec.ask.ev", kw=n(req["ev_kw"], 1)))
+    if req.get("hp"):
+        asked.append(w("dec.ask.hp"))
+    if req.get("bat_kwh"):
+        asked.append(w("rec.ask.bat", kwh=n(req["bat_kwh"], 1)))
+    if req.get("fuse_a"):
+        asked.append(w("dec.ask.fuse", a=n(req["fuse_a"])))
+    static = res.get("static") or {}
+    per_year = res.get("per_year") or []
+    held = held_hours(per_year)
+    rows = [[w("rec.static"), ", ".join(f"{w('rec.part.' + k)}: {yes(p.get('approved'))}" for k, p in static.items()) or "–"],
+            [w("rec.hourly"), w("rec.hourly.fits", n=n(len(per_year))) if held == 0 else w("rec.hourly.over", h=n(held), n=n(len(per_year)))]]
+    if "fuse" in res:
+        rows.append([w("rec.fuse"), yes((res.get("fuse") or {}).get("ok", True))])
+    if res.get("phases") is not None:
+        rows.append([w("rec.phases"), yes((res.get("phases") or {}).get("ok", True))])
+    blocks: list = [H(w("rec.h.request"), 1),
+                    T([w("t.measure"), w("t.value")],
+                      [[w("rec.house"), str(cust.get("address") or cust.get("cid", "–"))],
+                       [w("rec.asked"), ", ".join(asked) or "–"],
+                       [w("rec.situation"), str(res.get("baseline") or req.get("baseline") or "–")],
+                       [w("rec.fuseNow"), f"{n(cust.get('fuse_a'))} A"],
+                       [w("rec.feeder"), n((cust.get("feeder") or 0) + 1) if cust.get("feeder") is not None else "–"],
+                       [w("rec.distance"), f"{n(cust.get('dist_m'))} m"]], widths=[0.35, 0.65], small=True),
+                    H(w("rec.h.verdicts"), 1),
+                    T([w("rec.study"), w("rec.verdict")], rows, widths=[0.35, 0.65])]
+    if per_year:
+        blocks += [H(w("rec.h.years")),
+                   T([w("rec.year"), w("rec.pvHours"), w("rec.evHours"), w("rec.hpHours")],
+                     [[str(e["year"]), n(e.get("hours_limited", 0)), n(e.get("ev_hours_limited", 0)),
+                       n(e.get("hp_hours_limited", 0))] for e in per_year],
+                     align=["l", "r", "r", "r"], small=True)]
+    ver = res.get("verification") or {}
+    if ver:
+        blocks.append(P(w("rec.verified", years=", ".join(str(y) for y in ver.get("years_verified", [])) or "–",
+                          checked=n(ver.get("hours_checked", 0)))))
+    seal = rec.get("seal") or {}
+    if seal:
+        blocks += [H(w("rec.h.seal")),
+                   P(w("rec.seal", seq=str(seal.get("seq", "–")), digest=str(seal.get("digest", "–"))[:16])),
+                   P(w("rec.seal.verify"), "note")]
+    else:
+        blocks.append(P(w("rec.unsealed"), "note"))
+    if lang == "sv":
+        blocks.append(P(NOT_REVIEWED_SV, "note"))
+    jid = str(rec.get("id", ""))[:12]
+    return Report(lang=lang, name=str(cust.get("address") or w("rec.house")), number=f"KAP-REQ-{jid.upper()}",
+                  kicker=w("rec.kicker"), kind=w("rec.kind"), subtitle=w("rec.subtitle", asked=", ".join(asked) or "–"),
+                  status=w("rec.status.sealed") if seal else w("doc.draft"), computed=stamp, computed_epoch=epoch,
+                  method="", version=__version__, fingerprint=str(seal.get("digest", "")),
+                  footer=f"Kapacitet+ {__version__} · {jid}", note=NOT_REVIEWED_SV if lang == "sv" else "", blocks=blocks,
+                  heading=w("rec.title", house=str(cust.get("address") or cust.get("cid", "–"))), brand=_brand())
