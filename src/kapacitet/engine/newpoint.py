@@ -29,6 +29,7 @@ closed-form room names the hours to look at first, and a full screen of every ye
 
 from __future__ import annotations
 
+import contextvars
 import copy
 import dataclasses
 import logging
@@ -46,7 +47,13 @@ from .netmodel import NetModel, conductor_factor
 
 log = logging.getLogger(__name__)
 
-MAX_KW = 250.0            # the largest size a search goes to, kW
+MAX_KW = 250.0            # the largest size a search goes to on a low-voltage network, kW
+# the largest size of the assessment in hand (assess's `max_kw`): a medium-voltage connection is sized in MW
+_MAX = contextvars.ContextVar("newpoint_max_kw", default=MAX_KW)
+
+
+def _max() -> float:
+    return float(_MAX.get())
 FOCUS = 24                # hours of each year the closed form names for the first checks
 ROUNDS = 6                # rounds of a search confirmed on the full record before it gives up
 STEPS = 14                # halvings of a search: 250 kW / 2^14 = 0.015 kW
@@ -66,7 +73,8 @@ MESSAGES = {
     "bus_has_customers": "bus {bus} is a customer's connection point: connect the new point at a cabinet",
     "service_length": "the service cable is {m} m: give a length above 0 and at most 1000 m",
     "cable_unknown": "the cable type {name} is neither a pandapower standard type nor in the Swedish catalogue",
-    "fuse": "the main fuse is {fuse} A: give one between 10 and 400 A",
+    "fuse": "the main fuse is {fuse} A: give one between 10 and 400 A on a low-voltage network",
+    "profile": "the export profile is {profile}: solar or flat",
     "no_baseline": "the grid {name} has no computed years to meet: compute the project's request baselines",
 }
 
@@ -82,22 +90,35 @@ class NewPoint:
     annual_kwh: float = 5000.0     # the household's annual energy (0: none, as a garage or a charging point)
     azimuth: float = 180.0         # the roof's orientation, degrees from north
     tilt: float = 35.0             # and its slope
+    # the shape of what it exports: "solar" (a roof or a solar farm, by the weather), or "flat" (a
+    # battery that may discharge at full power in any hour); `pv_kw_ac` is its size either way
+    export_profile: str = "solar"
 
 
 def service_type(point: NewPoint) -> str:
     return point.service_type.strip() or str(A("service_cable_type"))
 
 
+def fuse_kva(point: NewPoint, vn_kv: float) -> float:
+    """What the main fuse entitles the point to (kVA): three phases at 230 V on a low-voltage network,
+    as every house's fuse is counted, and at the network's own phase voltage above 1 kV."""
+    phase_v = 230.0 if vn_kv <= 1.0 else vn_kv * 1000.0 / np.sqrt(3.0)
+    return 3.0 * phase_v * float(point.fuse_a) / 1000.0
+
+
 def candidates(model: NetModel) -> list[dict]:
-    """The buses a new point can be connected at: every low-voltage bus without a customer of its
-    own (cabinets, junctions, the substation's busbar), with where it is."""
+    """The buses a new point can be connected at, with where each is: on a low-voltage network every
+    bus without a customer of its own (cabinets, junctions, the substation's busbar); above 1 kV every
+    bus of the network's side, as a new connection there takes its own cable to a bus that may well
+    serve others (a secondary substation's medium-voltage busbar)."""
     lv = model.net.bus["vn_kv"] < float(model.net.trafo["vn_hv_kv"].iloc[0]) - 1e-9
     taken = set(int(b) for b in model.cust["bus"])
     b = model.buses.set_index("bus")
     out = []
     for bus in model.net.bus.index[lv.to_numpy()]:
         bus = int(bus)
-        if bus in taken or bus not in b.index:
+        low_voltage = float(model.net.bus.at[bus, "vn_kv"]) <= 1.0
+        if (low_voltage and bus in taken) or bus not in b.index:
             continue
         row = b.loc[bus]
         out.append({"bus": bus, "name": str(row.get("name", bus)), "kind": str(row.get("kind", "")),
@@ -126,8 +147,12 @@ def validate(model: NetModel, point: NewPoint) -> None:
         raise NewPointError("bus_not_lv", bus=point.at_bus)
     if not 0.0 < float(point.service_m) <= 1000.0:
         raise NewPointError("service_length", m=point.service_m)
-    if not 10.0 <= float(point.fuse_a) <= 400.0:
+    vn = float(model.net.bus.at[int(point.at_bus), "vn_kv"])
+    low, high = (10.0, 400.0) if vn <= 1.0 else (1.0, 4000.0)       # a medium-voltage connection's current
+    if not low <= float(point.fuse_a) <= high:
         raise NewPointError("fuse", fuse=point.fuse_a)
+    if point.export_profile not in ("solar", "flat"):
+        raise NewPointError("profile", profile=point.export_profile)
     try:
         cable_data(model.net, service_type(point))
     except ValueError:
@@ -172,7 +197,7 @@ def extend(model: NetModel, point: NewPoint) -> NetModel:
     C = model.C
     cust = pd.concat([model.cust, pd.DataFrame([{
         "cid": C, "bus": nb, "address": "New connection point", "fuse_a": float(point.fuse_a),
-        "fuse_kva": round(3 * 230 * float(point.fuse_a) / 1000.0, 2), "feeder": feeder, "dist_m": dist,
+        "fuse_kva": round(fuse_kva(point, float(net.bus.at[at, "vn_kv"])), 2), "feeder": feeder, "dist_m": dist,
         "lon": lon, "lat": lat}])], ignore_index=True)
     return NetModel(vm_slack=float(model.vm_slack), net=net, tables=(buses, lines, cust))
 
@@ -190,6 +215,9 @@ def pv_per_kw(point: NewPoint, year: int) -> np.ndarray:
     from ..profiles.weather import load_weather
 
     ilr = float(A("pv_dc_ac_ratio"))
+    if point.export_profile == "flat":
+        # a battery's discharge: its full size in any hour, the hardest case for the export side
+        return np.ones(len(load_weather(int(year))))
     key = (int(year), round(float(point.azimuth), 1), round(float(point.tilt), 1), basis(), ilr)
     if key not in _PV:
         if len(_PV) >= 48:
@@ -315,9 +343,9 @@ def _largest(ext: NetModel, side: str, years: dict[int, _Year], pq: Callable[[in
         if ok(size):
             lo = hi = size
             while True:
-                if hi >= MAX_KW:
-                    return MAX_KW
-                hi = min(MAX_KW, max(hi * 1.5, hi + 1.0))
+                if hi >= _max():
+                    return _max()
+                hi = min(_max(), max(hi * 1.5, hi + 1.0))
                 if not ok(hi):
                     break
                 lo = hi
@@ -330,7 +358,7 @@ def _largest(ext: NetModel, side: str, years: dict[int, _Year], pq: Callable[[in
             lo, hi = (mid, hi) if ok(mid) else (lo, mid)
         return lo
 
-    size = float(np.clip(start, 0.0, MAX_KW))
+    size = float(np.clip(start, 0.0, _max()))
     for rounds in range(1, ROUNDS + 1):
         size = settle(size)
         missed = False
@@ -364,7 +392,7 @@ def _binding(ext: NetModel, side: str, years: dict[int, _Year], size: float, key
     from ..timeindex import year_index
 
     more = size + max(0.5, 0.02 * size)
-    if more > MAX_KW:
+    if more > _max():
         return None
     for y in years.values():
         idx = y.focus[key]
@@ -406,9 +434,9 @@ def _static_largest(ext: NetModel, side: str, p_s: np.ndarray, q_s: np.ndarray, 
             return bool(hosting.static_ok(ext, res, P, base_vm)[0])
         return not bool(ext.violations(res, P).import_side[0])
 
-    if ok(MAX_KW):
-        return MAX_KW
-    lo, hi = 0.0, MAX_KW
+    if ok(_max()):
+        return _max()
+    lo, hi = 0.0, _max()
     if not ok(0.0):
         return 0.0
     for _ in range(STEPS + 4):
@@ -495,7 +523,19 @@ def contexts_for(name: str, ends: list[float], band: bool) -> dict[float, reques
 
 
 def assess(point: NewPoint, hp: np.ndarray, ev: np.ndarray, contexts: dict[float, request.Context],
-           models: dict[float, NetModel] | None = None, emit=None, check: Callable[[], None] | None = None) -> dict:
+           models: dict[float, NetModel] | None = None, emit=None, check: Callable[[], None] | None = None,
+           max_kw: float | None = None) -> dict:
+    """`assess_` with the largest size searched set to `max_kw` (MAX_KW, 250 kW, by default; a
+    medium-voltage connection is searched up to its transformer's rating, say)."""
+    token = _MAX.set(float(max_kw) if max_kw else MAX_KW)
+    try:
+        return assess_(point, hp, ev, contexts, models=models, emit=emit, check=check)
+    finally:
+        _MAX.reset(token)
+
+
+def assess_(point: NewPoint, hp: np.ndarray, ev: np.ndarray, contexts: dict[float, request.Context],
+            models: dict[float, NetModel] | None = None, emit=None, check: Callable[[], None] | None = None) -> dict:
     """The new point against the grid of `contexts` (one per MV voltage: the band's ends, or one),
     production at every end and consumption at the lowest. `models` gives the network model at each
     end (request.model_at by default). `emit(stage, payload)` follows the work; `check()` is called
@@ -564,7 +604,7 @@ def assess(point: NewPoint, hp: np.ndarray, ev: np.ndarray, contexts: dict[float
             check()
             start = min(float(np.min(np.where(y.g > 1e-3, (y.room_export + y.hh) / np.maximum(y.g, 1e-3), np.inf)))
                         for y in years.values())
-            hourly = _largest(ext, "export", years, pq, start if np.isfinite(start) else MAX_KW, check)
+            hourly = _largest(ext, "export", years, pq, start if np.isfinite(start) else _max(), check)
             p_s, q_s = _static_grid(ext, ctx, hp, ev, "export")
             end["production"] = {"room_kw": hourly["kw"], "binding": hourly["binding"], "rounds": hourly["rounds"],
                                  "baseline_hours": already["export"],
@@ -597,8 +637,9 @@ def assess(point: NewPoint, hp: np.ndarray, ev: np.ndarray, contexts: dict[float
     out["by_end"] = by_end
 
     # what counts: production at its lower end, consumption at the low end
-    fuse_kva = 3 * 230 * float(point.fuse_a) / 1000.0
-    entitlement = fuse_kva * float(A("load_power_factor"))
+    base_low = (models or {}).get(low) or request.model_at(low)
+    kva = fuse_kva(point, float(base_low.net.bus.at[int(point.at_bus), "vn_kv"]))
+    entitlement = kva * float(A("load_power_factor"))
     peak_hh = max(float(household(point, y).max()) for y in by_end[f"{low:.2f}"]["years"])
     if want_pv:
         gen = min((v for v in by_end.values() if "production" in v), key=lambda v: v["production"]["room_kw"])
@@ -609,10 +650,10 @@ def assess(point: NewPoint, hp: np.ndarray, ev: np.ndarray, contexts: dict[float
                              "fits": {"hourly": float(point.pv_kw_ac) <= p["room_kw"] + 1e-6,
                                       "static": float(point.pv_kw_ac) <= min(v["production"]["static_kw"] for v in by_end.values()
                                                                              if "production" in v) + 1e-6},
-                             "inverter_over_fuse": float(point.pv_kw_ac) > fuse_kva + 1e-6}
+                             "inverter_over_fuse": float(point.pv_kw_ac) > kva + 1e-6}
     c = by_end[f"{low:.2f}"]["consumption"]
     out["consumption"] = {**c, "mv_pu": low, "asked_kw": float(point.load_kw), "entitlement_kw": entitlement,
-                          "fuse_kva": fuse_kva, "household_peak_kw": peak_hh,
+                          "fuse_kva": kva, "household_peak_kw": peak_hh,
                           "household_kwh": float(household(point, ref).sum()),
                           "entitlement_fits": {"hourly": entitlement <= c["room_kw"] + 1e-6,
                                                "static": entitlement <= c["static_kw"] + 1e-6},

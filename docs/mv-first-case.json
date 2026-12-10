@@ -1,0 +1,1415 @@
+{
+ "what": "a first medium-voltage case, synthetic: pandapower's CIGRE MV benchmark, feeder 1",
+ "network": {
+  "site": "Synthetic medium-voltage feeder (CIGRE MV benchmark, feeder 1)",
+  "customers": 9,
+  "feeders": 1,
+  "buses": 11,
+  "lines": 10,
+  "trafo_type": "25 MVA 110/20 kV (CIGRE)",
+  "imported": true,
+  "synthetic": true,
+  "medium_voltage": true,
+  "points": [
+   {
+    "bus": 3,
+    "name": "Bus 3",
+    "peak_kw": 501.7,
+    "annual_kwh_ref": 2083517
+   },
+   {
+    "bus": 4,
+    "name": "Bus 4",
+    "peak_kw": 431.6,
+    "annual_kwh_ref": 1795652
+   },
+   {
+    "bus": 5,
+    "name": "Bus 5",
+    "peak_kw": 727.5,
+    "annual_kwh_ref": 3043803
+   },
+   {
+    "bus": 6,
+    "name": "Bus 6",
+    "peak_kw": 548.0,
+    "annual_kwh_ref": 2296208
+   },
+   {
+    "bus": 7,
+    "name": "Bus 7",
+    "peak_kw": 76.5,
+    "annual_kwh_ref": 288660
+   },
+   {
+    "bus": 8,
+    "name": "Bus 8",
+    "peak_kw": 586.9,
+    "annual_kwh_ref": 2448044
+   },
+   {
+    "bus": 9,
+    "name": "Bus 9",
+    "peak_kw": 573.8,
+    "annual_kwh_ref": 2385748
+   },
+   {
+    "bus": 10,
+    "name": "Bus 10",
+    "peak_kw": 543.3,
+    "annual_kwh_ref": 2265214
+   },
+   {
+    "bus": 11,
+    "name": "Bus 11",
+    "peak_kw": 329.8,
+    "annual_kwh_ref": 1367750
+   }
+  ],
+  "reference_year": 2025,
+  "placeholders": {
+   "residential_hours": 4500.0,
+   "commercial_hours": 3500.0,
+   "household_kwh": 5000.0,
+   "note": "the transformer serves this feeder alone; commercial load takes the households' shape; each point's highest hour of the reference year is the benchmark's peak"
+  }
+ },
+ "limits": {
+  "v_min_pu": 0.95,
+  "v_max_pu": 1.05,
+  "v_margin_pu": 0.0,
+  "voltage_resolution_margin": "fixed",
+  "mv_voltage_band_pu": [
+   1.02,
+   1.04
+  ],
+  "thermal_limit_pct": 100.0
+ },
+ "years": [
+  2015,
+  2016,
+  2017,
+  2018,
+  2019,
+  2020,
+  2021,
+  2022,
+  2023,
+  2024,
+  2025
+ ],
+ "trafo_kva": 25000.0,
+ "cases": [
+  {
+   "key": "battery",
+   "label": "A 10 MW battery at the substation's 20 kV busbar",
+   "bus_name": "Bus 1",
+   "pv_kw_ac": 10000.0,
+   "export_profile": "flat",
+   "load_kw": 10000.0,
+   "fuse_a": 300.0,
+   "service_m": 50.0,
+   "result": {
+    "point": {
+     "at_bus": 1,
+     "service_m": 50.0,
+     "service_type": "NA2XS2Y 1x240 RM/25 12/20 kV",
+     "fuse_a": 300.0,
+     "pv_kw_ac": 10000.0,
+     "load_kw": 10000.0,
+     "annual_kwh": 0.0,
+     "azimuth": 180.0,
+     "tilt": 35.0,
+     "export_profile": "flat"
+    },
+    "service_type": "NA2XS2Y 1x240 RM/25 12/20 kV",
+    "mv_band_pu": [
+     1.02,
+     1.04
+    ],
+    "reference_year": 2025,
+    "by_end": {
+     "1.02": {
+      "mv_pu": 1.02,
+      "years": [
+       2015,
+       2016,
+       2017,
+       2018,
+       2019,
+       2020,
+       2021,
+       2022,
+       2023,
+       2024,
+       2025
+      ],
+      "seconds_states": 6.192788299998938,
+      "production": {
+       "room_kw": 14793.93,
+       "binding": {
+        "year": 2015,
+        "hour": 0,
+        "utc": "2014-12-31T23:00:00+00:00",
+        "reason": "Cable overload 101 % in the worst-case summer hour",
+        "reason_code": "line_rev",
+        "reason_value": 101.49298456867598
+       },
+       "rounds": 1,
+       "baseline_hours": {
+        "2015": 0,
+        "2016": 0,
+        "2017": 0,
+        "2018": 0,
+        "2019": 0,
+        "2020": 0,
+        "2021": 0,
+        "2022": 0,
+        "2023": 0,
+        "2024": 0,
+        "2025": 0
+       },
+       "static_kw": 14854.04
+      },
+      "consumption": {
+       "room_kw": 1917.37,
+       "room_with_household_kw": 1917.37,
+       "household_fits": true,
+       "baseline_hours": {
+        "2015": 0,
+        "2016": 0,
+        "2017": 0,
+        "2018": 0,
+        "2019": 0,
+        "2020": 0,
+        "2021": 0,
+        "2022": 0,
+        "2023": 0,
+        "2024": 0,
+        "2025": 0
+       },
+       "binding": {
+        "year": 2015,
+        "hour": 21,
+        "utc": "2015-01-01T20:00:00+00:00",
+        "reason": "Undervoltage 0.950 pu at the winter peak hour",
+        "reason_code": "under_v",
+        "reason_value": 0.9499422021042092
+       },
+       "static_kw": 1918.5,
+       "static_with_household_kw": 1918.5,
+       "household_design_kw": 0.0,
+       "conditional": {
+        "asked_kw": 10000.0,
+        "years": [
+         {
+          "year": 2015,
+          "hours": 0,
+          "kwh": 0.0,
+          "share_pct": 0.0,
+          "verified": false
+         },
+         {
+          "year": 2016,
+          "hours": 0,
+          "kwh": 0.0,
+          "share_pct": 0.0,
+          "verified": false
+         },
+         {
+          "year": 2017,
+          "hours": 0,
+          "kwh": 0.0,
+          "share_pct": 0.0,
+          "verified": false
+         },
+         {
+          "year": 2018,
+          "hours": 0,
+          "kwh": 0.0,
+          "share_pct": 0.0,
+          "verified": false
+         },
+         {
+          "year": 2019,
+          "hours": 0,
+          "kwh": 0.0,
+          "share_pct": 0.0,
+          "verified": false
+         },
+         {
+          "year": 2020,
+          "hours": 0,
+          "kwh": 0.0,
+          "share_pct": 0.0,
+          "verified": false
+         },
+         {
+          "year": 2021,
+          "hours": 0,
+          "kwh": 0.0,
+          "share_pct": 0.0,
+          "verified": false
+         },
+         {
+          "year": 2022,
+          "hours": 0,
+          "kwh": 0.0,
+          "share_pct": 0.0,
+          "verified": false
+         },
+         {
+          "year": 2023,
+          "hours": 0,
+          "kwh": 0.0,
+          "share_pct": 0.0,
+          "verified": false
+         },
+         {
+          "year": 2024,
+          "hours": 0,
+          "kwh": 0.0,
+          "share_pct": 0.0,
+          "verified": false
+         },
+         {
+          "year": 2025,
+          "hours": 646,
+          "kwh": 1186157.2265625,
+          "share_pct": 1.354060760916096,
+          "verified": true
+         }
+        ],
+        "hours": {
+         "median": 0.0,
+         "min": 0.0,
+         "max": 646.0,
+         "p10": 0.0,
+         "p90": 0.0
+        },
+        "kwh": {
+         "median": 0.0,
+         "min": 0.0,
+         "max": 1186157.2265625,
+         "p10": 0.0,
+         "p90": 0.0
+        },
+        "share_pct": {
+         "median": 0.0,
+         "min": 0.0,
+         "max": 1.354060760916096,
+         "p10": 0.0,
+         "p90": 0.0
+        },
+        "reference_year": 2025,
+        "foresight": "perfect"
+       }
+      }
+     },
+     "1.04": {
+      "mv_pu": 1.04,
+      "years": [
+       2015,
+       2016,
+       2017,
+       2018,
+       2019,
+       2020,
+       2021,
+       2022,
+       2023,
+       2024,
+       2025
+      ],
+      "seconds_states": 6.952944000000571,
+      "production": {
+       "room_kw": 15088.57,
+       "binding": {
+        "year": 2015,
+        "hour": 0,
+        "utc": "2014-12-31T23:00:00+00:00",
+        "reason": "Cable overload 102 % in the worst-case summer hour",
+        "reason_code": "line_rev",
+        "reason_value": 101.51462467241642
+       },
+       "rounds": 1,
+       "baseline_hours": {
+        "2015": 0,
+        "2016": 0,
+        "2017": 0,
+        "2018": 0,
+        "2019": 0,
+        "2020": 0,
+        "2021": 0,
+        "2022": 0,
+        "2023": 0,
+        "2024": 0,
+        "2025": 0
+       },
+       "static_kw": 15147.2
+      }
+     }
+    },
+    "production": {
+     "room_kw": 14793.93,
+     "binding": {
+      "year": 2015,
+      "hour": 0,
+      "utc": "2014-12-31T23:00:00+00:00",
+      "reason": "Cable overload 101 % in the worst-case summer hour",
+      "reason_code": "line_rev",
+      "reason_value": 101.49298456867598
+     },
+     "rounds": 1,
+     "baseline_hours": {
+      "2015": 0,
+      "2016": 0,
+      "2017": 0,
+      "2018": 0,
+      "2019": 0,
+      "2020": 0,
+      "2021": 0,
+      "2022": 0,
+      "2023": 0,
+      "2024": 0,
+      "2025": 0
+     },
+     "static_kw": 14854.04,
+     "mv_pu": 1.02,
+     "asked_kw": 10000.0,
+     "kwp": 12000.0,
+     "fits": {
+      "hourly": true,
+      "static": true
+     },
+     "inverter_over_fuse": 0.0
+    },
+    "consumption": {
+     "room_kw": 1917.37,
+     "room_with_household_kw": 1917.37,
+     "household_fits": true,
+     "baseline_hours": {
+      "2015": 0,
+      "2016": 0,
+      "2017": 0,
+      "2018": 0,
+      "2019": 0,
+      "2020": 0,
+      "2021": 0,
+      "2022": 0,
+      "2023": 0,
+      "2024": 0,
+      "2025": 0
+     },
+     "binding": {
+      "year": 2015,
+      "hour": 21,
+      "utc": "2015-01-01T20:00:00+00:00",
+      "reason": "Undervoltage 0.950 pu at the winter peak hour",
+      "reason_code": "under_v",
+      "reason_value": 0.9499422021042092
+     },
+     "static_kw": 1918.5,
+     "static_with_household_kw": 1918.5,
+     "household_design_kw": 0.0,
+     "conditional": {
+      "asked_kw": 10000.0,
+      "years": [
+       {
+        "year": 2015,
+        "hours": 0,
+        "kwh": 0.0,
+        "share_pct": 0.0,
+        "verified": false
+       },
+       {
+        "year": 2016,
+        "hours": 0,
+        "kwh": 0.0,
+        "share_pct": 0.0,
+        "verified": false
+       },
+       {
+        "year": 2017,
+        "hours": 0,
+        "kwh": 0.0,
+        "share_pct": 0.0,
+        "verified": false
+       },
+       {
+        "year": 2018,
+        "hours": 0,
+        "kwh": 0.0,
+        "share_pct": 0.0,
+        "verified": false
+       },
+       {
+        "year": 2019,
+        "hours": 0,
+        "kwh": 0.0,
+        "share_pct": 0.0,
+        "verified": false
+       },
+       {
+        "year": 2020,
+        "hours": 0,
+        "kwh": 0.0,
+        "share_pct": 0.0,
+        "verified": false
+       },
+       {
+        "year": 2021,
+        "hours": 0,
+        "kwh": 0.0,
+        "share_pct": 0.0,
+        "verified": false
+       },
+       {
+        "year": 2022,
+        "hours": 0,
+        "kwh": 0.0,
+        "share_pct": 0.0,
+        "verified": false
+       },
+       {
+        "year": 2023,
+        "hours": 0,
+        "kwh": 0.0,
+        "share_pct": 0.0,
+        "verified": false
+       },
+       {
+        "year": 2024,
+        "hours": 0,
+        "kwh": 0.0,
+        "share_pct": 0.0,
+        "verified": false
+       },
+       {
+        "year": 2025,
+        "hours": 646,
+        "kwh": 1186157.2265625,
+        "share_pct": 1.354060760916096,
+        "verified": true
+       }
+      ],
+      "hours": {
+       "median": 0.0,
+       "min": 0.0,
+       "max": 646.0,
+       "p10": 0.0,
+       "p90": 0.0
+      },
+      "kwh": {
+       "median": 0.0,
+       "min": 0.0,
+       "max": 1186157.2265625,
+       "p10": 0.0,
+       "p90": 0.0
+      },
+      "share_pct": {
+       "median": 0.0,
+       "min": 0.0,
+       "max": 1.354060760916096,
+       "p10": 0.0,
+       "p90": 0.0
+      },
+      "reference_year": 2025,
+      "foresight": "perfect"
+     },
+     "mv_pu": 1.02,
+     "asked_kw": 10000.0,
+     "entitlement_kw": 10080.535700050867,
+     "fuse_kva": 10392.304845413264,
+     "household_peak_kw": 0.0,
+     "household_kwh": 0.0,
+     "entitlement_fits": {
+      "hourly": 0.0,
+      "static": 0.0
+     },
+     "fits": {
+      "hourly": false,
+      "static": false
+     },
+     "fuse_carries": 1.0
+    },
+    "seconds": 26.04543719999856
+   }
+  },
+  {
+   "key": "charging",
+   "label": "A 2 MW charging hub at the far end of the feeder",
+   "bus_name": "Bus 11",
+   "pv_kw_ac": 0.0,
+   "export_profile": "flat",
+   "load_kw": 2000.0,
+   "fuse_a": 63.0,
+   "service_m": 200.0,
+   "result": {
+    "point": {
+     "at_bus": 11,
+     "service_m": 200.0,
+     "service_type": "NA2XS2Y 1x240 RM/25 12/20 kV",
+     "fuse_a": 63.0,
+     "pv_kw_ac": 0.0,
+     "load_kw": 2000.0,
+     "annual_kwh": 0.0,
+     "azimuth": 180.0,
+     "tilt": 35.0,
+     "export_profile": "flat"
+    },
+    "service_type": "NA2XS2Y 1x240 RM/25 12/20 kV",
+    "mv_band_pu": [
+     1.02,
+     1.04
+    ],
+    "reference_year": 2025,
+    "by_end": {
+     "1.02": {
+      "mv_pu": 1.02,
+      "years": [
+       2015,
+       2016,
+       2017,
+       2018,
+       2019,
+       2020,
+       2021,
+       2022,
+       2023,
+       2024,
+       2025
+      ],
+      "seconds_states": 4.1315503000005265,
+      "consumption": {
+       "room_kw": 136.73,
+       "room_with_household_kw": 136.73,
+       "household_fits": true,
+       "baseline_hours": {
+        "2015": 0,
+        "2016": 0,
+        "2017": 0,
+        "2018": 0,
+        "2019": 0,
+        "2020": 0,
+        "2021": 0,
+        "2022": 0,
+        "2023": 0,
+        "2024": 0,
+        "2025": 0
+       },
+       "binding": {
+        "year": 2015,
+        "hour": 21,
+        "utc": "2015-01-01T20:00:00+00:00",
+        "reason": "Undervoltage 0.950 pu at the winter peak hour",
+        "reason_code": "under_v",
+        "reason_value": 0.9499392469947351
+       },
+       "static_kw": 136.75,
+       "static_with_household_kw": 136.75,
+       "household_design_kw": 0.0,
+       "conditional": {
+        "asked_kw": 2000.0,
+        "years": [
+         {
+          "year": 2015,
+          "hours": 2616,
+          "kwh": 1375341.8972788523,
+          "share_pct": 7.8501249844683345,
+          "verified": false
+         },
+         {
+          "year": 2016,
+          "hours": 2621,
+          "kwh": 1377804.6564141382,
+          "share_pct": 7.842694993249875,
+          "verified": false
+         },
+         {
+          "year": 2017,
+          "hours": 2619,
+          "kwh": 1381941.7334955402,
+          "share_pct": 7.887795282508792,
+          "verified": false
+         },
+         {
+          "year": 2018,
+          "hours": 2619,
+          "kwh": 1381032.5795882521,
+          "share_pct": 7.88260604787815,
+          "verified": false
+         },
+         {
+          "year": 2019,
+          "hours": 2618,
+          "kwh": 1380323.3351297565,
+          "share_pct": 7.878557848914134,
+          "verified": false
+         },
+         {
+          "year": 2020,
+          "hours": 2623,
+          "kwh": 1381004.6197980857,
+          "share_pct": 7.860909721072892,
+          "verified": false
+         },
+         {
+          "year": 2021,
+          "hours": 2615,
+          "kwh": 1374632.652820357,
+          "share_pct": 7.846076785504319,
+          "verified": false
+         },
+         {
+          "year": 2022,
+          "hours": 2615,
+          "kwh": 1373723.4989130688,
+          "share_pct": 7.84088755087368,
+          "verified": false
+         },
+         {
+          "year": 2023,
+          "hours": 2619,
+          "kwh": 1381941.7334955402,
+          "share_pct": 7.887795282508792,
+          "verified": false
+         },
+         {
+          "year": 2024,
+          "hours": 2625,
+          "kwh": 1384868.4100811018,
+          "share_pct": 7.882903062847802,
+          "verified": false
+         },
+         {
+          "year": 2025,
+          "hours": 4831,
+          "kwh": 3491326.643771054,
+          "share_pct": 19.927663491843916,
+          "verified": true
+         }
+        ],
+        "hours": {
+         "median": 2619.0,
+         "min": 2615.0,
+         "max": 4831.0,
+         "p10": 2615.0,
+         "p90": 2625.0
+        },
+        "kwh": {
+         "median": 1381004.6197980857,
+         "min": 1373723.4989130688,
+         "max": 3491326.643771054,
+         "p10": 1374632.652820357,
+         "p90": 1384868.4100811018
+        },
+        "share_pct": {
+         "median": 7.878557848914134,
+         "min": 7.84088755087368,
+         "max": 19.927663491843916,
+         "p10": 7.842694993249875,
+         "p90": 7.887795282508792
+        },
+        "reference_year": 2025,
+        "foresight": "perfect"
+       }
+      }
+     }
+    },
+    "consumption": {
+     "room_kw": 136.73,
+     "room_with_household_kw": 136.73,
+     "household_fits": true,
+     "baseline_hours": {
+      "2015": 0,
+      "2016": 0,
+      "2017": 0,
+      "2018": 0,
+      "2019": 0,
+      "2020": 0,
+      "2021": 0,
+      "2022": 0,
+      "2023": 0,
+      "2024": 0,
+      "2025": 0
+     },
+     "binding": {
+      "year": 2015,
+      "hour": 21,
+      "utc": "2015-01-01T20:00:00+00:00",
+      "reason": "Undervoltage 0.950 pu at the winter peak hour",
+      "reason_code": "under_v",
+      "reason_value": 0.9499392469947351
+     },
+     "static_kw": 136.75,
+     "static_with_household_kw": 136.75,
+     "household_design_kw": 0.0,
+     "conditional": {
+      "asked_kw": 2000.0,
+      "years": [
+       {
+        "year": 2015,
+        "hours": 2616,
+        "kwh": 1375341.8972788523,
+        "share_pct": 7.8501249844683345,
+        "verified": false
+       },
+       {
+        "year": 2016,
+        "hours": 2621,
+        "kwh": 1377804.6564141382,
+        "share_pct": 7.842694993249875,
+        "verified": false
+       },
+       {
+        "year": 2017,
+        "hours": 2619,
+        "kwh": 1381941.7334955402,
+        "share_pct": 7.887795282508792,
+        "verified": false
+       },
+       {
+        "year": 2018,
+        "hours": 2619,
+        "kwh": 1381032.5795882521,
+        "share_pct": 7.88260604787815,
+        "verified": false
+       },
+       {
+        "year": 2019,
+        "hours": 2618,
+        "kwh": 1380323.3351297565,
+        "share_pct": 7.878557848914134,
+        "verified": false
+       },
+       {
+        "year": 2020,
+        "hours": 2623,
+        "kwh": 1381004.6197980857,
+        "share_pct": 7.860909721072892,
+        "verified": false
+       },
+       {
+        "year": 2021,
+        "hours": 2615,
+        "kwh": 1374632.652820357,
+        "share_pct": 7.846076785504319,
+        "verified": false
+       },
+       {
+        "year": 2022,
+        "hours": 2615,
+        "kwh": 1373723.4989130688,
+        "share_pct": 7.84088755087368,
+        "verified": false
+       },
+       {
+        "year": 2023,
+        "hours": 2619,
+        "kwh": 1381941.7334955402,
+        "share_pct": 7.887795282508792,
+        "verified": false
+       },
+       {
+        "year": 2024,
+        "hours": 2625,
+        "kwh": 1384868.4100811018,
+        "share_pct": 7.882903062847802,
+        "verified": false
+       },
+       {
+        "year": 2025,
+        "hours": 4831,
+        "kwh": 3491326.643771054,
+        "share_pct": 19.927663491843916,
+        "verified": true
+       }
+      ],
+      "hours": {
+       "median": 2619.0,
+       "min": 2615.0,
+       "max": 4831.0,
+       "p10": 2615.0,
+       "p90": 2625.0
+      },
+      "kwh": {
+       "median": 1381004.6197980857,
+       "min": 1373723.4989130688,
+       "max": 3491326.643771054,
+       "p10": 1374632.652820357,
+       "p90": 1384868.4100811018
+      },
+      "share_pct": {
+       "median": 7.878557848914134,
+       "min": 7.84088755087368,
+       "max": 19.927663491843916,
+       "p10": 7.842694993249875,
+       "p90": 7.887795282508792
+      },
+      "reference_year": 2025,
+      "foresight": "perfect"
+     },
+     "mv_pu": 1.02,
+     "asked_kw": 2000.0,
+     "entitlement_kw": 2116.912497010682,
+     "fuse_kva": 2182.3840175367854,
+     "household_peak_kw": 0.0,
+     "household_kwh": 0.0,
+     "entitlement_fits": {
+      "hourly": 0.0,
+      "static": 0.0
+     },
+     "fits": {
+      "hourly": false,
+      "static": false
+     },
+     "fuse_carries": 1.0
+    },
+    "seconds": 9.611103299997922
+   }
+  },
+  {
+   "key": "solar",
+   "label": "A 5 MW solar farm halfway along the feeder",
+   "bus_name": "Bus 6",
+   "pv_kw_ac": 5000.0,
+   "export_profile": "solar",
+   "load_kw": 0.0,
+   "fuse_a": 150.0,
+   "service_m": 500.0,
+   "result": {
+    "point": {
+     "at_bus": 6,
+     "service_m": 500.0,
+     "service_type": "NA2XS2Y 1x240 RM/25 12/20 kV",
+     "fuse_a": 150.0,
+     "pv_kw_ac": 5000.0,
+     "load_kw": 0.0,
+     "annual_kwh": 0.0,
+     "azimuth": 180.0,
+     "tilt": 35.0,
+     "export_profile": "solar"
+    },
+    "service_type": "NA2XS2Y 1x240 RM/25 12/20 kV",
+    "mv_band_pu": [
+     1.02,
+     1.04
+    ],
+    "reference_year": 2025,
+    "by_end": {
+     "1.02": {
+      "mv_pu": 1.02,
+      "years": [
+       2015,
+       2016,
+       2017,
+       2018,
+       2019,
+       2020,
+       2021,
+       2022,
+       2023,
+       2024,
+       2025
+      ],
+      "seconds_states": 5.6365126999990025,
+      "production": {
+       "room_kw": 4094.13,
+       "binding": {
+        "year": 2020,
+        "hour": 3324,
+        "utc": "2020-05-18T11:00:00+00:00",
+        "reason": "Overvoltage 1.050 pu in the worst-case summer hour",
+        "reason_code": "over_v",
+        "reason_value": 1.0500308458717764
+       },
+       "rounds": 1,
+       "baseline_hours": {
+        "2015": 0,
+        "2016": 0,
+        "2017": 0,
+        "2018": 0,
+        "2019": 0,
+        "2020": 0,
+        "2021": 0,
+        "2022": 0,
+        "2023": 0,
+        "2024": 0,
+        "2025": 0
+       },
+       "static_kw": 3992.93,
+       "conditional": {
+        "asked_kw": 5000.0,
+        "years": [
+         {
+          "year": 2015,
+          "hours": 69,
+          "kwh": 13617.830578542726,
+          "share_pct": 0.2519628183284977,
+          "verified": false
+         },
+         {
+          "year": 2016,
+          "hours": 61,
+          "kwh": 14421.416468115858,
+          "share_pct": 0.28072484032198214,
+          "verified": false
+         },
+         {
+          "year": 2017,
+          "hours": 125,
+          "kwh": 35795.65785291036,
+          "share_pct": 0.5931936312132805,
+          "verified": false
+         },
+         {
+          "year": 2018,
+          "hours": 163,
+          "kwh": 51576.28633542418,
+          "share_pct": 0.8007053935767934,
+          "verified": false
+         },
+         {
+          "year": 2019,
+          "hours": 105,
+          "kwh": 30582.402655985046,
+          "share_pct": 0.5014077989976782,
+          "verified": false
+         },
+         {
+          "year": 2020,
+          "hours": 131,
+          "kwh": 43777.42613034134,
+          "share_pct": 0.7411006733763775,
+          "verified": false
+         },
+         {
+          "year": 2021,
+          "hours": 87,
+          "kwh": 26892.21687792635,
+          "share_pct": 0.47660744964355606,
+          "verified": false
+         },
+         {
+          "year": 2022,
+          "hours": 154,
+          "kwh": 48295.3178855457,
+          "share_pct": 0.7799523933357779,
+          "verified": false
+         },
+         {
+          "year": 2023,
+          "hours": 128,
+          "kwh": 37126.41613874331,
+          "share_pct": 0.6454653652657188,
+          "verified": false
+         },
+         {
+          "year": 2024,
+          "hours": 133,
+          "kwh": 40393.80214513347,
+          "share_pct": 0.6926669457000718,
+          "verified": false
+         },
+         {
+          "year": 2025,
+          "hours": 87,
+          "kwh": 23295.915066876005,
+          "share_pct": 0.414096376705699,
+          "verified": true
+         }
+        ],
+        "hours": {
+         "median": 125.0,
+         "min": 61.0,
+         "max": 163.0,
+         "p10": 69.0,
+         "p90": 154.0
+        },
+        "kwh": {
+         "median": 35795.65785291036,
+         "min": 13617.830578542726,
+         "max": 51576.28633542418,
+         "p10": 14421.416468115858,
+         "p90": 48295.3178855457
+        },
+        "share_pct": {
+         "median": 0.5931936312132805,
+         "min": 0.2519628183284977,
+         "max": 0.8007053935767934,
+         "p10": 0.28072484032198214,
+         "p90": 0.7799523933357779
+        },
+        "reference_year": 2025,
+        "foresight": "perfect"
+       }
+      },
+      "consumption": {
+       "room_kw": 187.75,
+       "room_with_household_kw": 187.75,
+       "household_fits": true,
+       "baseline_hours": {
+        "2015": 0,
+        "2016": 0,
+        "2017": 0,
+        "2018": 0,
+        "2019": 0,
+        "2020": 0,
+        "2021": 0,
+        "2022": 0,
+        "2023": 0,
+        "2024": 0,
+        "2025": 0
+       },
+       "binding": {
+        "year": 2015,
+        "hour": 21,
+        "utc": "2015-01-01T20:00:00+00:00",
+        "reason": "Undervoltage 0.950 pu at the winter peak hour",
+        "reason_code": "under_v",
+        "reason_value": 0.94993557067016
+       },
+       "static_kw": 187.77,
+       "static_with_household_kw": 187.77,
+       "household_design_kw": 0.0
+      }
+     },
+     "1.04": {
+      "mv_pu": 1.04,
+      "years": [
+       2015,
+       2016,
+       2017,
+       2018,
+       2019,
+       2020,
+       2021,
+       2022,
+       2023,
+       2024,
+       2025
+      ],
+      "seconds_states": 6.908189599998877,
+      "production": {
+       "room_kw": 2276.71,
+       "binding": {
+        "year": 2020,
+        "hour": 3324,
+        "utc": "2020-05-18T11:00:00+00:00",
+        "reason": "Overvoltage 1.050 pu in the worst-case summer hour",
+        "reason_code": "over_v",
+        "reason_value": 1.0501780095902693
+       },
+       "rounds": 1,
+       "baseline_hours": {
+        "2015": 0,
+        "2016": 0,
+        "2017": 0,
+        "2018": 0,
+        "2019": 0,
+        "2020": 0,
+        "2021": 0,
+        "2022": 0,
+        "2023": 0,
+        "2024": 0,
+        "2025": 0
+       },
+       "static_kw": 2179.9,
+       "conditional": {
+        "asked_kw": 5000.0,
+        "years": [
+         {
+          "year": 2015,
+          "hours": 633,
+          "kwh": 457779.1684398262,
+          "share_pct": 8.470022356858975,
+          "verified": false
+         },
+         {
+          "year": 2016,
+          "hours": 607,
+          "kwh": 437647.14714167954,
+          "share_pct": 8.519164935729112,
+          "verified": false
+         },
+         {
+          "year": 2017,
+          "hours": 799,
+          "kwh": 672240.2803479881,
+          "share_pct": 11.140140365238043,
+          "verified": false
+         },
+         {
+          "year": 2018,
+          "hours": 964,
+          "kwh": 813481.1966695706,
+          "share_pct": 12.629036094428074,
+          "verified": false
+         },
+         {
+          "year": 2019,
+          "hours": 838,
+          "kwh": 666812.6705726736,
+          "share_pct": 10.932596671902624,
+          "verified": false
+         },
+         {
+          "year": 2020,
+          "hours": 820,
+          "kwh": 661540.1091480772,
+          "share_pct": 11.199101082265926,
+          "verified": false
+         },
+         {
+          "year": 2021,
+          "hours": 743,
+          "kwh": 555666.6696682296,
+          "share_pct": 9.848011991152909,
+          "verified": false
+         },
+         {
+          "year": 2022,
+          "hours": 862,
+          "kwh": 724932.8877804124,
+          "share_pct": 11.707411102917122,
+          "verified": false
+         },
+         {
+          "year": 2023,
+          "hours": 789,
+          "kwh": 651809.0548890556,
+          "share_pct": 11.332097558924474,
+          "verified": false
+         },
+         {
+          "year": 2024,
+          "hours": 757,
+          "kwh": 650592.7295127475,
+          "share_pct": 11.15626791523907,
+          "verified": false
+         },
+         {
+          "year": 2025,
+          "hours": 651,
+          "kwh": 494876.3437234301,
+          "share_pct": 8.796671015710277,
+          "verified": true
+         }
+        ],
+        "hours": {
+         "median": 789.0,
+         "min": 607.0,
+         "max": 964.0,
+         "p10": 633.0,
+         "p90": 862.0
+        },
+        "kwh": {
+         "median": 651809.0548890556,
+         "min": 437647.14714167954,
+         "max": 813481.1966695706,
+         "p10": 457779.1684398262,
+         "p90": 724932.8877804124
+        },
+        "share_pct": {
+         "median": 11.140140365238043,
+         "min": 8.470022356858975,
+         "max": 12.629036094428074,
+         "p10": 8.519164935729112,
+         "p90": 11.707411102917122
+        },
+        "reference_year": 2025,
+        "foresight": "perfect"
+       }
+      }
+     }
+    },
+    "production": {
+     "room_kw": 2276.71,
+     "binding": {
+      "year": 2020,
+      "hour": 3324,
+      "utc": "2020-05-18T11:00:00+00:00",
+      "reason": "Overvoltage 1.050 pu in the worst-case summer hour",
+      "reason_code": "over_v",
+      "reason_value": 1.0501780095902693
+     },
+     "rounds": 1,
+     "baseline_hours": {
+      "2015": 0,
+      "2016": 0,
+      "2017": 0,
+      "2018": 0,
+      "2019": 0,
+      "2020": 0,
+      "2021": 0,
+      "2022": 0,
+      "2023": 0,
+      "2024": 0,
+      "2025": 0
+     },
+     "static_kw": 2179.9,
+     "conditional": {
+      "asked_kw": 5000.0,
+      "years": [
+       {
+        "year": 2015,
+        "hours": 633,
+        "kwh": 457779.1684398262,
+        "share_pct": 8.470022356858975,
+        "verified": false
+       },
+       {
+        "year": 2016,
+        "hours": 607,
+        "kwh": 437647.14714167954,
+        "share_pct": 8.519164935729112,
+        "verified": false
+       },
+       {
+        "year": 2017,
+        "hours": 799,
+        "kwh": 672240.2803479881,
+        "share_pct": 11.140140365238043,
+        "verified": false
+       },
+       {
+        "year": 2018,
+        "hours": 964,
+        "kwh": 813481.1966695706,
+        "share_pct": 12.629036094428074,
+        "verified": false
+       },
+       {
+        "year": 2019,
+        "hours": 838,
+        "kwh": 666812.6705726736,
+        "share_pct": 10.932596671902624,
+        "verified": false
+       },
+       {
+        "year": 2020,
+        "hours": 820,
+        "kwh": 661540.1091480772,
+        "share_pct": 11.199101082265926,
+        "verified": false
+       },
+       {
+        "year": 2021,
+        "hours": 743,
+        "kwh": 555666.6696682296,
+        "share_pct": 9.848011991152909,
+        "verified": false
+       },
+       {
+        "year": 2022,
+        "hours": 862,
+        "kwh": 724932.8877804124,
+        "share_pct": 11.707411102917122,
+        "verified": false
+       },
+       {
+        "year": 2023,
+        "hours": 789,
+        "kwh": 651809.0548890556,
+        "share_pct": 11.332097558924474,
+        "verified": false
+       },
+       {
+        "year": 2024,
+        "hours": 757,
+        "kwh": 650592.7295127475,
+        "share_pct": 11.15626791523907,
+        "verified": false
+       },
+       {
+        "year": 2025,
+        "hours": 651,
+        "kwh": 494876.3437234301,
+        "share_pct": 8.796671015710277,
+        "verified": true
+       }
+      ],
+      "hours": {
+       "median": 789.0,
+       "min": 607.0,
+       "max": 964.0,
+       "p10": 633.0,
+       "p90": 862.0
+      },
+      "kwh": {
+       "median": 651809.0548890556,
+       "min": 437647.14714167954,
+       "max": 813481.1966695706,
+       "p10": 457779.1684398262,
+       "p90": 724932.8877804124
+      },
+      "share_pct": {
+       "median": 11.140140365238043,
+       "min": 8.470022356858975,
+       "max": 12.629036094428074,
+       "p10": 8.519164935729112,
+       "p90": 11.707411102917122
+      },
+      "reference_year": 2025,
+      "foresight": "perfect"
+     },
+     "mv_pu": 1.04,
+     "asked_kw": 5000.0,
+     "kwp": 6000.0,
+     "fits": {
+      "hourly": false,
+      "static": false
+     },
+     "inverter_over_fuse": 0.0
+    },
+    "consumption": {
+     "room_kw": 187.75,
+     "room_with_household_kw": 187.75,
+     "household_fits": true,
+     "baseline_hours": {
+      "2015": 0,
+      "2016": 0,
+      "2017": 0,
+      "2018": 0,
+      "2019": 0,
+      "2020": 0,
+      "2021": 0,
+      "2022": 0,
+      "2023": 0,
+      "2024": 0,
+      "2025": 0
+     },
+     "binding": {
+      "year": 2015,
+      "hour": 21,
+      "utc": "2015-01-01T20:00:00+00:00",
+      "reason": "Undervoltage 0.950 pu at the winter peak hour",
+      "reason_code": "under_v",
+      "reason_value": 0.94993557067016
+     },
+     "static_kw": 187.77,
+     "static_with_household_kw": 187.77,
+     "household_design_kw": 0.0,
+     "mv_pu": 1.02,
+     "asked_kw": 0.0,
+     "entitlement_kw": 5040.267850025433,
+     "fuse_kva": 5196.152422706632,
+     "household_peak_kw": 0.0,
+     "household_kwh": 0.0,
+     "entitlement_fits": {
+      "hourly": 0.0,
+      "static": 0.0
+     },
+     "fits": {
+      "hourly": true,
+      "static": true
+     },
+     "fuse_carries": 1.0
+    },
+    "seconds": 21.40563000000111
+   }
+  }
+ ],
+ "seconds": 75.6812738999979
+}

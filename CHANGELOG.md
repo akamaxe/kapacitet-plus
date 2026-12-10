@@ -8,6 +8,18 @@ Changes before 12 November 2026 are only in that history.
 
 ### Added
 
+- **A first medium-voltage case, synthetic.** `tools/mv_case.py` builds pandapower's CIGRE
+  medium-voltage benchmark (feeder 1: a 110/20 kV transformer of 25 MVA and ten 20 kV buses, radial)
+  as a data folder (`grid/mv_example.py`), its points' hourly load a sum of the pool's households
+  scaled to the benchmark's peaks, and assesses a 10 MW battery, a 2 MW charging hub and a 5 MW solar
+  farm there as a new connection point is: what every hour takes and, above it, the hours and the
+  energy a connection with conditions would be held back each weather year
+  (`docs/mv-first-case.md`, every figure from its JSON). The limits are a medium-voltage planning band
+  of our own, said beside the figures. The new point takes a flat export (a battery that may discharge
+  in any hour), sizes up to the transformer's rating, a medium-voltage connection's current at its own
+  voltage, and a bus that serves others above 1 kV (V5 of the review of 8 December). Not done: a
+  medium-voltage project in the app; the import contract and the screens stay low-voltage.
+
 - **A study's run and a request's record as PDF.** The report of a run (each station's published
   figures, the limit, the validation in words, the method, and who signed it with its seal and how to
   verify it) comes from the same document model as a project's, so it is a PDF and a DOCX, in Swedish
