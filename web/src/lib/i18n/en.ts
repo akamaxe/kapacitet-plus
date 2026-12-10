@@ -543,7 +543,7 @@ const en: Dict = {
   "np.cond.kwh": "Energy held back, kWh",
   "np.cond.share": "Share",
   "np.cond.verified": "(verified)",
-  "np.cond.foresight": "With the room of each hour known in advance: a limit set the day before would hold it back more. {year} is verified with the nonlinear power flow, the other years on the closed form, as a request's answer.",
+  "np.cond.foresight": "With the room of each hour known in advance: a limit set the day before would hold it back more. Every weather year is verified with the nonlinear power flow, as an approval is.",
   "np.basis": "The point is a new bus at the end of {m} m of {type}; its roof faces {az}° at {tilt}°; its household is a synthetic one of the pool.",
   "err.newpoint_bus_unknown": "Bus {bus} is not a bus of this network",
   "err.newpoint_bus_not_lv": "Bus {bus} is not on the low-voltage side of the transformer",

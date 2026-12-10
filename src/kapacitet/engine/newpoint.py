@@ -16,8 +16,11 @@ equipment is on record, and the queue's approvals where asked), over the MV band
   top of its household (what the stated charger, heat pump or other load is set against);
 - **a connection with conditions**: where what was asked is above what fits in every hour, the hours
   and the energy it would be held back in each weather year, with the hour-by-hour room known in
-  advance (perfect foresight: the figure a promoter signs against, V4); the reference year verified
-  with the nonlinear power flow, the others on the closed form, as a request's answer.
+  advance (perfect foresight: the figure a promoter signs against, V4), every weather year verified
+  with the nonlinear power flow, as an approval verifies a request. The closed-form room only gives
+  each year's first estimate: it counts the point's active power alone, so it misses what the
+  reactive power of a load does through a reactance, which on a medium-voltage feeder behind a
+  110/20 kV transformer is most of the voltage drop.
 
 The point is a new bus at the end of a new service cable from `at_bus`, in the network model's own
 terms (netmodel.NetModel on an extended net). Its household load is the member of the synthetic pool
@@ -470,9 +473,13 @@ def _static_grid(ext: NetModel, ctx: request.Context, hp: np.ndarray, ev: np.nda
 
 def _conditional(ext: NetModel, side: str, years: dict[int, _Year], pq, asked: float, ref: int) -> dict:
     """The hours and the energy a connection of `asked` kW would be held back in each weather year,
-    with the room of each hour known in advance: the closed-form room of every year, and in the
-    reference year the room verified with the nonlinear power flow as a request's answer verifies it
-    (request._verify_export / _verify_import, the point's household served first)."""
+    with the room of each hour known in advance: each year's closed-form room as the first estimate,
+    then verified with the nonlinear power flow on every hour the screens cannot clear, as an
+    approval verifies a request in every weather year (request._verify_export / _verify_import, the
+    point's household served first). Verifying only the reference year would leave the others on a
+    linear estimate that, for a load with reactive power behind a reactance, can be far too kind
+    (found on the first medium-voltage case, docs/mv-first-case.md). `ref` is still named in the
+    answer: it is the year the request screen speaks of."""
     from ..profiles.pv import energy_factor
 
     j = ext.C - 1
@@ -484,26 +491,22 @@ def _conditional(ext: NetModel, side: str, years: dict[int, _Year], pq, asked: f
             d = {"pv": y.g * asked, "load": y.hh.copy(), "hp_s": np.zeros(H), "ev_s": np.zeros(H), "cap": asked}
             d["env"] = np.clip(y.room_export, 0.0, asked)
             d["desired"] = np.clip(request._net(d), 0.0, None)
-            verified = y.year == ref
-            if verified:
-                p0, q0 = pq(y.year)
-                P0, Q0 = _with(p0, q0, np.zeros(H), np.zeros(H))
-                request._verify_export(ext, P0, Q0, j, d)
+            p0, q0 = pq(y.year)
+            P0, Q0 = _with(p0, q0, np.zeros(H), np.zeros(H))
+            request._verify_export(ext, P0, Q0, j, d)
             held = np.maximum(d["desired"] - d["env"], 0.0)
             wanted = float(d["desired"].sum())
         else:
             head = y.room_import - y.hh
             d = {"pv": np.zeros(H), "load": y.hh.copy(), "hp": np.full(H, asked), "hp_s": np.clip(np.minimum(asked, head), 0.0, None),
                  "ev_want": np.zeros(H), "ev_s": np.zeros(H), "head": np.clip(head, 0.0, None)}
-            verified = y.year == ref
-            if verified:
-                p0, q0 = pq(y.year)
-                P0, Q0 = _with(p0, q0, np.zeros(H), np.zeros(H))
-                request._verify_import(ext, P0, Q0, j, d)
+            p0, q0 = pq(y.year)
+            P0, Q0 = _with(p0, q0, np.zeros(H), np.zeros(H))
+            request._verify_import(ext, P0, Q0, j, d)
             held = np.maximum(asked - d["hp_s"], 0.0)
             wanted = asked * H
         rows.append({"year": int(y.year), "hours": int((held > 1e-3).sum()), "kwh": float(ef * held.sum()),
-                     "share_pct": float(100.0 * held.sum() / wanted) if wanted > 0 else 0.0, "verified": bool(verified)})
+                     "share_pct": float(100.0 * held.sum() / wanted) if wanted > 0 else 0.0, "verified": True})
 
     def spread(key: str) -> dict:
         v = np.array([r[key] for r in rows], dtype=float)

@@ -544,7 +544,7 @@ const sv: Dict = {
   "np.cond.kwh": "Begränsad energi, kWh",
   "np.cond.share": "Andel",
   "np.cond.verified": "(verifierad)",
-  "np.cond.foresight": "Med varje timmes utrymme känt i förväg: en gräns som sätts dagen före skulle begränsa mer. {year} är verifierat med den olinjära lastflödesberäkningen, de andra åren med den slutna formen, som i svaret på en ansökan.",
+  "np.cond.foresight": "Med varje timmes utrymme känt i förväg: en gräns som sätts dagen före skulle hålla tillbaka mer. Varje väderår kontrolleras med den olinjära lastflödesberäkningen, som ett godkännande.",
   "np.basis": "Punkten är en ny nod i änden av {m} m {type}; taket vetter mot {az}° med {tilt}° lutning; hushållet är ett syntetiskt ur poolen.",
   "err.newpoint_bus_unknown": "Nod {bus} finns inte i det här nätet",
   "err.newpoint_bus_not_lv": "Nod {bus} ligger inte på transformatorns lågspänningssida",

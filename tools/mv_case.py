@@ -137,15 +137,22 @@ def markdown(doc: dict) -> str:
             room = part["room_kw"] if side == "export" else part["room_with_household_kw"]
             static = part["static_kw"] if side == "export" else part["static_with_household_kw"]
             cond = part.get("conditional")
+            mwh = f"{cond['kwh']['median'] / 1000.0:,.0f}".replace(",", " ") if cond else ""
             held = (f"{cond['hours']['median']:.0f} h ({cond['hours']['min']:.0f}–{cond['hours']['max']:.0f}), "
-                    f"{cond['kwh']['median'] / 1000.0:,.0f} MWh".replace(",", " ")) if cond else "nothing: it fits every hour"
+                    f"{mwh} MWh") if cond else "nothing: it fits every hour"
             b = part.get("binding") or {}
             stop = f"{b.get('reason_code', '–')} ({b.get('year', '–')})" if b else "–"
             what = "export" if side == "export" else "import"
             lines.append(f"| {c['label']} ({what}) | {_kw(asked)} | {_kw(room)} | {_kw(static)} | {held} | {stop} |")
-    lines += ["", "## What this shows, and what it does not", "",
+    lines += ["", "Every weather year of a connection with conditions is verified with the nonlinear power flow. The",
+              "closed-form room alone counts the point's active power, and here the reactive power of a load through the",
+              "110/20 kV transformer's reactance is most of the voltage drop: left to it, the battery's charging was held",
+              "back in one year of eleven instead of in every one, which is why the new point verifies every year.",
+              "", "## What this shows, and what it does not", "",
               "- The engine needs nothing of low voltage to answer a medium-voltage question: the same power flow, the",
               "  same screens and the same verification, on a network at 20 kV behind a 110/20 kV transformer.",
+              "- The far end of the feeder sits close to the lower voltage limit at peak load, so little new load fits",
+              "  there firm; the busbar takes much more, and its limit is the far end's voltage too.",
               "- The answer a promoter of a battery or a charging hub signs against is the last two columns: the hours a",
               "  year a connection above what every hour takes would be held back, with the weather years' spread.",
               "- Not done: a medium-voltage project built in the app (the import contract and the screens are low-voltage),",

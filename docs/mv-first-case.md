@@ -17,14 +17,21 @@ network, with large connections assessed as the application assesses a new conne
 | Connection | Asked | Every hour takes | Static snapshot | Held back with conditions (median year, range) | What stops more |
 |---|---|---|---|---|---|
 | A 10 MW battery at the substation's 20 kV busbar (export) | 10.00 MW | 14.79 MW | 14.85 MW | nothing: it fits every hour | line_rev (2015) |
-| A 10 MW battery at the substation's 20 kV busbar (import) | 10.00 MW | 1.92 MW | 1.92 MW | 0 h (0–646)  0 MWh | under_v (2015) |
-| A 2 MW charging hub at the far end of the feeder (import) | 2.00 MW | 0.14 MW | 0.14 MW | 2619 h (2615–4831)  1 381 MWh | under_v (2015) |
-| A 5 MW solar farm halfway along the feeder (export) | 5.00 MW | 2.28 MW | 2.18 MW | 789 h (607–964)  652 MWh | over_v (2020) |
+| A 10 MW battery at the substation's 20 kV busbar (import) | 10.00 MW | 1.92 MW | 1.92 MW | 647 h (642–652), 1 190 MWh | under_v (2015) |
+| A 2 MW charging hub at the far end of the feeder (import) | 2.00 MW | 0.14 MW | 0.14 MW | 4833 h (4828–4844), 3 494 MWh | under_v (2015) |
+| A 5 MW solar farm halfway along the feeder (export) | 5.00 MW | 2.28 MW | 2.18 MW | 789 h (607–964), 652 MWh | over_v (2020) |
+
+Every weather year of a connection with conditions is verified with the nonlinear power flow. The
+closed-form room alone counts the point's active power, and here the reactive power of a load through the
+110/20 kV transformer's reactance is most of the voltage drop: left to it, the battery's charging was held
+back in one year of eleven instead of in every one, which is why the new point verifies every year.
 
 ## What this shows, and what it does not
 
 - The engine needs nothing of low voltage to answer a medium-voltage question: the same power flow, the
   same screens and the same verification, on a network at 20 kV behind a 110/20 kV transformer.
+- The far end of the feeder sits close to the lower voltage limit at peak load, so little new load fits
+  there firm; the busbar takes much more, and its limit is the far end's voltage too.
 - The answer a promoter of a battery or a charging hub signs against is the last two columns: the hours a
   year a connection above what every hour takes would be held back, with the weather years' spread.
 - Not done: a medium-voltage project built in the app (the import contract and the screens are low-voltage),

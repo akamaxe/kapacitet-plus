@@ -83,8 +83,11 @@ Changes before 12 November 2026 are only in that history.
 - **What a connection with conditions would cost.** Where the solar or the load asked for is above
   what every hour takes, the answer says how many hours and how much energy a connection with
   conditions would be held back in each weather year, with the median and the range (V4: the risk a
-  promoter signs against). With the room of each hour known in advance; the reference year verified
-  with the nonlinear power flow, the others on the closed form, as a request's answer.
+  promoter signs against). With the room of each hour known in advance, and every weather year
+  verified with the nonlinear power flow, as an approval verifies a request: the closed-form room
+  counts active power alone and, for a load with reactive power behind a reactance, was far too kind
+  in the years it was left to (found on the medium-voltage case, where only the verified year agreed
+  with the firm figure).
 
 - **The DSO's options of a study.** Four questions a DSO asks of its own network are now inputs of
   the study criteria, each off by default so that the study is the one published before them
@@ -218,9 +221,10 @@ Changes before 12 November 2026 are only in that history.
   10-minute means and the studies compute hourly ones; the margin for the difference was 0.01 pu at
   every point. It is now, at each connection point, the largest drop the households' 10-minute load
   causes inside an hour beyond that hour's mean, over the pool year, through the network's own
-  sensitivities (`voltage_resolution_margin = "measured"`; "fixed" keeps the old figure). On the
-  reference network it runs from 0.31 % near the transformer to 0.96 % at the far end of a long
-  feeder (finding P7). A heat pump's cycling and a charger starting inside an hour are not in the
+  sensitivities (`voltage_resolution_margin = "measured"`, the default; "fixed" keeps the old
+  figure). On the reference network, as designed with its fuses, it runs from 0.31 % near the
+  transformer to 0.83 % at the far end of a long feeder, 0.55 % in the median (`hourly.json`,
+  `limits.v_low_margin`; finding P7). A heat pump's cycling and a charger starting inside an hour are not in the
   10-minute profiles, and there is no 10-minute solar, so the upper limit keeps the fixed margin; a
   data folder without the 10-minute pool keeps it below too, and its results say which.
 - **The station method is version 1.4.0.** The measured margin and the fuses as limits move a

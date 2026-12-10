@@ -144,7 +144,7 @@
        2024,
        2025
       ],
-      "seconds_states": 6.192788299998938,
+      "seconds_states": 3.1843487000005553,
       "production": {
        "room_kw": 14793.93,
        "binding": {
@@ -204,73 +204,73 @@
         "years": [
          {
           "year": 2015,
-          "hours": 0,
-          "kwh": 0.0,
-          "share_pct": 0.0,
-          "verified": false
+          "hours": 643,
+          "kwh": 1180426.3305664062,
+          "share_pct": 1.347518642199094,
+          "verified": true
          },
          {
           "year": 2016,
-          "hours": 0,
-          "kwh": 0.0,
-          "share_pct": 0.0,
-          "verified": false
+          "hours": 643,
+          "kwh": 1177350.3112792969,
+          "share_pct": 1.3403350538243362,
+          "verified": true
          },
          {
           "year": 2017,
-          "hours": 0,
-          "kwh": 0.0,
-          "share_pct": 0.0,
-          "verified": false
+          "hours": 650,
+          "kwh": 1202213.8977050781,
+          "share_pct": 1.372390294183879,
+          "verified": true
          },
          {
           "year": 2018,
-          "hours": 0,
-          "kwh": 0.0,
-          "share_pct": 0.0,
-          "verified": false
+          "hours": 650,
+          "kwh": 1198539.7338867188,
+          "share_pct": 1.368196043249679,
+          "verified": true
          },
          {
           "year": 2019,
-          "hours": 0,
-          "kwh": 0.0,
-          "share_pct": 0.0,
-          "verified": false
+          "hours": 649,
+          "kwh": 1191888.1225585938,
+          "share_pct": 1.3606028796330978,
+          "verified": true
          },
          {
           "year": 2020,
-          "hours": 0,
-          "kwh": 0.0,
-          "share_pct": 0.0,
-          "verified": false
+          "hours": 647,
+          "kwh": 1189732.8186035156,
+          "share_pct": 1.3544317151679368,
+          "verified": true
          },
          {
           "year": 2021,
-          "hours": 0,
-          "kwh": 0.0,
-          "share_pct": 0.0,
-          "verified": false
+          "hours": 642,
+          "kwh": 1173774.7192382812,
+          "share_pct": 1.3399254785825128,
+          "verified": true
          },
          {
           "year": 2022,
-          "hours": 0,
-          "kwh": 0.0,
-          "share_pct": 0.0,
-          "verified": false
+          "hours": 642,
+          "kwh": 1170100.5554199219,
+          "share_pct": 1.3357312276483126,
+          "verified": true
          },
          {
           "year": 2023,
-          "hours": 0,
-          "kwh": 0.0,
-          "share_pct": 0.0,
-          "verified": false
+          "hours": 650,
+          "kwh": 1202213.8977050781,
+          "share_pct": 1.372390294183879,
+          "verified": true
          },
          {
           "year": 2024,
-          "hours": 0,
-          "kwh": 0.0,
-          "share_pct": 0.0,
-          "verified": false
+          "hours": 652,
+          "kwh": 1201523.7426757812,
+          "share_pct": 1.3678548983103156,
+          "verified": true
          },
          {
           "year": 2025,
@@ -281,25 +281,25 @@
          }
         ],
         "hours": {
-         "median": 0.0,
-         "min": 0.0,
-         "max": 646.0,
-         "p10": 0.0,
-         "p90": 0.0
+         "median": 647.0,
+         "min": 642.0,
+         "max": 652.0,
+         "p10": 642.0,
+         "p90": 650.0
         },
         "kwh": {
-         "median": 0.0,
-         "min": 0.0,
-         "max": 1186157.2265625,
-         "p10": 0.0,
-         "p90": 0.0
+         "median": 1189732.8186035156,
+         "min": 1170100.5554199219,
+         "max": 1202213.8977050781,
+         "p10": 1173774.7192382812,
+         "p90": 1202213.8977050781
         },
         "share_pct": {
-         "median": 0.0,
-         "min": 0.0,
-         "max": 1.354060760916096,
-         "p10": 0.0,
-         "p90": 0.0
+         "median": 1.3544317151679368,
+         "min": 1.3357312276483126,
+         "max": 1.372390294183879,
+         "p10": 1.3399254785825128,
+         "p90": 1.372390294183879
         },
         "reference_year": 2025,
         "foresight": "perfect"
@@ -321,7 +321,7 @@
        2024,
        2025
       ],
-      "seconds_states": 6.952944000000571,
+      "seconds_states": 2.902204399993934,
       "production": {
        "room_kw": 15088.57,
        "binding": {
@@ -417,73 +417,73 @@
       "years": [
        {
         "year": 2015,
-        "hours": 0,
-        "kwh": 0.0,
-        "share_pct": 0.0,
-        "verified": false
+        "hours": 643,
+        "kwh": 1180426.3305664062,
+        "share_pct": 1.347518642199094,
+        "verified": true
        },
        {
         "year": 2016,
-        "hours": 0,
-        "kwh": 0.0,
-        "share_pct": 0.0,
-        "verified": false
+        "hours": 643,
+        "kwh": 1177350.3112792969,
+        "share_pct": 1.3403350538243362,
+        "verified": true
        },
        {
         "year": 2017,
-        "hours": 0,
-        "kwh": 0.0,
-        "share_pct": 0.0,
-        "verified": false
+        "hours": 650,
+        "kwh": 1202213.8977050781,
+        "share_pct": 1.372390294183879,
+        "verified": true
        },
        {
         "year": 2018,
-        "hours": 0,
-        "kwh": 0.0,
-        "share_pct": 0.0,
-        "verified": false
+        "hours": 650,
+        "kwh": 1198539.7338867188,
+        "share_pct": 1.368196043249679,
+        "verified": true
        },
        {
         "year": 2019,
-        "hours": 0,
-        "kwh": 0.0,
-        "share_pct": 0.0,
-        "verified": false
+        "hours": 649,
+        "kwh": 1191888.1225585938,
+        "share_pct": 1.3606028796330978,
+        "verified": true
        },
        {
         "year": 2020,
-        "hours": 0,
-        "kwh": 0.0,
-        "share_pct": 0.0,
-        "verified": false
+        "hours": 647,
+        "kwh": 1189732.8186035156,
+        "share_pct": 1.3544317151679368,
+        "verified": true
        },
        {
         "year": 2021,
-        "hours": 0,
-        "kwh": 0.0,
-        "share_pct": 0.0,
-        "verified": false
+        "hours": 642,
+        "kwh": 1173774.7192382812,
+        "share_pct": 1.3399254785825128,
+        "verified": true
        },
        {
         "year": 2022,
-        "hours": 0,
-        "kwh": 0.0,
-        "share_pct": 0.0,
-        "verified": false
+        "hours": 642,
+        "kwh": 1170100.5554199219,
+        "share_pct": 1.3357312276483126,
+        "verified": true
        },
        {
         "year": 2023,
-        "hours": 0,
-        "kwh": 0.0,
-        "share_pct": 0.0,
-        "verified": false
+        "hours": 650,
+        "kwh": 1202213.8977050781,
+        "share_pct": 1.372390294183879,
+        "verified": true
        },
        {
         "year": 2024,
-        "hours": 0,
-        "kwh": 0.0,
-        "share_pct": 0.0,
-        "verified": false
+        "hours": 652,
+        "kwh": 1201523.7426757812,
+        "share_pct": 1.3678548983103156,
+        "verified": true
        },
        {
         "year": 2025,
@@ -494,25 +494,25 @@
        }
       ],
       "hours": {
-       "median": 0.0,
-       "min": 0.0,
-       "max": 646.0,
-       "p10": 0.0,
-       "p90": 0.0
+       "median": 647.0,
+       "min": 642.0,
+       "max": 652.0,
+       "p10": 642.0,
+       "p90": 650.0
       },
       "kwh": {
-       "median": 0.0,
-       "min": 0.0,
-       "max": 1186157.2265625,
-       "p10": 0.0,
-       "p90": 0.0
+       "median": 1189732.8186035156,
+       "min": 1170100.5554199219,
+       "max": 1202213.8977050781,
+       "p10": 1173774.7192382812,
+       "p90": 1202213.8977050781
       },
       "share_pct": {
-       "median": 0.0,
-       "min": 0.0,
-       "max": 1.354060760916096,
-       "p10": 0.0,
-       "p90": 0.0
+       "median": 1.3544317151679368,
+       "min": 1.3357312276483126,
+       "max": 1.372390294183879,
+       "p10": 1.3399254785825128,
+       "p90": 1.372390294183879
       },
       "reference_year": 2025,
       "foresight": "perfect"
@@ -533,7 +533,7 @@
      },
      "fuse_carries": 1.0
     },
-    "seconds": 26.04543719999856
+    "seconds": 14.904199299999163
    }
   },
   {
@@ -580,7 +580,7 @@
        2024,
        2025
       ],
-      "seconds_states": 4.1315503000005265,
+      "seconds_states": 1.5645157999970252,
       "consumption": {
        "room_kw": 136.73,
        "room_with_household_kw": 136.73,
@@ -614,73 +614,73 @@
         "years": [
          {
           "year": 2015,
-          "hours": 2616,
-          "kwh": 1375341.8972788523,
-          "share_pct": 7.8501249844683345,
-          "verified": false
+          "hours": 4828,
+          "kwh": 3489187.7658121204,
+          "share_pct": 19.915455284315755,
+          "verified": true
          },
          {
           "year": 2016,
-          "hours": 2621,
-          "kwh": 1377804.6564141382,
-          "share_pct": 7.842694993249875,
-          "verified": false
+          "hours": 4839,
+          "kwh": 3496187.8314684746,
+          "share_pct": 19.900887018832393,
+          "verified": true
          },
          {
           "year": 2017,
-          "hours": 2619,
-          "kwh": 1381941.7334955402,
-          "share_pct": 7.887795282508792,
-          "verified": false
+          "hours": 4829,
+          "kwh": 3493820.982557634,
+          "share_pct": 19.941900585374626,
+          "verified": true
          },
          {
           "year": 2018,
-          "hours": 2619,
-          "kwh": 1381032.5795882521,
-          "share_pct": 7.88260604787815,
-          "verified": false
+          "hours": 4833,
+          "kwh": 3493968.0509289717,
+          "share_pct": 19.942740016717874,
+          "verified": true
          },
          {
           "year": 2019,
-          "hours": 2618,
-          "kwh": 1380323.3351297565,
-          "share_pct": 7.878557848914134,
-          "verified": false
+          "hours": 4834,
+          "kwh": 3493465.521729988,
+          "share_pct": 19.939871699372077,
+          "verified": true
          },
          {
           "year": 2020,
-          "hours": 2623,
-          "kwh": 1381004.6197980857,
-          "share_pct": 7.860909721072892,
-          "verified": false
+          "hours": 4841,
+          "kwh": 3498829.238626392,
+          "share_pct": 19.915922351015436,
+          "verified": true
          },
          {
           "year": 2021,
-          "hours": 2615,
-          "kwh": 1374632.652820357,
-          "share_pct": 7.846076785504319,
-          "verified": false
+          "hours": 4829,
+          "kwh": 3488685.2366131367,
+          "share_pct": 19.912586966969958,
+          "verified": true
          },
          {
           "year": 2022,
-          "hours": 2615,
-          "kwh": 1373723.4989130688,
-          "share_pct": 7.84088755087368,
-          "verified": false
+          "hours": 4833,
+          "kwh": 3488832.3049844746,
+          "share_pct": 19.913426398313213,
+          "verified": true
          },
          {
           "year": 2023,
-          "hours": 2619,
-          "kwh": 1381941.7334955402,
-          "share_pct": 7.887795282508792,
-          "verified": false
+          "hours": 4829,
+          "kwh": 3493820.982557634,
+          "share_pct": 19.941900585374626,
+          "verified": true
          },
          {
           "year": 2024,
-          "hours": 2625,
-          "kwh": 1384868.4100811018,
-          "share_pct": 7.882903062847802,
-          "verified": false
+          "hours": 4844,
+          "kwh": 3501973.8599500377,
+          "share_pct": 19.933822062557137,
+          "verified": true
          },
          {
           "year": 2025,
@@ -691,25 +691,25 @@
          }
         ],
         "hours": {
-         "median": 2619.0,
-         "min": 2615.0,
-         "max": 4831.0,
-         "p10": 2615.0,
-         "p90": 2625.0
+         "median": 4833.0,
+         "min": 4828.0,
+         "max": 4844.0,
+         "p10": 4829.0,
+         "p90": 4841.0
         },
         "kwh": {
-         "median": 1381004.6197980857,
-         "min": 1373723.4989130688,
-         "max": 3491326.643771054,
-         "p10": 1374632.652820357,
-         "p90": 1384868.4100811018
+         "median": 3493820.982557634,
+         "min": 3488685.2366131367,
+         "max": 3501973.8599500377,
+         "p10": 3488832.3049844746,
+         "p90": 3498829.238626392
         },
         "share_pct": {
-         "median": 7.878557848914134,
-         "min": 7.84088755087368,
-         "max": 19.927663491843916,
-         "p10": 7.842694993249875,
-         "p90": 7.887795282508792
+         "median": 19.927663491843916,
+         "min": 19.900887018832393,
+         "max": 19.942740016717874,
+         "p10": 19.912586966969958,
+         "p90": 19.941900585374626
         },
         "reference_year": 2025,
         "foresight": "perfect"
@@ -750,73 +750,73 @@
       "years": [
        {
         "year": 2015,
-        "hours": 2616,
-        "kwh": 1375341.8972788523,
-        "share_pct": 7.8501249844683345,
-        "verified": false
+        "hours": 4828,
+        "kwh": 3489187.7658121204,
+        "share_pct": 19.915455284315755,
+        "verified": true
        },
        {
         "year": 2016,
-        "hours": 2621,
-        "kwh": 1377804.6564141382,
-        "share_pct": 7.842694993249875,
-        "verified": false
+        "hours": 4839,
+        "kwh": 3496187.8314684746,
+        "share_pct": 19.900887018832393,
+        "verified": true
        },
        {
         "year": 2017,
-        "hours": 2619,
-        "kwh": 1381941.7334955402,
-        "share_pct": 7.887795282508792,
-        "verified": false
+        "hours": 4829,
+        "kwh": 3493820.982557634,
+        "share_pct": 19.941900585374626,
+        "verified": true
        },
        {
         "year": 2018,
-        "hours": 2619,
-        "kwh": 1381032.5795882521,
-        "share_pct": 7.88260604787815,
-        "verified": false
+        "hours": 4833,
+        "kwh": 3493968.0509289717,
+        "share_pct": 19.942740016717874,
+        "verified": true
        },
        {
         "year": 2019,
-        "hours": 2618,
-        "kwh": 1380323.3351297565,
-        "share_pct": 7.878557848914134,
-        "verified": false
+        "hours": 4834,
+        "kwh": 3493465.521729988,
+        "share_pct": 19.939871699372077,
+        "verified": true
        },
        {
         "year": 2020,
-        "hours": 2623,
-        "kwh": 1381004.6197980857,
-        "share_pct": 7.860909721072892,
-        "verified": false
+        "hours": 4841,
+        "kwh": 3498829.238626392,
+        "share_pct": 19.915922351015436,
+        "verified": true
        },
        {
         "year": 2021,
-        "hours": 2615,
-        "kwh": 1374632.652820357,
-        "share_pct": 7.846076785504319,
-        "verified": false
+        "hours": 4829,
+        "kwh": 3488685.2366131367,
+        "share_pct": 19.912586966969958,
+        "verified": true
        },
        {
         "year": 2022,
-        "hours": 2615,
-        "kwh": 1373723.4989130688,
-        "share_pct": 7.84088755087368,
-        "verified": false
+        "hours": 4833,
+        "kwh": 3488832.3049844746,
+        "share_pct": 19.913426398313213,
+        "verified": true
        },
        {
         "year": 2023,
-        "hours": 2619,
-        "kwh": 1381941.7334955402,
-        "share_pct": 7.887795282508792,
-        "verified": false
+        "hours": 4829,
+        "kwh": 3493820.982557634,
+        "share_pct": 19.941900585374626,
+        "verified": true
        },
        {
         "year": 2024,
-        "hours": 2625,
-        "kwh": 1384868.4100811018,
-        "share_pct": 7.882903062847802,
-        "verified": false
+        "hours": 4844,
+        "kwh": 3501973.8599500377,
+        "share_pct": 19.933822062557137,
+        "verified": true
        },
        {
         "year": 2025,
@@ -827,25 +827,25 @@
        }
       ],
       "hours": {
-       "median": 2619.0,
-       "min": 2615.0,
-       "max": 4831.0,
-       "p10": 2615.0,
-       "p90": 2625.0
+       "median": 4833.0,
+       "min": 4828.0,
+       "max": 4844.0,
+       "p10": 4829.0,
+       "p90": 4841.0
       },
       "kwh": {
-       "median": 1381004.6197980857,
-       "min": 1373723.4989130688,
-       "max": 3491326.643771054,
-       "p10": 1374632.652820357,
-       "p90": 1384868.4100811018
+       "median": 3493820.982557634,
+       "min": 3488685.2366131367,
+       "max": 3501973.8599500377,
+       "p10": 3488832.3049844746,
+       "p90": 3498829.238626392
       },
       "share_pct": {
-       "median": 7.878557848914134,
-       "min": 7.84088755087368,
-       "max": 19.927663491843916,
-       "p10": 7.842694993249875,
-       "p90": 7.887795282508792
+       "median": 19.927663491843916,
+       "min": 19.900887018832393,
+       "max": 19.942740016717874,
+       "p10": 19.912586966969958,
+       "p90": 19.941900585374626
       },
       "reference_year": 2025,
       "foresight": "perfect"
@@ -866,7 +866,7 @@
      },
      "fuse_carries": 1.0
     },
-    "seconds": 9.611103299997922
+    "seconds": 20.828014399994572
    }
   },
   {
@@ -913,7 +913,7 @@
        2024,
        2025
       ],
-      "seconds_states": 5.6365126999990025,
+      "seconds_states": 2.246543000001111,
       "production": {
        "room_kw": 4094.13,
        "binding": {
@@ -947,70 +947,70 @@
           "hours": 69,
           "kwh": 13617.830578542726,
           "share_pct": 0.2519628183284977,
-          "verified": false
+          "verified": true
          },
          {
           "year": 2016,
           "hours": 61,
           "kwh": 14421.416468115858,
           "share_pct": 0.28072484032198214,
-          "verified": false
+          "verified": true
          },
          {
           "year": 2017,
           "hours": 125,
           "kwh": 35795.65785291036,
           "share_pct": 0.5931936312132805,
-          "verified": false
+          "verified": true
          },
          {
           "year": 2018,
           "hours": 163,
           "kwh": 51576.28633542418,
           "share_pct": 0.8007053935767934,
-          "verified": false
+          "verified": true
          },
          {
           "year": 2019,
           "hours": 105,
           "kwh": 30582.402655985046,
           "share_pct": 0.5014077989976782,
-          "verified": false
+          "verified": true
          },
          {
           "year": 2020,
           "hours": 131,
           "kwh": 43777.42613034134,
           "share_pct": 0.7411006733763775,
-          "verified": false
+          "verified": true
          },
          {
           "year": 2021,
           "hours": 87,
           "kwh": 26892.21687792635,
           "share_pct": 0.47660744964355606,
-          "verified": false
+          "verified": true
          },
          {
           "year": 2022,
           "hours": 154,
           "kwh": 48295.3178855457,
           "share_pct": 0.7799523933357779,
-          "verified": false
+          "verified": true
          },
          {
           "year": 2023,
           "hours": 128,
           "kwh": 37126.41613874331,
           "share_pct": 0.6454653652657188,
-          "verified": false
+          "verified": true
          },
          {
           "year": 2024,
           "hours": 133,
           "kwh": 40393.80214513347,
           "share_pct": 0.6926669457000718,
-          "verified": false
+          "verified": true
          },
          {
           "year": 2025,
@@ -1090,7 +1090,7 @@
        2024,
        2025
       ],
-      "seconds_states": 6.908189599998877,
+      "seconds_states": 2.979116400005296,
       "production": {
        "room_kw": 2276.71,
        "binding": {
@@ -1124,70 +1124,70 @@
           "hours": 633,
           "kwh": 457779.1684398262,
           "share_pct": 8.470022356858975,
-          "verified": false
+          "verified": true
          },
          {
           "year": 2016,
           "hours": 607,
           "kwh": 437647.14714167954,
           "share_pct": 8.519164935729112,
-          "verified": false
+          "verified": true
          },
          {
           "year": 2017,
           "hours": 799,
           "kwh": 672240.2803479881,
           "share_pct": 11.140140365238043,
-          "verified": false
+          "verified": true
          },
          {
           "year": 2018,
           "hours": 964,
           "kwh": 813481.1966695706,
           "share_pct": 12.629036094428074,
-          "verified": false
+          "verified": true
          },
          {
           "year": 2019,
           "hours": 838,
           "kwh": 666812.6705726736,
           "share_pct": 10.932596671902624,
-          "verified": false
+          "verified": true
          },
          {
           "year": 2020,
           "hours": 820,
           "kwh": 661540.1091480772,
           "share_pct": 11.199101082265926,
-          "verified": false
+          "verified": true
          },
          {
           "year": 2021,
           "hours": 743,
           "kwh": 555666.6696682296,
           "share_pct": 9.848011991152909,
-          "verified": false
+          "verified": true
          },
          {
           "year": 2022,
           "hours": 862,
           "kwh": 724932.8877804124,
           "share_pct": 11.707411102917122,
-          "verified": false
+          "verified": true
          },
          {
           "year": 2023,
           "hours": 789,
           "kwh": 651809.0548890556,
           "share_pct": 11.332097558924474,
-          "verified": false
+          "verified": true
          },
          {
           "year": 2024,
           "hours": 757,
           "kwh": 650592.7295127475,
           "share_pct": 11.15626791523907,
-          "verified": false
+          "verified": true
          },
          {
           "year": 2025,
@@ -1257,70 +1257,70 @@
         "hours": 633,
         "kwh": 457779.1684398262,
         "share_pct": 8.470022356858975,
-        "verified": false
+        "verified": true
        },
        {
         "year": 2016,
         "hours": 607,
         "kwh": 437647.14714167954,
         "share_pct": 8.519164935729112,
-        "verified": false
+        "verified": true
        },
        {
         "year": 2017,
         "hours": 799,
         "kwh": 672240.2803479881,
         "share_pct": 11.140140365238043,
-        "verified": false
+        "verified": true
        },
        {
         "year": 2018,
         "hours": 964,
         "kwh": 813481.1966695706,
         "share_pct": 12.629036094428074,
-        "verified": false
+        "verified": true
        },
        {
         "year": 2019,
         "hours": 838,
         "kwh": 666812.6705726736,
         "share_pct": 10.932596671902624,
-        "verified": false
+        "verified": true
        },
        {
         "year": 2020,
         "hours": 820,
         "kwh": 661540.1091480772,
         "share_pct": 11.199101082265926,
-        "verified": false
+        "verified": true
        },
        {
         "year": 2021,
         "hours": 743,
         "kwh": 555666.6696682296,
         "share_pct": 9.848011991152909,
-        "verified": false
+        "verified": true
        },
        {
         "year": 2022,
         "hours": 862,
         "kwh": 724932.8877804124,
         "share_pct": 11.707411102917122,
-        "verified": false
+        "verified": true
        },
        {
         "year": 2023,
         "hours": 789,
         "kwh": 651809.0548890556,
         "share_pct": 11.332097558924474,
-        "verified": false
+        "verified": true
        },
        {
         "year": 2024,
         "hours": 757,
         "kwh": 650592.7295127475,
         "share_pct": 11.15626791523907,
-        "verified": false
+        "verified": true
        },
        {
         "year": 2025,
@@ -1407,9 +1407,9 @@
      },
      "fuse_carries": 1.0
     },
-    "seconds": 21.40563000000111
+    "seconds": 10.394982899997558
    }
   }
  ],
- "seconds": 75.6812738999979
+ "seconds": 54.68178199999966
 }

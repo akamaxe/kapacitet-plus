@@ -144,7 +144,13 @@ def test_every_figure_holds_in_every_hour_and_a_little_more_does_not(tiny_band):
         if asked > part["room_with_household_kw" if part is cons else "room_kw"] + 1e-6:
             cond = part["conditional"]
             assert [r["year"] for r in cond["years"]] == list(YEARS)
-            assert cond["hours"]["max"] > 0 and sum(r["verified"] for r in cond["years"]) == (out["reference_year"] in YEARS)
+            # every year verified with the nonlinear power flow, as an approval is
+            assert cond["hours"]["max"] > 0 and all(r["verified"] for r in cond["years"])
+            # the year whose hour binds the firm figure holds a larger connection back in some hour:
+            # a linear room left unverified said none (the first medium-voltage case)
+            by_year = {r["year"]: r["hours"] for r in cond["years"]}
+            if part.get("binding") and part["binding"].get("year") in by_year:
+                assert by_year[part["binding"]["year"]] > 0, (part["binding"], by_year)
         else:
             assert "conditional" not in part
 
