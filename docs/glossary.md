@@ -5,6 +5,13 @@ string uses, so a screen, its printed record and the data labels say the same th
 reference. **The Swedish has not yet been reviewed by a native speaker:** it follows this list, and a
 Swedish-speaking DSO engineer should check it before it is shown to one.
 
+The Swedish of the capacity report (`src/kapacitet/report/words.py`) was read through on 10 December
+2026 by a reviewer who is not a native speaker: its terms were brought into line with this list (a
+feeder is an *utgående ledning* everywhere, an adoption order an *anslutningsordning*), its grammar
+corrected, and a false friend removed (*inmatning*, which means feed-in, had named the transformer's
+forward direction). The interface's charging timers became *timrar*. A native speaker's review is
+still to be done, and the report and the manual still say so.
+
 | English | Swedish | Note |
 |---|---|---|
 | hosting capacity | acceptansgräns | the term of the Swedish research literature on solar in distribution grids |
@@ -31,7 +38,10 @@ Swedish-speaking DSO engineer should check it before it is shown to one.
 | neighbourhood | området | |
 | secondary substation | nätstation | |
 | transformer | transformator | |
-| feeder | utgående ledning | |
+| feeder | utgående ledning | not *utledning* |
+| backfeed (through the transformer, towards the MV network) | bakmatning | the forward direction is *matning från mellanspänningsnätet*; *inmatning* is feed-in |
+| screen (linear, before the power flow) | sållning | the hours near a limit that the nonlinear power flow then solves |
+| (charging) timer | timer, plural timrar | |
 | cable cabinet | kabelskåp | |
 | service connection | servisledning | |
 | main fuse | huvudsäkring | |

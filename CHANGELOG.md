@@ -488,6 +488,13 @@ Changes before 12 November 2026 are only in that history.
 
 ### Fixed
 
+- **The report's Swedish, read through.** A feeder is an *utgående ledning* everywhere, as the
+  glossary says (the report alone said *utledning*), an adoption order an *anslutningsordning*; the
+  grammar is corrected (*Kund längst bort*, *skiljer dem åt*), and *inmatning*, which means feed-in,
+  no longer names the transformer's forward direction. What the report says it does not cover is up to
+  date (the inverters' power factor and brief overloads are options of the study now). The reviewer
+  is not a native speaker, so the report and the glossary still say a native speaker's review is to
+  be done (phase 3 of the report, review of 8 December).
 - **The audit trail names the limit that bound, and never writes a load past it as the limit.** A
   curtailment bound by a feeder's head section cited the cable's rating, although the section's
   fuse was its limit; each event now carries the section's own limit (`rating_pct`), the element
