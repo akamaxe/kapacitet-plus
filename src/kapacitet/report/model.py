@@ -14,6 +14,7 @@ The blocks: `H` a heading, `P` a paragraph, `T` a table, `K` the row of key figu
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -100,6 +101,9 @@ class Report:
     # the DSO's own name and logo (its portal settings): its report carries them, with "computed with
     # Kapacitet+" in the foot; None for Kapacitet+'s own look (phase 3 of the report)
     brand: dict | None = None
+    # the note in a few words, for a foot of one line that the whole note does not fit (the PDF's):
+    # each sentence of the note is also in the body in full
+    note_short: str = ""
 
     @property
     def title(self) -> str:
@@ -293,6 +297,8 @@ def project(data_dir: Path | None = None, lang: str = "sv") -> Report:
         method=METHOD_VERSION, version=__version__, fingerprint=fp,
         footer=w("doc.footer", number=num, name=name, method=METHOD_VERSION, version=__version__),
         note=" ".join(x for x in (w("doc.synthetic") if synthetic else "", NOT_REVIEWED_SV if lang == "sv" else "") if x),
+        note_short=" · ".join(x for x in (w("doc.synthetic.short") if synthetic else "",
+                                          w("doc.notReviewed.short") if lang == "sv" else "") if x),
         brand=_brand(),
     )
     b = out.blocks
@@ -872,6 +878,7 @@ def study_run(study, run: str, lang: str = "sv") -> Report:
                   method=study.config.dso.method_version, version=__version__, fingerprint=digest,
                   footer=w("run.footer", version=__version__, method=study.config.dso.method_version),
                   note=NOT_REVIEWED_SV if lang == "sv" else "", blocks=blocks,
+                  note_short=w("doc.notReviewed.short") if lang == "sv" else "",
                   heading=w("run.title", run=run, name=name), brand=_brand())
 
 
@@ -921,6 +928,19 @@ def request_record(rec: dict, lang: str = "sv") -> Report:
     static = res.get("static") or {}
     per_year = res.get("per_year") or []
     held = held_hours(per_year)
+
+    def situation_words(name: str) -> str:
+        """A baseline's name in words, as the screen gives it; "existing_mv098" is "existing" at one end of
+        the MV band (engine/request.band_name). A name there is no word for is an en dash, never the code."""
+        return code(lang, "base", re.sub(r"_mv\d{3}$", "", name)) if name else "–"
+
+    situation = str(res.get("baseline") or req.get("baseline") or "")
+    if situation == "queue":
+        queued = res.get("queue") or {}
+        situation_text = w("rec.base.queue", base=situation_words(str(queued.get("baseline") or "")),
+                           n=n(queued.get("approved") or 0))
+    else:
+        situation_text = situation_words(situation)
     rows = [[w("rec.static"), ", ".join(f"{w('rec.part.' + k)}: {yes(p.get('approved'))}" for k, p in static.items()) or "–"],
             [w("rec.hourly"), w("rec.hourly.fits", n=n(len(per_year))) if held == 0 else w("rec.hourly.over", h=n(held), n=n(len(per_year)))]]
     if "fuse" in res:
@@ -931,7 +951,7 @@ def request_record(rec: dict, lang: str = "sv") -> Report:
                     T([w("t.measure"), w("t.value")],
                       [[w("rec.house"), str(cust.get("address") or cust.get("cid", "–"))],
                        [w("rec.asked"), ", ".join(asked) or "–"],
-                       [w("rec.situation"), str(res.get("baseline") or req.get("baseline") or "–")],
+                       [w("rec.situation"), situation_text],
                        [w("rec.fuseNow"), f"{n(cust.get('fuse_a'))} A"],
                        [w("rec.feeder"), n((cust.get("feeder") or 0) + 1) if cust.get("feeder") is not None else "–"],
                        [w("rec.distance"), f"{n(cust.get('dist_m'))} m"]], widths=[0.35, 0.65], small=True),
@@ -962,4 +982,5 @@ def request_record(rec: dict, lang: str = "sv") -> Report:
                   status=w("rec.status.sealed") if seal else w("doc.draft"), computed=stamp, computed_epoch=epoch,
                   method="", version=__version__, fingerprint=str(seal.get("digest", "")),
                   footer=f"Kapacitet+ {__version__} · {jid}", note=NOT_REVIEWED_SV if lang == "sv" else "", blocks=blocks,
+                  note_short=w("doc.notReviewed.short") if lang == "sv" else "",
                   heading=w("rec.title", house=str(cust.get("address") or cust.get("cid", "–"))), brand=_brand())

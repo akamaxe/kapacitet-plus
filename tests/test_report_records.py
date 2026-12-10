@@ -189,3 +189,33 @@ def test_a_report_carries_pdf_a_2b_metadata_and_its_output_intent():
     assert icc == pdfa.srgb_profile() and icc[8:10] == b"\x04\x20" and icc[36:40] == b"acsp"
     # done once: a file that has them already is left as it is
     assert pdfa.make(data, "en") == data
+
+
+def _cells(rep) -> list[str]:
+    from kapacitet.report import model
+
+    return [str(c) for b in rep.blocks if isinstance(b, model.T) for row in b.rows for c in row]
+
+
+def test_the_record_names_the_grid_it_met_in_words_never_by_its_code():
+    """The situation an assessment met is named as the screen names it, the queue with what it holds; a
+    band end ("existing_mv098") is its baseline, and a name there is no word for is an en dash."""
+    import copy
+
+    from kapacitet.report import model
+
+    def situation(baseline, lang="sv", queue=None):
+        rec = copy.deepcopy(RECORD)
+        rec["result"]["request"]["baseline"] = baseline
+        rec["result"]["baseline"] = baseline
+        if queue is not None:
+            rec["result"]["queue"] = queue
+        cells = _cells(model.request_record(rec, lang))
+        return cells[cells.index(model.words(lang, "rec.situation")) + 1]
+
+    assert situation("existing") == "Som anslutet i dag"
+    assert situation("existing", "en") == "As connected today"
+    assert situation("static_mv098") == "Statisk gräns nådd"
+    assert situation("queue", "en", {"version": 4, "approved": 3, "baseline": "static"}) == \
+        "Static limit reached plus 3 approved in the queue"
+    assert situation("something_new") == "–"

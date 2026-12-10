@@ -502,6 +502,12 @@ Changes before 12 November 2026 are only in that history.
 
 ### Fixed
 
+- **What the report PDFs showed when opened.** Opened in Chrome 158 and Edge 158, a request's record
+  named the grid it met by its code ("existing"); it is now named as the screen names it ("As connected
+  today", the queue with what it holds), and a name there is no word for is an en dash. The project's
+  PDF cut its foot with an ellipsis where the status, the synthetic-data note and the language note did
+  not fit one line; the foot now takes a short form of the note, whole (each sentence stays in the body).
+  A run of 200 stations runs its table over pages with the header on each (`tests/test_report_paging.py`).
 - **The report PDFs are PDF/A-2b, checked by veraPDF.** veraPDF 1.30.4 refused every report on one
   rule (6.1.7.1-2): ReportLab writes a stream's data and `endstream` back to back, and PDF/A asks for
   an end of line between them, outside the stream's length. ReportLab's stream formatting is wrapped

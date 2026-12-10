@@ -60,6 +60,7 @@ W: dict[str, dict[str, str]] = {
     "rec.house": {"sv": "Hus", "en": "House"},
     "rec.asked": {"sv": "Ansökan", "en": "Asked for"},
     "rec.situation": {"sv": "Nätläget den möter", "en": "The grid it meets"},
+    "rec.base.queue": {"sv": "{base} plus {n} godkända i kön", "en": "{base} plus {n} approved in the queue"},
     "rec.fuseNow": {"sv": "Husets huvudsäkring", "en": "The house's main fuse"},
     "rec.feeder": {"sv": "Utgående ledning", "en": "Feeder"},
     "rec.distance": {"sv": "Avstånd från nätstationen", "en": "Distance from the substation"},
@@ -92,6 +93,10 @@ W: dict[str, dict[str, str]] = {
     "rec.unsealed": {"sv": "Bedömningen är inte förseglad.", "en": "The assessment is not sealed."},
     "doc.synthetic": {"sv": "Kabelnätets data och hushållens last är syntetiska i det här projektet.",
                       "en": "The cable network and the household load of this project are synthetic."},
+    "doc.synthetic.short": {"sv": "Syntetiskt nät och syntetisk last", "en": "Synthetic network and load"},
+    # the language note (language.NOT_REVIEWED_SV) in a few words, for the PDF's foot; the body has it whole
+    "doc.notReviewed.short": {"sv": "Svenskan är inte granskad av någon med svenska som modersmål",
+                              "en": "The Swedish has not been read by a native speaker"},
     "doc.reference": {"sv": "Väder och priser från referensplatsen.", "en": "Weather and prices from the reference site."},
     "doc.site": {"sv": "Väder från SMHI STRÅNG vid {lat}, {lon} och temperatur från station {station}; priser för elområde {zone}.",
                  "en": "Weather from SMHI STRÅNG at {lat}, {lon} and temperature from station {station}; prices of bidding zone {zone}."},
@@ -448,6 +453,10 @@ W: dict[str, dict[str, str]] = {
 
 # ---- a study's run: the codes of its stations' table, in words
 W.update({
+    # the grid state an assessment met (engine/request.BASELINES), named as the screen names it
+    "base.static": {"sv": "Statisk gräns nådd", "en": "Static limit reached"},
+    "base.doe": {"sv": "Med dynamiska gränser", "en": "With envelopes"},
+    "base.existing": {"sv": "Som anslutet i dag", "en": "As connected today"},
     "limit.voltage": {"sv": "spänningen", "en": "the voltage"},
     "limit.cable": {"sv": "en kabel", "en": "a cable"},
     "limit.transformer": {"sv": "transformatorn", "en": "the transformer"},

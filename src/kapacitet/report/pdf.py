@@ -306,7 +306,10 @@ def render(report: Report) -> bytes:
         elif isinstance(b, Break):
             story.append(PageBreak())
 
-    footer_note = " · ".join(x for x in (report.status, report.note) if x)
+    # the foot's note on one line: the whole note where it fits, else the note in a few words (each of
+    # its sentences is in the body in full); cut with an ellipsis only where neither fits
+    footer_notes = [" · ".join(x for x in (report.status, note) if x) for note in (report.note, report.note_short)]
+    footer_note = footer_notes[0]
 
     class Numbered(rl_canvas.Canvas):
         """Keeps every page until the last is known, so each foot can say "page n of N"."""
@@ -363,7 +366,8 @@ def render(report: Report) -> bytes:
             if footer_note:
                 self.setFillColor(fig.AMBER)
                 self.setFont("Familjen", 6.2)
-                note = footer_note
+                note = next((x for x in footer_notes if x and self.stringWidth(x, "Familjen", 6.2) <= width),
+                            footer_notes[-1] or footer_note)
                 while self.stringWidth(note, "Familjen", 6.2) > width and len(note) > 20:
                     note = note[:-2].rstrip() + "…" if not note.endswith("…") else note[:-3].rstrip() + "…"
                 self.drawCentredString(W / 2, 7.0 * mm, note)
