@@ -447,6 +447,36 @@ def test_where_a_network_came_from_is_kept_and_a_templates_facts_are_the_catalog
     assert len(list(ds.DATASETS.iterdir())) == before                      # nothing written for either
 
 
+def test_a_network_from_the_editor_says_which_project_it_was_changed_from(api, monkeypatch):
+    """A network drawn or changed in the network editor is a project of its own: its record keeps the
+    project it started from and whether that one was made up, and its tables come back as the editor
+    reads them (GET /network/tables) once it is the network in use."""
+    from kapacitet.importer import templates
+
+    c, ds, _ = api
+    files = templates.files("dickert-short")
+    made = c.post("/api/v1/datasets", json={"name": "Short feeders, edited", "files": files, "origin": {
+        "kind": "edit", "name": "  Dickert LV network,\nshort feeders ", "synthetic": True, "template": "ignored"}})
+    assert made.status_code == 200, made.text
+    rec = made.json()
+    assert rec["origin"] == {"kind": "edit", "name": "Dickert LV network, short feeders", "synthetic": True}
+    assert ds.is_synthetic(rec["origin"]) and not ds.is_synthetic({"kind": "edit", "name": "x", "synthetic": False})
+    drawn = c.post("/api/v1/datasets", json={"name": "New network", "files": files, "origin": {"kind": "edit"}}).json()
+    assert drawn["origin"] == {"kind": "edit"}                 # drawn from nothing: no project to name
+    # the editor's tables of that project, while it is the one in use
+    monkeypatch.setenv("KAPACITET_DATASET", rec["id"])
+    got = c.get("/api/v1/network/tables")
+    assert got.status_code == 200, got.text
+    doc = got.json()
+    assert doc["name"] == "Short feeders, edited" and doc["origin"]["kind"] == "edit" and doc["synthetic"] is True
+    assert doc["medium_voltage"] is False
+    assert len(doc["tables"]["customers"]["rows"]) == 12
+    assert doc["tables"]["buses"]["columns"][0] == "bus_id"
+    assert all(isinstance(v, str) for row in doc["tables"]["lines"]["rows"] for v in row.values())
+    monkeypatch.setenv("KAPACITET_DATASET", "no-such-net")
+    assert c.get("/api/v1/network/tables").status_code == 404
+
+
 def test_a_project_file_holds_the_tables_and_what_the_network_is(api):
     import io
     import zipfile

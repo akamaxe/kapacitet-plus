@@ -19,6 +19,9 @@ export const KEYS: [string, string][] = [
   ["T", "keys.tree"],
   ["O", "keys.output"],
   ["V", "keys.netview"],
+  // the network editor's own (screens/NetworkEditor.tsx listens for them while it is on show)
+  ["Ctrl + Z / Y", "keys.undo"],
+  ["Del", "keys.remove"],
   ["F", "keys.fullscreen"],
   ["?", "keys.help"],
   ["Esc", "keys.close"],

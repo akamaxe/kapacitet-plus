@@ -52,6 +52,27 @@ def test_the_example_makes_a_medium_voltage_project_with_its_own_limits(api):
     assert all(o.source == templates.MV_LIMITS_SOURCE for o in study.assumptions.values())
 
 
+def test_the_network_editor_reads_a_medium_voltage_project_as_the_contracts_tables(api, monkeypatch):
+    """The medium-voltage example is built from pandapower and has no files of its own: the network
+    editor still gets it as the contract's tables (GET /network/tables), its connection points with a
+    peak and no fuse, so what it draws is checked as a medium-voltage network."""
+    c, ds = api
+    rec = ds.create_mv("Matarledning 20 kV", templates.MV_TEMPLATE)
+    monkeypatch.setenv("KAPACITET_DATASET", rec["id"])
+    got = c.get("/api/v1/network/tables")
+    assert got.status_code == 200, got.text
+    doc = got.json()
+    assert doc["medium_voltage"] is True and doc["synthetic"] is True and doc["name"] == "Matarledning 20 kV"
+    tables = doc["tables"]
+    assert float(tables["transformer"]["rows"][0]["vn_lv_kv"]) == 20.0
+    assert "peak_kw" in tables["customers"]["columns"] and "fuse_a" not in tables["customers"]["columns"]
+    assert all(float(row["peak_kw"]) > 0 for row in tables["customers"]["rows"])
+    # written back as files they are the template's own, which the check reads as medium voltage
+    files = c.get(f"/api/v1/templates/{templates.MV_TEMPLATE}").json()["files"]
+    assert {name: len(t["rows"]) for name, t in tables.items()} == {
+        name: len(text.strip().splitlines()) - 1 for name, text in files.items()}
+
+
 def test_a_medium_voltage_build_has_two_steps_and_no_envelope_part(api):
     c, ds = api
     rec = ds.create_mv("MT", templates.MV_TEMPLATE)

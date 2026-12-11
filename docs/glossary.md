@@ -70,6 +70,10 @@ Excel as it is.
 | DSO | nätbolag | |
 | settings (of the DSO) | inställningar | changed in Operation › Settings; every change is sealed |
 | single-line diagram | enlinjeschema | the network drawn by how it is connected; "Schema" on the switch beside "Karta" |
+| network editor | nätredigerare | where a network is changed on its single-line diagram and saved as a project of its own |
+| bus, busbar | nod, skena | a bus of the tables is a *nod*; the bar it is drawn as, and the transformer's own, a *skena* |
+| service point, service cable | servispunkt, servisledning | the end of a customer's own cable and the cable itself |
+| connection point (medium voltage) | anslutningspunkt | a customer of a medium-voltage network, with a peak and no main fuse |
 | time-stamping authority (TSA) | tidsstämplingstjänst | issues the RFC 3161 time stamps of the seals and of a report's signature (PAdES B-T) |
 | revocation status (of a certificate) | spärrstatus | an OCSP answer or a CRL (*spärrlista*); a report's signature holds them at PAdES B-LT |
 | screen (of the interface) | vy | as in "Gå till en vy" |

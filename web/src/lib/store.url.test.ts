@@ -182,6 +182,17 @@ describe("the portal's address", () => {
   });
 });
 
+describe("the network editor's address", () => {
+  it("is #/edit, read and written as the view it is", () => {
+    expect(parseHash("#/edit")).toMatchObject({ edit: true });
+    expect(parseHash("#/edit").start).toBeUndefined();
+    expect(parseHash("#/edit?cid=3").edit).toBe(true);        // nothing of a screen's is read into it
+    expect(parseHash("#/twin").edit).toBeUndefined();
+    const base: LinkedView = { screen: "twin", hourTouched: true, hour: 4000, scenario: "doe", selectedCid: 3, job: null };
+    expect(hashFor({ ...base, view: "edit" })).toBe("#/edit");
+  });
+});
+
 describe("a study's address", () => {
   const base: LinkedView = { screen: "twin", hourTouched: false, hour: 4000, scenario: "doe", selectedCid: null, job: null };
 

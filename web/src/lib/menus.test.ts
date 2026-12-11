@@ -141,6 +141,44 @@ describe("the docks", () => {
   });
 });
 
+describe("the network editor's two entries", () => {
+  const withEditor = (): MenuActions => ({ ...actions(), editNetwork: vi.fn(), drawNetwork: vi.fn() });
+  const fileOf = (s: MenuState, a: MenuActions = withEditor()) => buildMenus(t, s, a).find((m) => m.id === "file")!.items;
+
+  it("are in File where the frame has the editor: a new network with what is made, the open one's with what is its own", () => {
+    const got = fileOf(work).map((i) => i.id);
+    expect(got.slice(0, 3)).toEqual(["file.new", "file.newStudy", "file.draw"]);
+    expect(got.indexOf("file.edit")).toBe(got.indexOf("file.export") + 1);
+    expect(fileOf(work).find((i) => i.id === "file.edit")!.label).toBe("Edit network…");
+    expect(fileOf(work).find((i) => i.id === "file.draw")!.label).toBe("Draw a new network…");
+    // a frame without the editor lists neither, and its report keeps the rule above it
+    const plain = fileOf(work, actions());
+    expect(plain.some((i) => i.id === "file.edit" || i.id === "file.draw")).toBe(false);
+    expect(plain.find((i) => i.id === "file.report")!.sep).toBe(true);
+    expect(fileOf(work).find((i) => i.id === "file.report")!.sep).toBe(false);
+  });
+
+  it("do what they say, and are disabled where they cannot: no network to edit, no right to make a project", () => {
+    const a = withEditor();
+    const items = fileOf(work, a);
+    items.find((i) => i.id === "file.edit")!.run();
+    items.find((i) => i.id === "file.draw")!.run();
+    expect(a.editNetwork).toHaveBeenCalledTimes(1);
+    expect(a.drawNetwork).toHaveBeenCalledTimes(1);
+    const off = (s: MenuState, id: string) => !!fileOf(s).find((i) => i.id === id)!.disabled;
+    expect(off({ ...work, ready: false, hasNetwork: false }, "file.edit")).toBe(true);
+    expect(off({ ...work, ready: false, hasNetwork: true }, "file.edit")).toBe(false);     // a network is enough: no results needed
+    expect(off({ ...start, ready: false, hasNetwork: false }, "file.draw")).toBe(false);   // a new one needs no project at all
+    expect(off({ ...work, canProjects: false }, "file.draw")).toBe(true);
+    // while the editor is the view, the entry of what it has in hand is the current one
+    const editing = fileOf({ ...work, view: "edit", editing: "new" });
+    expect([editing.find((i) => i.id === "file.draw")!.current, editing.find((i) => i.id === "file.edit")!.current]).toEqual([true, false]);
+    // and the search lists both as actions
+    const found = menuActions(buildMenus(t, work, withEditor())).map((f) => f.id);
+    expect(found).toEqual(expect.arrayContaining(["file.edit", "file.draw"]));
+  });
+});
+
 describe("the actions the search lists", () => {
   it("are the menus' own, without the screens, the choices and what is disabled", () => {
     const found = menuActions(buildMenus(t, work, actions()));

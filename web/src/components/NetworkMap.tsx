@@ -248,7 +248,7 @@ export function NetworkMap() {
             <span className="net-src"><Mark kind="synthetic" />{t("net.srcSyn")}</span>
           </>
         ) : (
-          <span className="net-src"><Mark kind={kind === "example" ? "synthetic" : "real"} />{t(`net.src.${kind}`)}</span>
+          <span className="net-src"><Mark kind={kind === "imported" ? "real" : "synthetic"} />{t(`net.src.${kind}`)}</span>
         )}
       </div>
     </figure>

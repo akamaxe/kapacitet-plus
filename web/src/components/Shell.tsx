@@ -194,7 +194,8 @@ export function StatusBar({ onKeys }: { onKeys: () => void }) {
   const dataset = meta.data?.dataset;
   const borrowed = ((dataset?.shared_from_reference ?? []) as string[]).some((x) => x === "weather" || x === "prices");
   const cables = ((dataset?.assumptions ?? []) as { code: string; count: number }[]).find((a) => a.code === "cable_default");
-  const example = !!dataset?.imported && !!dataset?.synthetic;
+  // a network that is nobody's export as it stood: an example, or one drawn or changed in the editor
+  const example = !!dataset?.imported && (!!dataset?.synthetic || dataset?.origin?.kind === "edit");
   // a site of its own: its weather and its zone's prices are real, that place's (task 2.3)
   const ownSite = dataset?.site as { zone: string } | undefined;
   // asked again every half minute, so the bar says when the server has gone
@@ -214,11 +215,13 @@ export function StatusBar({ onKeys }: { onKeys: () => void }) {
         </span>
       )}
       <OutputLast />
-      {/* what is real and what synthetic in the open project: not what a study shows */}
-      {view !== "study" && <span className="sb-legend">
+      {/* what is real and what synthetic in the open project: not what a study shows, nor a drawing
+          in the network editor, which is tables and no data of anyone's yet */}
+      {view !== "study" && view !== "edit" && <span className="sb-legend">
         {!(example && borrowed) && <span><Mark kind="real" />{ownSite
           ? t(example ? "tb.real.siteOnExample" : "tb.real.site", { zone: ownSite.zone }) : pt("tb.real")}</span>}
-        <span><Mark kind="synthetic" />{cables ? t("tb.synthetic.withCables", { n: f(cables.count) }) : pt("tb.synthetic")}</span>
+        <span><Mark kind="synthetic" />{cables && dataset?.origin?.kind !== "edit"
+          ? t("tb.synthetic.withCables", { n: f(cables.count) }) : pt("tb.synthetic")}</span>
         {borrowed && <span><Mark kind="reference" />{t("tb.borrowed")}</span>}
       </span>}
       <div className="sb-lang" role="group" aria-label={t("shell.language")}>

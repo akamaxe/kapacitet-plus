@@ -1462,7 +1462,12 @@ main:focus { outline: none; }
 /* what the pointer meets: a cable's line widened to 14 px on screen, a house's own way and no more */
 .sld-hit { fill: none; stroke: transparent; stroke-width: 14px; vector-effect: non-scaling-stroke; pointer-events: stroke; }
 .sld-area { fill: transparent; stroke: none; pointer-events: fill; }
-.sld-house, .sld-cable { cursor: pointer; }
+.sld-house, .sld-cable, .sld.is-editable [data-pick] { cursor: pointer; }
+/* the network editor's pick, in the selection's blue: a cable, a bar, a customer's mark, the transformer */
+.sld .is-picked > .sld-wire, .sld g.is-picked > .sld-wire { stroke: var(--accent); stroke-width: 3px; }
+.sld .is-picked > .sld-bar { stroke: var(--accent); }
+.sld .is-picked > .sld-mark { stroke: var(--accent); stroke-width: 2.5px; }
+.sld .sld-trafo.is-picked .sld-winding { stroke: var(--accent); stroke-width: 3px; }
 /* the words stand in groups that scale back by the view's inverse (Diagram's Words), so they read at
    caption size whatever the scale */
 .sld-inv { transform: scale(var(--sld-inv, 1)); }
@@ -1488,6 +1493,25 @@ main:focus { outline: none; }
 /* a medium-voltage project's drawing stands in its capacity screen, over the table of the same buses */
 .mv-net { min-height: 0; margin-bottom: var(--space-5); }
 .mv-net .net-map { height: 380px; background: var(--bg-base); }
+
+/* ---------------------------------------------------------------- the network editor
+   The diagram under a bar of named actions, and the data of what is picked in the panel beside it.
+   Every action carries its word: a row of bare icons would have to be learned. */
+.map-col.editor-col { grid-template-rows: auto minmax(240px, 1fr); overflow: hidden; }
+.editor-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--border); background: var(--bg-surface); }
+.editor-bar .icon-btn { min-height: 36px; color: var(--text-primary); }
+.editor-bar .icon-btn:disabled { color: var(--text-muted); }
+.editor-gap { width: 1px; align-self: stretch; margin: var(--space-1) var(--space-1); background: var(--border); }
+/* the panel's title is the editor's; what is picked and the network are the two sections under it */
+.panel h2.inspector-title { font-size: var(--text-h3); line-height: var(--lh-h3); }
+/* one row of the picked thing's data: its name, the field, the unit */
+.ed-fields { display: grid; gap: var(--space-2); }
+.ed-field { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); align-items: center; column-gap: var(--space-3); row-gap: var(--space-1); font-size: var(--text-small); color: var(--text-secondary); }
+.ed-input { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.ed-input input, .ed-input select { flex: 1; min-width: 0; min-height: 36px; padding: 0 var(--space-2); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--bg-elevated); color: var(--text-primary); font: inherit; font-variant-numeric: tabular-nums; }
+.ed-input input[aria-invalid="true"] { border-color: var(--danger); }
+.ed-unit { flex: none; min-width: 2.6em; color: var(--text-muted); }
+.ed-bad { grid-column: 1 / -1; color: var(--danger); }
 .timeline-buttons { display: flex; gap: var(--space-1); }
 .timeline-buttons .play-button { color: var(--accent); }
 .timeline-tools { display: flex; gap: var(--space-2); flex-wrap: wrap; align-items: center; }

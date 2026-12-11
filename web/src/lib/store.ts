@@ -6,7 +6,10 @@ export type Screen = "national" | "twin" | "compare" | "request" | "operation" |
 export type NetView = "map" | "diagram";
 export const SCREENS: Screen[] = ["national", "twin", "compare", "request", "operation", "report", "scenarios", "method"];
 /** The start window (the projects) or the workbench of the project that is open. */
-export type View = "start" | "work" | "study";
+/** "edit": the network editor (screens/NetworkEditor.tsx), `#/edit` */
+export type View = "start" | "work" | "study" | "edit";
+/** A network drawn or changed in the editor, on its way to the new-project steps as their source. */
+export interface NetworkDraft { files: Record<string, string>; name: string; from: string; synthetic: boolean }
 /** The screen a project opens on the first time; afterwards it opens where it was left. */
 export const OPENING: Screen = "compare";
 export type Scenario = "static" | "uncontrolled" | "doe" | "hourly";
@@ -53,6 +56,8 @@ export interface UrlView {
   screen: Screen;
   /** the link is to the start window: nothing named, `start`, or a screen that does not exist */
   start?: boolean;
+  /** the link is to the network editor */
+  edit?: boolean;
   /** a screen name in the link that does not exist (the start window shows instead) */
   notFound?: string;
   hour?: number;
@@ -81,6 +86,7 @@ export const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 export function parseHash(hash: string = window.location.hash): UrlView {
   const raw = hash.replace(/^#\/?/, "");
   const [path, search] = raw.split("?");
+  if (path === "edit") return { screen: OPENING, edit: true };
   if (path === "study") {
     const id = new URLSearchParams(search ?? "").get("id");
     return id && STUDY_ID.test(id) ? { screen: OPENING, study: id } : { screen: OPENING, start: true };
@@ -135,6 +141,7 @@ export const DEFAULT_BASIS: Basis = "dayahead";
 export function hashFor(st: LinkedView): string {
   // the start window is the same place on every project, so it carries nothing else
   if (st.view === "start") return "#/start";
+  if (st.view === "edit") return "#/edit";
   // a study is read from its folder, whatever project is open: its id is all the link needs
   if (st.view === "study" && st.study) return `#/study?id=${encodeURIComponent(st.study)}`;
   const q = new URLSearchParams();
@@ -220,7 +227,7 @@ interface State {
   /** a link named a screen that does not exist; App says so once */
   notFound: string | null;
   /** what the start window was asked to begin on arriving: a new project, from the file given or from nothing */
-  startIntent: { file: File | null; study?: boolean } | null;
+  startIntent: { file: File | null; study?: boolean; draft?: NetworkDraft } | null;
   /** the study of many stations on screen in the study view (its folder's name) */
   study: string | null;
   /** open a study: the study view, with its id in the address */
@@ -279,7 +286,7 @@ function storedScreen(): Screen {
 }
 
 export const useStore = create<State>((set) => ({
-  view: initial.study ? "study" : initial.start ? "start" : "work",
+  view: initial.study ? "study" : initial.edit ? "edit" : initial.start ? "start" : "work",
   study: initial.study ?? null,
   screen: initial.start ? storedScreen() : initial.screen,
   // an unknown stored language would leave every lookup empty, so it falls back to English
@@ -424,7 +431,7 @@ function onHashChange() {
   written = window.location.hash;
   useStore.setState({
     // the start window keeps the screen the project was on, for when it is opened again
-    ...(v.study ? { view: "study" as const, study: v.study }
+    ...(v.edit ? { view: "edit" as const } : v.study ? { view: "study" as const, study: v.study }
       : v.start ? { view: "start" as const } : { view: "work" as const, screen: v.screen }),
     ...(v.hour !== undefined ? { hour: v.hour, hourTouched: true } : {}),
     ...(v.scenario ? { scenario: v.scenario } : {}),

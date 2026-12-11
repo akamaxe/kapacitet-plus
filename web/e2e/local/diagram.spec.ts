@@ -19,7 +19,8 @@ test("the neighbourhood draws the network as a single-line diagram, with the map
   await expect(diagram).toBeVisible();
   await expect(diagram.locator(".sld-house")).toHaveCount(houses);
   await expect(diagram.locator(".sld-bar.is-root")).toHaveCount(1);
-  await expect(diagram.getByText("F1", { exact: true })).toBeVisible();
+  // a feeder's tag; its head fuse's rating is written after it once the view is near (and is in the text before)
+  await expect(diagram.locator(".sld-tag").filter({ hasText: /^F1\b/ }).first()).toBeVisible();
 
   // a house picked in the diagram is the one the panel describes, and the address says it
   // (its own way across is what the pointer meets, over the mark)

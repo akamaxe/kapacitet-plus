@@ -20,6 +20,12 @@ describe("the kind of the open project", () => {
     expect(kindOf({ imported: true, synthetic: false })).toBe("imported");
     expect(kindOf({ imported: true })).toBe("imported");
   });
+
+  it("knows a network drawn or changed in the editor, whatever it started from", () => {
+    expect(kindOf({ imported: true, synthetic: false, origin: { kind: "edit" } })).toBe("drawn");
+    expect(kindOf({ imported: true, synthetic: true, origin: { kind: "edit" } })).toBe("drawn");
+    expect(kindOf({ imported: true, origin: { kind: "csv" } })).toBe("imported");
+  });
 });
 
 describe("the words of the open project", () => {
@@ -32,6 +38,13 @@ describe("the words of the open project", () => {
   it("takes the kind's own words where the dictionary has them", () => {
     expect(variantKey("twin.sub", "example", has)).toBe("twin.sub.onExample");
     expect(variantKey("twin.sub", "imported", has)).toBe("twin.sub.onImported");
+  });
+
+  it("gives a drawn network its own words, else the imported network's, else the sentence's", () => {
+    const more = (k: string) => has(k) || k === "tb.real.onDrawn";
+    expect(variantKey("tb.real", "drawn", more)).toBe("tb.real.onDrawn");
+    expect(variantKey("twin.sub", "drawn", more)).toBe("twin.sub.onImported");
+    expect(variantKey("twin.title", "drawn", more)).toBe("twin.title");
   });
 
   it("keeps a sentence that is true of any network", () => {
@@ -53,9 +66,12 @@ describe("the words of the open project", () => {
         if (ending) bases.add(key.slice(0, -ending.length));
       }
       expect(bases.size, name).toBeGreaterThan(0);
+      // a drawn network's own words are only for the sentences that say what is real: elsewhere it
+      // takes the imported network's (variantKey), so those are the two every sentence must have
+      const required = [VARIANT.example, VARIANT.imported].map((v) => `.${v}`);
       for (const base of bases) {
         expect(dict[base], `${name}: ${base}`).toBeTruthy();
-        for (const ending of endings) expect(dict[`${base}${ending}`], `${name}: ${base}${ending}`).toBeTruthy();
+        for (const ending of required) expect(dict[`${base}${ending}`], `${name}: ${base}${ending}`).toBeTruthy();
       }
     }
   });

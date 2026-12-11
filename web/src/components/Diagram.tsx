@@ -16,6 +16,9 @@ import { useStore, type NetView } from "../lib/store";
  */
 export interface DiagramTip { x: number; y: number; kind: "house" | "cable"; id: number }
 
+/** What a planner points at while editing the network: a house, a cable, a bus's bar or the transformer. */
+export interface DiagramPick { kind: "house" | "cable" | "bus" | "trafo"; id: number }
+
 export interface DiagramHandle {
   /** take the colours again from the colour functions (the hour moved, or the scenario) */
   repaint: () => void;
@@ -38,6 +41,10 @@ interface Props {
   trafoOver?: () => boolean;
   /** words written at a bus's bar once the view is near enough (what a medium-voltage bus takes) */
   busNote?: (bus: number) => string | null;
+  /** the network editor: every mark can be picked (a click on the ground picks nothing), and the one
+      that is picked is drawn in the selection's blue */
+  picked?: DiagramPick | null;
+  onPick?: (pick: DiagramPick | null) => void;
   /**
    * A diagram inside a page that scrolls: the wheel scrolls the page and zooms the drawing only with
    * Ctrl or Cmd held, and one finger pans the page, two the drawing. These are the words shown when a
@@ -62,6 +69,8 @@ function Words({ x, y, lod, children }: { x: number; y: number; lod?: "near" | "
 }
 
 const MIN_K = 0.12;
+/** The corner the zoom buttons take (.sld-tools: 10 px in, three buttons of 40 px), with air around it. */
+const TOOLS = { w: 62, h: 146 };
 const MAX_K = 4;
 /** from this scale the house numbers are written, and from the next the cables and the buses */
 const NEAR = 1.3;
@@ -71,7 +80,7 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 const r2 = (v: number) => Math.round(v * 100) / 100;
 
 export const Diagram = forwardRef<DiagramHandle, Props>(function Diagram(
-  { network, ariaLabel, selectedCid = null, onSelect, onHover, houseColor, cableColor, busColor, trafoOver, busNote, gestureHelp, children }, ref,
+  { network, ariaLabel, selectedCid = null, onSelect, onHover, houseColor, cableColor, busColor, trafoOver, busNote, picked = null, onPick, gestureHelp, children }, ref,
 ) {
   const t = useT();
   const f = useFmt();
@@ -113,11 +122,18 @@ export const Diagram = forwardRef<DiagramHandle, Props>(function Diagram(
     const el = box.current;
     if (!el || !el.clientWidth || !el.clientHeight) return;
     const margin = 16;
-    const w = el.clientWidth - 2 * margin;
     const h = el.clientHeight - 2 * margin;
-    const k = clamp(Math.min(w / layout.width, h / layout.height), MIN_K, 2);
-    // towards the top where there is room to spare: the key lies along the lower edge
-    view.current = { k, x: margin + (w - layout.width * k) / 2, y: margin + Math.max(0, (h - layout.height * k) * 0.3), fitted: true };
+    const frame = (left: number) => {
+      const w = el.clientWidth - 2 * margin - left;
+      const k = clamp(Math.min(w / layout.width, h / layout.height), MIN_K, 2);
+      // towards the top where there is room to spare: the key lies along the lower edge
+      return { k, x: left + margin + (w - layout.width * k) / 2, y: margin + Math.max(0, (h - layout.height * k) * 0.3), fitted: true };
+    };
+    let framed = frame(0);
+    // the zoom buttons stand in the top left corner: a drawing that would begin under them is framed
+    // beside them, so its first feeder is not behind a button
+    if (framed.x < TOOLS.w && framed.y < TOOLS.h) framed = frame(TOOLS.w - margin);
+    view.current = framed;
     apply();
   }, [layout, apply]);
 
@@ -170,9 +186,22 @@ export const Diagram = forwardRef<DiagramHandle, Props>(function Diagram(
       bars: [...root.querySelectorAll<SVGElement>("[data-paint='bar']")],
     };
     last.current = new WeakMap();
-    fit();
+    // framed whole until the reader moves the view; a network that changes under a view they set (the
+    // editor's) keeps it
+    if (view.current.fitted) fit();
+    else apply();
     repaint();
-  }, [layout, fit, repaint]);
+  }, [layout, fit, apply, repaint]);
+
+  // the editor's pick: the mark in the selection's blue
+  useEffect(() => {
+    const root = world.current;
+    if (!root) return;
+    root.querySelector(".is-picked")?.classList.remove("is-picked");
+    if (!picked) return;
+    const id = picked.kind === "trafo" ? "" : `[data-id="${picked.id}"]`;
+    root.querySelector(`[data-pick="${picked.kind}"]${id}`)?.classList.add("is-picked");
+  }, [picked, layout]);
 
   // the colour functions changed (another scenario, another way to colour): everything again
   useEffect(() => {
@@ -215,11 +244,14 @@ export const Diagram = forwardRef<DiagramHandle, Props>(function Diagram(
   onHoverRef.current = onHover;
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
+  const onPickRef = useRef(onPick);
+  onPickRef.current = onPick;
+  const pickable = !!onPick;
   useEffect(() => {
     const el = box.current;
     if (!el) return;
     const pointers = new Map<number, { x: number; y: number }>();
-    let drag: { sx: number; sy: number; ox: number; oy: number; moved: boolean; cid: number | null } | null = null;
+    let drag: { sx: number; sy: number; ox: number; oy: number; moved: boolean; cid: number | null; pick: DiagramPick | null } | null = null;
     let pinch: { d: number; k: number; mx: number; my: number } | null = null;
     let hintTimer = 0;
     let frame = 0;
@@ -245,8 +277,10 @@ export const Diagram = forwardRef<DiagramHandle, Props>(function Diagram(
       pointers.set(e.pointerId, at(e));
       if (pointers.size === 1) {
         const house = (e.target as Element).closest?.(".sld-house") as SVGElement | null;
+        const mark = (e.target as Element).closest?.("[data-pick]") as SVGElement | null;
         const p = at(e);
-        drag = { sx: p.x, sy: p.y, ox: view.current.x, oy: view.current.y, moved: false, cid: house ? Number(house.dataset.cid) : null };
+        drag = { sx: p.x, sy: p.y, ox: view.current.x, oy: view.current.y, moved: false, cid: house ? Number(house.dataset.cid) : null,
+          pick: mark ? { kind: mark.dataset.pick as DiagramPick["kind"], id: Number(mark.dataset.id ?? 0) } : null };
       } else if (pointers.size === 2) {
         const [a, b] = [...pointers.values()];
         pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, k: view.current.k, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
@@ -292,7 +326,8 @@ export const Diagram = forwardRef<DiagramHandle, Props>(function Diagram(
       if (!pointers.delete(e.pointerId)) return;
       if (pointers.size < 2) pinch = null;
       if (drag && pointers.size === 0) {
-        if (!drag.moved && drag.cid != null) onSelectRef.current?.(drag.cid);
+        if (!drag.moved && onPickRef.current) onPickRef.current(drag.pick);
+        else if (!drag.moved && drag.cid != null) onSelectRef.current?.(drag.cid);
         // a touch has no hover: a tap on a cable shows its card, a tap on empty ground hides it
         if (!drag.moved && e.pointerType !== "mouse") {
           hover = { x: drag.sx, y: drag.sy, target: document.elementFromPoint(e.clientX, e.clientY) };
@@ -373,7 +408,7 @@ export const Diagram = forwardRef<DiagramHandle, Props>(function Diagram(
           const mid = fuse != null ? (e.y1 + 32 + e.y2) / 2 : (e.y1 + e.y2) / 2;
           const to = layout.nodes.find((n) => n.bus === e.to);
           return (
-            <g key={`e${e.line}`} className="sld-cable" data-tip="cable" data-line={e.line}>
+            <g key={`e${e.line}`} className="sld-cable" data-tip="cable" data-line={e.line} data-pick="cable" data-id={e.line}>
               <line className="sld-wire" data-paint="wire" data-line={e.line} x1={e.x} y1={e.y1} x2={e.x} y2={e.y2} />
               {fuse != null && <rect className="sld-fuse" x={e.x - 4} y={e.y1 + 12} width={8} height={16} />}
               <line className="sld-hit" x1={e.x} y1={e.y1 + 3} x2={e.x} y2={e.y2 - 3} />
@@ -404,26 +439,28 @@ export const Diagram = forwardRef<DiagramHandle, Props>(function Diagram(
         {layout.nodes.map((n) => {
           const note = busNote?.(n.bus);
           return (
-            <g key={`n${n.bus}`}>
+            <g key={`n${n.bus}`} data-pick="bus" data-id={n.bus}>
               <line className={`sld-bar${n.root ? " is-root" : ""}`} data-paint="bar" data-bus={n.bus} x1={n.x} y1={n.y} x2={n.x2} y2={n.y} />
+
               {note && <Words x={n.x2} y={n.y} lod="near"><text className="sld-text sld-name" x={8} y={4}>{note}</text></Words>}
             </g>
           );
         })}
         {layout.leaves.map((l) => {
           const h = houses.get(l.cid);
-          const label = shortLabel(h?.address);
+          // the editor names a customer by its identifier; a screen, by its house number
+          const label = (h?.label as string | undefined) ?? shortLabel(h?.address);
           return (
             <g key={`h${l.cid}`} className="sld-house" data-cid={l.cid}>
               {l.line != null ? (
-                <g data-tip="cable" data-line={l.line}>
+                <g data-tip="cable" data-line={l.line} data-pick="cable" data-id={l.line}>
                   <line className="sld-wire" data-paint="wire" data-line={l.line} x1={l.x} y1={l.y0} x2={l.x} y2={l.y - half} />
                   <line className="sld-hit" x1={l.x} y1={l.y0 + 3} x2={l.x} y2={l.y - half} />
                 </g>
               ) : (
                 <line className="sld-wire sld-tie" x1={l.x} y1={l.y0} x2={l.x} y2={l.y - half} />
               )}
-              <g data-tip="house" data-cid={l.cid}>
+              <g data-tip="house" data-cid={l.cid} data-pick="house" data-id={l.cid}>
                 <rect className="sld-mark" data-paint="house" data-cid={l.cid} data-bus={l.bus} x={l.x - half} y={l.y - half} width={SLD.leaf} height={SLD.leaf} />
                 <rect className="sld-ring" x={l.x - half - 3} y={l.y - half - 3} width={SLD.leaf + 6} height={SLD.leaf + 6} />
                 {/* seen from afar the mark is a few pixels: a ring of its own size on screen says which one is selected */}
@@ -434,8 +471,14 @@ export const Diagram = forwardRef<DiagramHandle, Props>(function Diagram(
             </g>
           );
         })}
+        {/* the editor picks a bar along its whole length: its hit line lies over the cables that leave it,
+            whose own would otherwise take every click where a cable starts */}
+        {pickable && layout.nodes.map((n) => (
+          <line key={`h${n.bus}`} className="sld-hit" data-pick="bus" data-id={n.bus} x1={n.x} y1={n.y} x2={n.x2} y2={n.y} />
+        ))}
         {tr && (
-          <g className="sld-trafo" ref={trafo}>
+          <g className="sld-trafo" ref={trafo} data-pick="trafo">
+            {pickable && <rect className="sld-area" x={tr.x - 22} y={tr.yGrid - 6} width={44} height={tr.yBar - tr.yGrid} />}
             <line className="sld-bar" x1={tr.x - 20} y1={tr.yGrid} x2={tr.x + 20} y2={tr.yGrid} />
             <line className="sld-wire" x1={tr.x} y1={tr.yGrid} x2={tr.x} y2={tr.yHv - 12} />
             <circle className="sld-winding" cx={tr.x} cy={tr.yHv} r={12} />
@@ -448,11 +491,11 @@ export const Diagram = forwardRef<DiagramHandle, Props>(function Diagram(
         )}
       </>
     );
-  }, [layout, cables, houses, substation, busNote, t, f, half]);
+  }, [layout, cables, houses, substation, busNote, pickable, t, f, half]);
 
   const lost = layout.unreached.lines.length;
   return (
-    <div className={`map sld${cooperative ? " is-cooperative" : ""}`} ref={box} role="application" aria-label={ariaLabel} tabIndex={0} onKeyDown={onKeyDown}>
+    <div className={`map sld${cooperative ? " is-cooperative" : ""}${pickable ? " is-editable" : ""}`} ref={box} role="application" aria-label={ariaLabel} tabIndex={0} onKeyDown={onKeyDown}>
       <svg className="sld-svg" ref={svg} data-lod="far" aria-hidden="true">
         <g ref={world}>{drawing}</g>
       </svg>

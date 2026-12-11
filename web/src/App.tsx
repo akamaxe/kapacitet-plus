@@ -4,6 +4,7 @@ import { menuOpen } from "./components/Menu";
 import type { FrameDialog } from "./components/FrameDialogs";
 import { useT } from "./lib/i18n";
 import { MANUAL } from "./lib/links";
+import { useEditor } from "./lib/editor";
 import { log, useLog } from "./lib/log";
 import { responseRefusal } from "./lib/errors";
 import { TREE_BESIDE, TREE_RAIL, useMedia } from "./lib/media";
@@ -43,6 +44,7 @@ const Scenarios = lazy(() => import("./screens/Scenarios"));
 const Method = lazy(() => import("./screens/Method"));
 const Start = lazy(() => import("./screens/Start"));
 const Study = lazy(() => import("./screens/Study"));
+const NetworkEditor = lazy(() => import("./screens/NetworkEditor"));
 const FrameDialogs = lazy(() => import("./components/FrameDialogs"));
 
 /**
@@ -153,7 +155,7 @@ function Main() {
   // heading, so a screen reader announces where it has arrived (not on the first load, and not
   // while the tour holds the focus on its own card)
   const firstScreen = useRef(true);
-  const place = view === "start" ? t("start.title") : view === "study" ? t("study.place")
+  const place = view === "start" ? t("start.title") : view === "study" ? t("study.place") : view === "edit" ? t("ed.place")
     : screenLabel(t, screen, features, envView);
   // The document is named for the screen and, inside a project, for the project. Installed with a
   // window of its own, that window already carries the program's name before the title.
@@ -229,6 +231,8 @@ function Main() {
   const railFits = useMedia(TREE_RAIL);
   const [drawer, setDrawer] = useState(false);
   const hasTree = view === "work" && ready;
+  // what the network editor has in hand, for the File menu's two entries
+  const editing = useEditor((s) => s.target);
   const dock: "tree" | "rail" | null = !hasTree ? null : beside && treeOpen ? "tree" : railFits ? "rail" : null;
   useEffect(() => {
     if (!hasTree || beside) setDrawer(false);
@@ -262,7 +266,7 @@ function Main() {
     };
     return buildMenus(t, { view, screen, ready, hasNetwork, canProjects, theme, lang, treeOpen: treeShown, outputOpen,
       screens: shown, label: (s) => screenLabel(t, s, features, envView), envelopes: features.envelopes,
-      basemap: { on: !!bm.styles, offered: bm.offered !== "off" }, netView }, {
+      basemap: { on: !!bm.styles, offered: bm.offered !== "off" }, netView, editing }, {
       toggleBasemap: () => st().setBasemapOff(!st().basemapOff),
       netView: (v) => st().setNetView(v),
       screen: (s) => st().setScreen(s),
@@ -293,6 +297,15 @@ function Main() {
       newStudy: () => {
         useStore.setState({ startIntent: { file: null, study: true } });
         if (st().view !== "start") st().setView("start");
+      },
+      // the network editor: neither drawing loses the other (lib/editor.ts)
+      editNetwork: () => {
+        useEditor.getState().setTarget("project");
+        if (st().view !== "edit") st().setView("edit");
+      },
+      drawNetwork: () => {
+        useEditor.getState().setTarget("new");
+        if (st().view !== "edit") st().setView("edit");
       },
       // The picker opens in the click itself: a browser shows it only from a press of the
       // reader's. Its input is made for the occasion and never joins the page, where it would be
@@ -345,7 +358,7 @@ function Main() {
       about: () => openDialog("about"),
     });
   }, [t, view, screen, ready, hasNetwork, canProjects, theme, lang, treeShown, outputOpen, shown.join(), features.envelopes, envView,
-    !!bm.styles, bm.offered, netView]);
+    !!bm.styles, bm.offered, netView, editing]);
   const toggleTreeRef = useRef(toggleTree);
   toggleTreeRef.current = toggleTree;
 
@@ -464,6 +477,12 @@ function Main() {
         <ErrorBoundary where={place} onReset={() => setAttempt((a) => a + 1)} key={`start-${attempt}`}>
           <Suspense fallback={<PageSkeleton blocks={2} />}>
             <Start onKeys={() => setKeys(true)} onAbout={() => openDialog("about")} />
+          </Suspense>
+        </ErrorBoundary>
+        ) : view === "edit" ? (
+        <ErrorBoundary where={place} onReset={() => setAttempt((a) => a + 1)} key={`edit-${attempt}`}>
+          <Suspense fallback={<PageSkeleton blocks={2} />}>
+            <NetworkEditor />
           </Suspense>
         </ErrorBoundary>
         ) : view === "study" && studyId ? (

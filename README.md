@@ -560,6 +560,17 @@ name of the bus it reaches. *View › Network as* and the key **V** do the same,
 A medium-voltage project's capacity screen draws its network the same way, with what each bus takes
 written at its bar.
 
+**The network can be changed on its diagram.** *File › Edit network…* opens the network editor on the
+open project's network: pick a bus, a cable, a customer or the transformer on the single-line diagram
+and set its data beside it, add a cabinet, a feeder or a customer on a service cable from the bus that
+is picked, put a cabinet into a cable, or remove a bus with everything beyond it. Every change can be
+undone (Ctrl+Z). *File › Draw a new network…* starts from a transformer and its busbar instead. The
+editor computes nothing and never changes the open project: *Save as a new project…* hands the network
+to the same steps as any export (the check, the site, the build), so a variant is a project of its own
+that can be compared with the one it came from. Its tables are the contract's four files
+(`GET /api/v1/network/tables` gives the open network as those tables); a bus added in the editor has
+no coordinates, so the map leaves it out and the diagram shows it.
+
 **0** is the start window, **1**–**8** jump straight to a screen, Ctrl + arrow keys or
 PageUp/PageDown step through them, **V** goes between the map and the single-line diagram, **F**
 toggles full screen and **?** lists every key.

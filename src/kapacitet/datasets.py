@@ -45,7 +45,8 @@ from .paths import DATASETS, HOME, RAW, ROOT, inside
 REFERENCE = "reference"
 RESTART = 75                       # the exit code that asks the supervisor for a restart
 PROJECT_SCHEMA = "kapacitet.project/1"
-ORIGIN_KINDS = ("csv", "template", "project_file", "station")
+# "edit": a network drawn or changed in the network editor, from the project its `name` says
+ORIGIN_KINDS = ("csv", "template", "project_file", "station", "edit")
 STEPS = ("import", "households", "site", "profiles", "meters", "compute")
 # a medium-voltage project (importer/templates.MV_TEMPLATE): its network and its load in one step, built
 # by grid/mv_example.py with the reference network's weather and household pool, then its studies
@@ -417,7 +418,7 @@ def clean_origin(origin: dict | None) -> dict:
     name = " ".join(str(origin.get("name") or "").split())[:120]
     if name:
         out["name"] = name
-    if kind in ("project_file", "station") and origin.get("synthetic") is not None:
+    if kind in ("project_file", "station", "edit") and origin.get("synthetic") is not None:
         out["synthetic"] = bool(origin.get("synthetic"))
     if kind == "station":
         # a secondary substation of a study, opened as a project of its own (api/studies.py)

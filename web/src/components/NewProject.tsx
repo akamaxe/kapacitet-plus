@@ -23,10 +23,13 @@ import { refusalOf, refusalText, responseRefusal } from "../lib/errors";
 import { useFmt } from "../lib/format";
 import { useT } from "../lib/i18n";
 import type { RawNet } from "../lib/projects";
+import { useEditor } from "../lib/editor";
+import { useStore, type NetworkDraft } from "../lib/store";
 
 /** Where the network of a new project comes from, as POST /datasets takes it. */
 export interface OriginIn {
-  kind: "csv" | "template" | "project_file";
+  /** "edit": a network drawn or changed in the network editor, from the project `name` says */
+  kind: "csv" | "template" | "project_file" | "edit";
   template?: string;
   name?: string;
   synthetic?: boolean;
@@ -143,8 +146,8 @@ interface Template {
   kv?: number;
 }
 
-type Source = "csv" | "template" | "file";
-const SOURCES: Source[] = ["csv", "template", "file"];
+type Source = "csv" | "template" | "file" | "draw";
+const SOURCES: Source[] = ["csv", "template", "file", "draw"];
 const STEPS = ["source", "check", "build"] as const;
 
 interface Draft {
@@ -169,12 +172,14 @@ function sent(d: Draft): Files {
   return table === undefined ? d.files : { ...d.files, cable_types: table };
 }
 
-export default function NewProject({ onDone, onCancel, initialFile }: {
+export default function NewProject({ onDone, onCancel, initialFile, initialDraft }: {
   /** the project was made and its build started */
   onDone: (rec: RawNet) => void;
   onCancel: () => void;
   /** a project file chosen from the start column: the steps open on it */
   initialFile?: File | null;
+  /** a network from the editor: the steps open on its check, as on any export's */
+  initialDraft?: NetworkDraft;
 }) {
   const t = useT();
   const f = useFmt();
@@ -287,6 +292,17 @@ export default function NewProject({ onDone, onCancel, initialFile }: {
     }
   };
 
+  // a network from the editor is checked as it arrives: its tables are the contract's already
+  const drafted = useRef(false);
+  useEffect(() => {
+    if (!initialDraft || drafted.current) return;
+    drafted.current = true;
+    void check({ files: initialDraft.files, decoded: {}, options: {}, name: initialDraft.name, cables: {},
+      origin: { kind: "edit", name: initialDraft.from, synthetic: initialDraft.synthetic },
+      label: initialDraft.from ? t("new.from.edit", { name: initialDraft.from }) : t("new.from.draw") });
+    // once, for the draft it was opened with
+  }, [initialDraft]);
+
   // a project file chosen in the start column is read as soon as the contract's table names are in
   const opened = useRef(false);
   useEffect(() => {
@@ -379,6 +395,19 @@ export default function NewProject({ onDone, onCancel, initialFile }: {
                     onChange={(e) => { const file = e.currentTarget.files?.[0]; e.currentTarget.value = ""; void fromFile(file); }} />
                   {t("new.file.choose")}
                 </label>
+              </div>
+            </div>
+          )}
+
+          {source === "draw" && (
+            <div className="stack">
+              <p className="caption">{t("new.draw.lead")}</p>
+              <div className="answer-actions">
+                {/* the editor's own screen: what it saves comes back to these steps as their network */}
+                <button type="button" className="btn" disabled={!role.ok} title={role.reason} onClick={() => {
+                  useEditor.getState().setTarget("new");
+                  useStore.getState().setView("edit");
+                }}>{t("new.draw.open")}</button>
               </div>
             </div>
           )}

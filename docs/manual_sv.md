@@ -111,6 +111,15 @@ Inne i ett projekt ramas vyn in av fyra delar:
   automatiskt från nätets egna tabeller och har kartans färger, samma valda hus och samma kort
   under pekaren. Närmare visas husnumren, och sedan varje kabels typ och längd och namnet på den
   nod den når. *Visa › Nätet som* och tangenten V gör samma sak, och valet sparas.
+- **Nätet kan ändras i sitt schema.** *Arkiv › Redigera nätet…* öppnar nätredigeraren med det öppna
+  projektets nät. Klicka på en skena, en kabel, en kund eller transformatorn i enlinjeschemat och ange
+  dess data bredvid; lägg till ett kabelskåp, en utgående ledning eller en kund på en servisledning
+  från den valda noden, infoga ett kabelskåp i en kabel, eller ta bort en nod med allt bortom den.
+  Varje ändring kan ångras (Ctrl+Z). *Arkiv › Rita ett nytt nät…* börjar i stället från en
+  transformator med sin skena. Redigeraren beräknar ingenting och ändrar aldrig det öppna projektet:
+  *Spara som nytt projekt…* lämnar nätet till samma steg som en export (kontrollen, platsen och
+  bygget), så en variant blir ett eget projekt som kan jämföras med det ursprungliga. En nod som
+  läggs till i redigeraren saknar koordinater: kartan ritar den inte, men schemat gör det.
 - **Utdatafönstret** nederst: vad programmet har gjort för dig, med klockslag: en bedömning och
   dess steg, ett projekt som öppnas eller byggs, en fil som förseglas. Det är stängt tills du
   öppnar det med O eller med sista raden i statusraden.

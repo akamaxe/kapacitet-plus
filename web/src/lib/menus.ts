@@ -58,6 +58,8 @@ export interface MenuState {
   basemap?: { on: boolean; offered: boolean };
   /** how the network is drawn where a screen draws it (lib/store.ts) */
   netView?: NetView;
+  /** what the network editor has in hand while it is the view (lib/editor.ts) */
+  editing?: "project" | "new";
 }
 
 /** What the menus do. The frame supplies these; the list only says which is where. */
@@ -66,6 +68,9 @@ export interface MenuActions {
   start: () => void;
   newProject: () => void;
   newStudy: () => void;
+  /** the network editor on the open project's network, or on one drawn from nothing (screens/NetworkEditor.tsx) */
+  editNetwork?: () => void;
+  drawNetwork?: () => void;
   /** the capacity report of the project in view: the PDF, or the same content as DOCX */
   report: (format: "pdf" | "docx") => void;
   importFile: () => void;
@@ -133,10 +138,16 @@ export function buildMenus(t: TFn, s: MenuState, a: MenuActions): Menu[] {
     items: [
       { id: "file.new", label: t("start.new"), run: a.newProject, disabled: !s.canProjects },
       { id: "file.newStudy", label: t("menu.file.newStudy"), run: a.newStudy, disabled: s.canStudies === false },
+      // the network editor on a network drawn from nothing but its transformer (screens/NetworkEditor.tsx)
+      ...(a.drawNetwork ? [{ id: "file.draw", label: t("menu.file.draw"), run: a.drawNetwork, disabled: !s.canProjects,
+        current: s.view === "edit" && s.editing === "new" }] : []),
       { id: "file.open", label: t("menu.file.open"), keys: "0", run: a.start },
       { id: "file.import", label: t("menu.file.import"), run: a.importFile, disabled: !s.canProjects },
       { id: "file.export", label: t("menu.file.export"), run: a.exportProject, disabled: !s.ready },
-      { id: "file.report", label: t("menu.file.reportPdf"), run: () => a.report("pdf"), disabled: !s.ready, sep: true },
+      // the same editor on the open project's network: what it draws is saved as a project of its own
+      ...(a.editNetwork ? [{ id: "file.edit", label: t("menu.file.edit"), run: a.editNetwork, disabled: !(s.hasNetwork ?? s.ready),
+        current: s.view === "edit" && s.editing === "project", sep: true }] : []),
+      { id: "file.report", label: t("menu.file.reportPdf"), run: () => a.report("pdf"), disabled: !s.ready, sep: !a.editNetwork },
       { id: "file.reportDocx", label: t("menu.file.report"), run: () => a.report("docx"), disabled: !s.ready },
       { id: "file.properties", label: t("menu.file.properties"), run: a.properties },
       { id: "file.print", label: t("menu.file.print"), keys: "Ctrl P", run: a.print, disabled: !work || !s.ready, sep: true },

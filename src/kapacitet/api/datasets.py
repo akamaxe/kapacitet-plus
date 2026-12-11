@@ -30,12 +30,15 @@ def refusal(err: ds.DatasetError, status: int = 409) -> HTTPException:
 
 
 class Origin(BaseModel):
-    """Where a new network comes from: an export, an example network or a project file."""
+    """Where a new network comes from: an export, an example network, a project file or the network
+    editor (a network drawn there, or another project's changed there)."""
 
-    kind: Literal["csv", "template", "project_file"]
+    kind: Literal["csv", "template", "project_file", "edit"]
     template: str | None = Field(None, max_length=40, description="with kind template: the example network's id")
-    name: str | None = Field(None, max_length=120, description="the file's or the project's own name")
-    synthetic: bool | None = Field(None, description="with kind project_file: what the file says of itself")
+    name: str | None = Field(None, max_length=120, description="the file's or the project's own name; with kind "
+                                                               "edit, the project the network was changed from")
+    synthetic: bool | None = Field(None, description="with kind project_file: what the file says of itself; with "
+                                                     "kind edit: whether the network it started from was made up")
 
 
 class SiteIn(BaseModel):
@@ -176,6 +179,54 @@ def project_file(ds_id: str) -> Response:
     data = ds.project_archive(name, files, origin, customers)
     return Response(data, media_type="application/zip",
                     headers={"Content-Disposition": f'attachment; filename="kapacitet-project-{ds_id}.zip"'})
+
+
+@router.get("/network/tables")
+def network_tables() -> dict:
+    """The network of the project in use as the contract's tables, for the network editor
+    (web/src/screens/NetworkEditor.tsx): each table's columns and its rows as text, read as the check
+    reads an export (any dialect), a number written with a point and a blank as "". The reference
+    network's are its export (/contract/example); a project's own are the files it was made from."""
+    from ..config import settings
+    from ..importer.contract import BY_NAME
+    from ..importer.validate import medium_voltage, read_files
+    from ..study.csvio import _cell
+
+    ds_id = ds.current()
+    if ds_id == ds.REFERENCE:
+        from . import main
+
+        name, files, origin = settings().site.name, main._example(), {"kind": "reference"}
+    else:
+        try:
+            rec = ds.record(ds_id)
+            files = ds.import_files(ds_id)
+        except ds.DatasetError as err:
+            raise refusal(err, 404) from err
+        name, origin = rec["name"], rec.get("origin") or {"kind": "csv"}
+        if not files and _medium_voltage(origin.get("template")):
+            # the medium-voltage example is built from pandapower, not from files: the same network as tables
+            from ..grid.mv_example import contract_tables
+
+            files = {k: df.to_csv(index=False, lineterminator="\n") for k, df in contract_tables().items()}
+    data = read_files(files)
+    tables = {}
+    for table in BY_NAME:
+        if table not in data:
+            continue
+        df = data[table]
+        tables[table] = {"columns": [str(c) for c in df.columns],
+                         "rows": [{str(c): _cell(None if _blank(v) else v, ".") for c, v in zip(df.columns, row)}
+                                  for row in df.itertuples(index=False, name=None)]}
+    return {"name": name, "origin": origin, "synthetic": ds.is_synthetic(origin) if origin.get("kind") != "reference" else False,
+            "medium_voltage": bool(medium_voltage(data)), "tables": tables}
+
+
+def _blank(value) -> bool:
+    try:
+        return value is None or value != value          # None, or a NaN
+    except (TypeError, ValueError):
+        return False
 
 
 @router.get("/templates")

@@ -235,6 +235,46 @@ def test_the_api_reads_the_tiny_grid(tiny):
                for f in houses for p in f["geometry"]["coordinates"][0])
 
 
+def test_the_network_editor_gets_the_open_network_as_the_contracts_tables(tiny):
+    """What the network editor draws on (GET /network/tables): the open network as the contract's
+    tables, every cell as text and a blank as "". Written back as CSV they pass the same check as any
+    export, so what the editor saves goes in by the one door there is."""
+    from fastapi.testclient import TestClient
+
+    from kapacitet.api import main
+    from kapacitet.importer.validate import read_files, validate
+
+    main._example_files.cache_clear()
+    try:
+        r = TestClient(main.app).get("/api/v1/network/tables")
+        assert r.status_code == 200, r.text
+        doc = r.json()
+        assert doc["origin"] == {"kind": "reference"} and doc["medium_voltage"] is False and doc["name"]
+        tables = doc["tables"]
+        assert {"buses", "lines", "transformer", "customers"} <= set(tables)
+        assert len(tables["customers"]["rows"]) == 20 and len(tables["transformer"]["rows"]) == 1
+        for table in tables.values():
+            assert all(set(row) == set(table["columns"]) and all(isinstance(v, str) for v in row.values())
+                       for row in table["rows"])
+        # one cable into each bus but the transformer's, as the editor's tree needs
+        root = tables["transformer"]["rows"][0]["lv_bus"]
+        into = [row["to_bus"] for row in tables["lines"]["rows"]]
+        assert len(set(into)) == len(into) and root not in into
+        assert set(into) | {root} == {row["bus_id"] for row in tables["buses"]["rows"]}
+        # a number is written with a point and nothing is "nan"
+        assert all("," not in row["length_m"] and float(row["length_m"]) > 0 for row in tables["lines"]["rows"])
+        assert not any(v.lower() == "nan" for t in tables.values() for row in t["rows"] for v in row.values())
+
+        def csv(table):
+            cols = table["columns"]
+            return "\n".join([",".join(cols)] + [",".join(row[c] for c in cols) for row in table["rows"]]) + "\n"
+
+        report = validate(read_files({name: csv(table) for name, table in tables.items()}))
+        assert report.usable, report.to_dict()
+    finally:
+        main._example_files.cache_clear()
+
+
 def test_an_example_network_is_drawn_as_a_schematic(tiny, monkeypatch):
     """An example network's coordinates are a layout around a point, not places: the answer says
     `schematic`, and the map leaves the real streets out."""

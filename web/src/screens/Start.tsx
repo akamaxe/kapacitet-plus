@@ -26,7 +26,7 @@ import {
   assumptionText, buildProgress, enterWhenBack, forgetRecent, isAssumed, lastScreen, projectFileUrl, projectWrite,
   projectsOf, readRecents, sortProjects, touchRecent, useProjects, type Project,
 } from "../lib/projects";
-import { useStore } from "../lib/store";
+import { useStore, type NetworkDraft } from "../lib/store";
 import { useFeatures } from "../lib/features";
 
 const NewProject = lazy(() => import("../components/NewProject"));
@@ -89,7 +89,7 @@ export default function Start({ onKeys, onAbout }: {
   const [toDelete, setToDelete] = useState<Project | null>(null);
   const [error, setError] = useState<string | null>(null);
   // the list, or the steps that make a project (opened on a project file when one was chosen)
-  const [making, setMaking] = useState<{ file: File | null } | null>(null);
+  const [making, setMaking] = useState<{ file: File | null; draft?: NetworkDraft } | null>(null);
   // the search found a project: it is the one picked on arriving
   const pick = useStore((st) => st.startPick);
   useEffect(() => {
@@ -104,7 +104,7 @@ export default function Start({ onKeys, onAbout }: {
     if (!intent) return;
     useStore.setState({ startIntent: null });
     if (intent.study) setMakingStudy(true);
-    else if (role.ok) setMaking({ file: intent.file });
+    else if (role.ok) setMaking({ file: intent.file, draft: intent.draft });
   }, [intent, role.ok]);
   const [makingStudy, setMakingStudy] = useState(false);
   const studies = useApi<{ folder: string; items: StudySummary[] }>("/studies");
@@ -279,8 +279,10 @@ export default function Start({ onKeys, onAbout }: {
         ) : making ? (
           <Suspense fallback={<PageSkeleton blocks={1} />}>
             <NewProject
-              key={making.file ? `file:${making.file.name}:${making.file.size}` : "new"}
+              key={making.draft ? `draft:${making.draft.name}:${making.draft.files.lines?.length ?? 0}`
+                : making.file ? `file:${making.file.name}:${making.file.size}` : "new"}
               initialFile={making.file}
+              initialDraft={making.draft}
               onCancel={() => setMaking(null)}
               onDone={(rec) => { setMaking(null); setSelected(rec.id); void refresh(); }}
             />

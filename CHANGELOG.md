@@ -8,6 +8,17 @@ Changes before 12 November 2026 are only in that history.
 
 ### Added
 
+- **A network editor on the single-line diagram.** *File › Edit network…* opens the open project's
+  network on its diagram, where a bus, a cable, a customer or the transformer is picked and its data
+  set beside it; a cabinet, a feeder or a customer on a service cable is added from the bus that is
+  picked, a cabinet is put into a cable, and a bus is removed with everything beyond it, each change
+  undoable. *File › Draw a new network…* (and "Draw it" among a new project's sources) starts from a
+  transformer and its busbar. The editor computes nothing and never changes the open project: *Save as
+  a new project…* hands its tables to the new-project steps, checked and built like any export, and
+  the project says it was drawn in the editor and from which one (`origin.kind` `edit`; its network is
+  never labelled real or imported). `GET /network/tables` gives the open network as the contract's
+  tables. A bus added in the editor has no coordinates: the map leaves it out, the diagram shows it,
+  and the check counts them.
 - **The network as a single-line diagram, beside the map.** Where a screen draws the network (the
   neighbourhood, the connection request, the capacity screen), *Map | Diagram* goes between the map
   and a single-line diagram of the same network: the transformer over the low-voltage busbar, each

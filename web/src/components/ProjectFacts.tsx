@@ -26,6 +26,8 @@ export function useKind() {
       return t(p.origin.synthetic ? "proj.kind.stationSynthetic" : "proj.kind.station",
         { station: p.origin.station ?? "", name: p.origin.name ?? p.origin.study ?? "" });
     }
+    // drawn or changed in the network editor: from the project its name says, or from nothing
+    if (p.origin.kind === "edit") return p.origin.name ? t("proj.kind.edit", { name: p.origin.name }) : t("proj.kind.drawn");
     return t("proj.kind.csv");
   };
 }
