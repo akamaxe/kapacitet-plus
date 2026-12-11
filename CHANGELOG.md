@@ -8,6 +8,16 @@ Changes before 12 November 2026 are only in that history.
 
 ### Added
 
+- **The network as a single-line diagram, beside the map.** Where a screen draws the network (the
+  neighbourhood, the connection request, the capacity screen), *Map | Diagram* goes between the map
+  and a single-line diagram of the same network: the transformer over the low-voltage busbar, each
+  feeder hanging from it, every cabinet a bar with its outgoing ways, every house on its service
+  cable. It is laid out by rule from the network's tables (`web/src/lib/sld.ts`; `/network` gives the
+  tree as `topology`, the buses' names and the sections' fuses), takes the map's colours for the hour
+  on screen and the map's selection and cards, and writes more as the view comes nearer (house
+  numbers, then each cable's type and length and the bus it reaches). *View › Network as* and the key
+  V do the same; the choice is kept. A medium-voltage project's capacity screen draws its network the
+  same way, with what each bus takes at its bar.
 - **The product's Swedish in one sheet for a native speaker.** `tools/sv_review.py` writes every
   Swedish text a DSO meets (the report, the applicant's portal, the documents sent out, the published
   map, the evidence notes, the screens, the manual and the assumptions' labels: 3,628 texts, about

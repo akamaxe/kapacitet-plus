@@ -7,7 +7,9 @@
  * results/mv_capacity.json and the new point's answer; the limits are the project's own, said beside
  * them.
  */
+import { useCallback, useMemo } from "react";
 import { Chip, Missing } from "../components/bits";
+import { Diagram } from "../components/Diagram";
 import { NewPoint } from "../components/NewPoint";
 import { PageSkeleton } from "../components/Skeleton";
 import { useApi } from "../lib/api";
@@ -45,7 +47,14 @@ export function MvCapacity() {
   const t = useT();
   const f = useFmt();
   const q = useApi<{ data: MvDoc }>("/mv-capacity");
+  const net = useApi<any>("/network");
   const setScreen = useStore((s) => s.setScreen);
+  // the same figures on the network's drawing: what each bus takes, written at its bar
+  const byBus = useMemo(() => new Map((q.data?.data.buses ?? []).map((b) => [b.bus, b])), [q.data]);
+  const busNote = useCallback((bus: number) => {
+    const b = byBus.get(bus);
+    return b ? t("mv.net.note", { gen: f(b.generation_kw / 1000, 2), load: f(b.load_kw / 1000, 2) }) : null;
+  }, [byBus, t, f]);
   if (q.isLoading) return <PageSkeleton blocks={1} />;
   if (!q.data) return <Missing of={[q]} />;
   const d = q.data.data;
@@ -69,6 +78,17 @@ export function MvCapacity() {
               {!d.synthetic && d.load_synthetic && <p className="caption-muted"><Chip kind="synthetic" /> {t("mv.syntheticLoad")}</p>}
             </div>
           </div>
+          {net.data && (
+            <figure className="net-figure mv-net">
+              <figcaption className="net-head">
+                <strong>{t("net.title.diagram")}</strong>
+                <span>{t("mv.net.sub")}</span>
+              </figcaption>
+              <div className="net-map">
+                <Diagram network={net.data} ariaLabel={t("net.title.diagram")} busNote={busNote} gestureHelp={t("sld.gesture")} />
+              </div>
+            </figure>
+          )}
           <div className="table-scroll">
             <table className="data mv-table">
               <caption className="sr-only">{t("mv.title")}</caption>

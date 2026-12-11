@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type MutableRefObject } from "react";
 import type { Map as MLMap, MapMouseEvent } from "maplibre-gl";
 import { MapView, fitTo, housePoints, keepInView } from "../components/MapView";
+import { Diagram, NetSwitch, type DiagramHandle } from "../components/Diagram";
 import { DataTable, type Col } from "../components/DataTable";
 import { YearStrip } from "../components/YearStrip";
 import { SplitSkeleton } from "../components/Skeleton";
@@ -84,6 +85,14 @@ export default function Twin() {
   // as the hourly study's (engine/hourly.py), so the two scenarios are one order seen two ways
   const st = useGridState(!envelopes && scenario === "static" ? "hourly_static" : scenario);
   const mapRef = useRef<MLMap | null>(null);
+  // the network where it is (the map) or by how it is connected (the single-line diagram): the
+  // same houses, cables and hour either way, and the person's choice is kept (View > Network as)
+  const netView = useStore((s) => s.netView);
+  const diagramRef = useRef<DiagramHandle | null>(null);
+  useEffect(() => {
+    // the map is gone while the diagram is on show: nothing may paint it
+    if (netView !== "map") mapRef.current = null;
+  }, [netView]);
   const tipRef = useRef<(tip: Tip | null) => void>(() => {});
   const lastColor = useRef(new Map<string, string>());
   const [colorBy, setColorBy] = useState<ColorBy>("voltage");
@@ -227,6 +236,23 @@ export default function Twin() {
     paint(mapRef.current);
   }, [paint]);
 
+  // the same colours for the diagram's marks: it asks for each when the hour moves (Diagram.repaint)
+  const houseColor = useCallback((cid: number, bus: number) => {
+    const r = rows?.busRow.get(bus);
+    if (!st.data || r === undefined) return null;
+    const h = useStore.getState().hour;
+    return colorBy === "voltage" ? voltageColor(tokens(), st.data.voltage(r, h), V_SPAN) : powerColor(tokens(), st.data.power(cid, h), P_SPAN);
+  }, [st.data, rows, colorBy]);
+  const cableColor = useCallback((line: number) => {
+    const r = rows?.lineRow.get(line);
+    if (!st.data || r === undefined) return null;
+    return loadingColor(tokens(), st.data.loading(r, useStore.getState().hour));
+  }, [st.data, rows]);
+  const trafoOver = useCallback(
+    () => !!st.data && st.data.header.aggregates.trafo_loading[useStore.getState().hour] > 100,
+    [st.data],
+  );
+
   // the hour repaints outside React, at most once per frame
   useEffect(() => {
     let frame = 0;
@@ -235,6 +261,7 @@ export default function Twin() {
       frame = requestAnimationFrame(() => {
         frame = 0;
         paintRef.current(mapRef.current);
+        diagramRef.current?.repaint();
       });
     });
     return () => {
@@ -327,15 +354,28 @@ export default function Twin() {
     <div className="split">
       <div className="map-col" ref={colRef}>
         <div className="map-wrap">
+          {netView === "diagram" ? (
+            <Diagram ref={diagramRef} network={net.data} ariaLabel={t("sld.title", { n: houses.length })}
+              selectedCid={selectedCid} onSelect={select} onHover={(tip) => tipRef.current(tip)}
+              houseColor={houseColor} cableColor={cableColor} trafoOver={trafoOver}>
+              {st.isLoading && <div className="map-loading" role="status">{t("ui.loading")}</div>}
+              {updating && <div className="updating" role="status">{t("twin.updating")}</div>}
+              <NetSwitch />
+              <MapLegend colorBy={colorBy} theme={theme} diagram />
+              <TipLayer register={tipRef} housesById={housesById} cablesById={cablesById} rows={rows} st={st} />
+            </Diagram>
+          ) : (
           <MapView center={center} zoom={16} pitch={50} bearing={-18} setup={setup} onReady={onReady}
             basemap={net.data.drawing?.layout !== "schematic"} ariaLabel={t("twin.title", { n: houses.length })}>
             <Daylight center={center} year={year} />
             {st.isLoading && <div className="map-loading" role="status">{t("ui.loading")}</div>}
             {updating && <div className="updating" role="status">{t("twin.updating")}</div>}
             <div className="map-toolbar"><button className="icon-btn" aria-label={t("twin.resetView")} title={t("twin.resetView")} onClick={() => { if (mapRef.current && net.data.bbox) { mapRef.current.jumpTo({ pitch: 50, bearing: -18 }); fitTo(mapRef.current, net.data.bbox, 60); keepInView(mapRef.current, housePoints(net.data.features)); } }}><Icon name="reset" size={17} /></button></div>
+            <NetSwitch />
             <MapLegend colorBy={colorBy} theme={theme} />
             <TipLayer register={tipRef} housesById={housesById} cablesById={cablesById} rows={rows} st={st} />
           </MapView>
+          )}
         </div>
         <Timeline
           agg={agg}
@@ -745,7 +785,7 @@ function HouseTable({ houses, rows, st, curtailed, selectedCid, select, year }: 
 }
 
 /** The map's key, drawn from the colour functions the map uses so the two always agree. */
-const MapLegend = memo(function MapLegend({ colorBy }: { colorBy: ColorBy; theme: string }) {
+const MapLegend = memo(function MapLegend({ colorBy, diagram = false }: { colorBy: ColorBy; theme: string; diagram?: boolean }) {
   const t = useT();
   const f = useFmt();
   // the voltage limits are model inputs, not constants of this component
@@ -759,7 +799,8 @@ const MapLegend = memo(function MapLegend({ colorBy }: { colorBy: ColorBy; theme
   // power is drawn on the voltage poles (powerColor), so both scales share one bar
   const divGrad = rampCss((x) => voltageColor(tk, 1 + (2 * x - 1) * V_SPAN, V_SPAN));
   // the key lies low along the map's edge and folds away: the map is what the screen is for
-  const [shown, setShown] = usePref("kap.twin.key", "open");
+  // over the diagram it starts folded: the drawing needs the whole box, and it has no ground to spare
+  const [shown, setShown] = usePref(diagram ? "kap.sld.key" : "kap.twin.key", diagram ? "folded" : "open");
   const open = shown === "open";
   const bodyId = useId();
   return (

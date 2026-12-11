@@ -69,6 +69,7 @@ Excel as it is.
 | real, synthetic | verklig, syntetisk | the label on every figure's data |
 | DSO | nätbolag | |
 | settings (of the DSO) | inställningar | changed in Operation › Settings; every change is sealed |
+| single-line diagram | enlinjeschema | the network drawn by how it is connected; "Schema" on the switch beside "Karta" |
 | time-stamping authority (TSA) | tidsstämplingstjänst | issues the RFC 3161 time stamps of the seals and of a report's signature (PAdES B-T) |
 | revocation status (of a certificate) | spärrstatus | an OCSP answer or a CRL (*spärrlista*); a report's signature holds them at PAdES B-LT |
 | screen (of the interface) | vy | as in "Gå till en vy" |

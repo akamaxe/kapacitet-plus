@@ -1,5 +1,5 @@
 import { LANGS, LANG_NAMES, type Lang, type TFn } from "./i18n";
-import { SCREENS, type Screen, type Theme, type View } from "./store";
+import { SCREENS, type NetView, type Screen, type Theme, type View } from "./store";
 
 /**
  * The menus, as data. One list feeds the menu bar, the sheet a narrow window shows in its place
@@ -56,6 +56,8 @@ export interface MenuState {
   envelopes?: boolean;
   /** the maps' background: whether it is drawn, and whether the installation offers one at all */
   basemap?: { on: boolean; offered: boolean };
+  /** how the network is drawn where a screen draws it (lib/store.ts) */
+  netView?: NetView;
 }
 
 /** What the menus do. The frame supplies these; the list only says which is where. */
@@ -74,6 +76,8 @@ export interface MenuActions {
   toggleOutput?: () => void;
   /** the maps' background off or on, for this person (lib/basemap.ts) */
   toggleBasemap?: () => void;
+  /** the network on the map or as a single-line diagram (components/Diagram.tsx) */
+  netView?: (v: NetView) => void;
   fullscreen: () => void;
   theme: (t: Theme) => void;
   lang: (l: Lang) => void;
@@ -150,12 +154,26 @@ export function buildMenus(t: TFn, s: MenuState, a: MenuActions): Menu[] {
   const looks = work ? screens("view") : [];
   const frame: MenuItem[] = [...docks, { id: "view.fullscreen", label: t("shell.fullscreen"), keys: "F", run: a.fullscreen }];
   if (looks.length && frame.length) frame[0] = { ...frame[0], sep: true };
+  // the two ways a screen draws the network; the key V goes from one to the other
+  const drawn: MenuItem[] = a.netView
+    ? (["map", "diagram"] as NetView[]).map((v, i): MenuItem => ({
+        id: `view.net.${v}`,
+        label: t(`menu.view.net.${v}`),
+        ...(v !== (s.netView ?? "map") ? { keys: "V" } : {}),
+        run: () => a.netView!(v),
+        checked: (s.netView ?? "map") === v,
+        radio: true,
+        disabled: !work,
+        ...(i === 0 ? { sep: true, group: t("net.view") } : {}),
+      }))
+    : [];
   const view: Menu = {
     id: "view",
     label: t("menu.view"),
     items: [
       ...looks,
       ...frame,
+      ...drawn,
       ...THEMES.map((th, i): MenuItem => ({
         id: `theme.${th}`,
         label: t(`shell.theme.${th}`),

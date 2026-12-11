@@ -250,6 +250,7 @@ function Main() {
   const toggleOutput = () => useLog.getState().setOpen(!useLog.getState().open);
   // the maps' background, as the installation offers it and this person wants it
   const bm = useBasemap();
+  const netView = useStore((s) => s.netView);
   const menus = useMemo(() => {
     const st = () => useStore.getState();
     // a screen's section: the screen is lazy and its sections come with its data, so the place is
@@ -261,8 +262,9 @@ function Main() {
     };
     return buildMenus(t, { view, screen, ready, hasNetwork, canProjects, theme, lang, treeOpen: treeShown, outputOpen,
       screens: shown, label: (s) => screenLabel(t, s, features, envView), envelopes: features.envelopes,
-      basemap: { on: !!bm.styles, offered: bm.offered !== "off" } }, {
+      basemap: { on: !!bm.styles, offered: bm.offered !== "off" }, netView }, {
       toggleBasemap: () => st().setBasemapOff(!st().basemapOff),
+      netView: (v) => st().setNetView(v),
       screen: (s) => st().setScreen(s),
       start: () => { if (st().view !== "start") st().setView("start"); },
       newProject: () => {
@@ -343,7 +345,7 @@ function Main() {
       about: () => openDialog("about"),
     });
   }, [t, view, screen, ready, hasNetwork, canProjects, theme, lang, treeShown, outputOpen, shown.join(), features.envelopes, envView,
-    !!bm.styles, bm.offered]);
+    !!bm.styles, bm.offered, netView]);
   const toggleTreeRef = useRef(toggleTree);
   toggleTreeRef.current = toggleTree;
 
@@ -398,6 +400,10 @@ function Main() {
         e.preventDefault();
       } else if (e.key.toLowerCase() === "o" && !e.ctrlKey && !e.metaKey) {
         useLog.getState().setOpen(!useLog.getState().open);
+        e.preventDefault();
+      } else if (e.key.toLowerCase() === "v" && !e.ctrlKey && !e.metaKey && st.view === "work") {
+        // the network on the map or as a single-line diagram, where a screen draws it
+        st.setNetView(st.netView === "map" ? "diagram" : "map");
         e.preventDefault();
       }
     };

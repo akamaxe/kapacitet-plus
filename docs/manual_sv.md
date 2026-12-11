@@ -104,6 +104,13 @@ Inne i ett projekt ramas vyn in av fyra delar:
 - **Projektträdet** till vänster: nätet (kartan, transformatorn, de utgående ledningarna och husen
   på var och en), studierna, resultaten och referensen. En studie öppnar sin vy, och ett hus väljs
   i alla vyer. T fäller ihop trädet till en rad med ikoner.
+- **Nätet ritas på två sätt.** Där en vy ritar nätet (grannskapet, anslutningsansökan och
+  kapacitetsvyn) växlar *Karta | Schema* uppe till höger mellan nätet på kartan och nätet som
+  enlinjeschema: transformatorn över lågspänningsskenan, varje utgående ledning under den, varje
+  kabelskåp som en skena med sina utgående grupper och varje hus på sin servisledning. Schemat ritas
+  automatiskt från nätets egna tabeller och har kartans färger, samma valda hus och samma kort
+  under pekaren. Närmare visas husnumren, och sedan varje kabels typ och längd och namnet på den
+  nod den når. *Visa › Nätet som* och tangenten V gör samma sak, och valet sparas.
 - **Utdatafönstret** nederst: vad programmet har gjort för dig, med klockslag: en bedömning och
   dess steg, ett projekt som öppnas eller byggs, en fil som förseglas. Det är stängt tills du
   öppnar det med O eller med sista raden i statusraden.

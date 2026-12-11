@@ -18,6 +18,7 @@ export const KEYS: [string, string][] = [
   ["/", "keys.search"],
   ["T", "keys.tree"],
   ["O", "keys.output"],
+  ["V", "keys.netview"],
   ["F", "keys.fullscreen"],
   ["?", "keys.help"],
   ["Esc", "keys.close"],

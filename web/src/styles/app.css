@@ -1435,6 +1435,59 @@ main:focus { outline: none; }
 .zone-label small { display: block; font-family: var(--font-sans); font-size: var(--text-caption); font-weight: 400; color: var(--text-secondary); }
 :root[data-theme="dark"] .maplibregl-ctrl-icon { filter: invert(0.85); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme]) .maplibregl-ctrl-icon { filter: invert(0.85); } }
+/* ---------------------------------------------------------------- the single-line diagram
+   (components/Diagram.tsx): the network drawn by how it is connected, in the map's place and with the
+   map's colours. Lines keep their weight and words their size at every scale. */
+.sld { background: var(--bg-base); overflow: hidden; touch-action: none; cursor: grab; }
+.sld:focus { outline: none; }
+.sld:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.sld.is-dragging { cursor: grabbing; }
+/* inside a page that scrolls, one finger is the page's: the browser keeps its pan, two fingers reach the drawing */
+.sld.is-cooperative { touch-action: pan-x pan-y; }
+.sld-hint[hidden] { display: none; }
+.sld-svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; user-select: none; -webkit-user-select: none; }
+.sld-wire { fill: none; stroke: var(--text-secondary); stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
+/* a customer on the bus itself has no cable of its own: a hairline ties its mark to the bar */
+.sld-tie { stroke: var(--border-strong); stroke-width: 1px; }
+.sld-bar { stroke: var(--text-primary); stroke-width: 3.5px; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.sld-bar.is-root { stroke-width: 5px; }
+.sld-mark { fill: var(--house-none); stroke: var(--border-strong); stroke-width: 1px; vector-effect: non-scaling-stroke; }
+.sld-ring { display: none; fill: none; stroke: var(--accent); stroke-width: 2px; vector-effect: non-scaling-stroke; }
+.sld-house.is-selected .sld-ring { display: block; }
+/* from afar the selected house wears a ring of its own size on screen; near, the ring around its mark */
+.sld-svg[data-lod="far"] .sld-house.is-selected rect.sld-ring, .sld-svg:not([data-lod="far"]) .sld-house.is-selected .sld-pin { display: none; }
+.sld-fuse { fill: var(--bg-base); stroke: var(--text-secondary); stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
+.sld-winding { fill: none; stroke: var(--text-primary); stroke-width: 2px; vector-effect: non-scaling-stroke; }
+.sld-trafo.is-over .sld-winding { stroke: var(--danger-fill); }
+/* what the pointer meets: a cable's line widened to 14 px on screen, a house's own way and no more */
+.sld-hit { fill: none; stroke: transparent; stroke-width: 14px; vector-effect: non-scaling-stroke; pointer-events: stroke; }
+.sld-area { fill: transparent; stroke: none; pointer-events: fill; }
+.sld-house, .sld-cable { cursor: pointer; }
+/* the words stand in groups that scale back by the view's inverse (Diagram's Words), so they read at
+   caption size whatever the scale */
+.sld-inv { transform: scale(var(--sld-inv, 1)); }
+.sld-tag, .sld-text {
+  font-family: var(--font-sans); font-size: var(--text-caption); font-variant-numeric: tabular-nums; fill: var(--text-secondary);
+  pointer-events: none;
+}
+.sld-tag { font-weight: 600; fill: var(--text-primary); }
+.sld-name { font-weight: 500; fill: var(--text-primary); }
+.sld-quiet { fill: var(--text-muted); }
+.sld-svg[data-lod="far"] .lod-near, .sld-svg[data-lod="far"] .lod-detail, .sld-svg[data-lod="near"] .lod-detail { display: none; }
+@media (hover: hover) and (pointer: fine) {
+  .sld-house:hover .sld-mark { stroke: var(--text-primary); stroke-width: 2px; }
+  .sld-cable:hover > .sld-wire, .sld-house g[data-tip="cable"]:hover .sld-wire { stroke-width: 3px; }
+}
+/* its controls stand where the map's do: three edged squares, top left */
+.sld-tools { position: absolute; top: 10px; left: 10px; z-index: 3; display: grid; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-elevated); overflow: hidden; }
+.sld-tools .icon-btn { border: 0; border-radius: 0; background: transparent; }
+.sld-tools .icon-btn + .icon-btn { border-top: 1px solid var(--border); }
+/* map or diagram: the two ways to see the network, top right of either */
+.net-switch { position: absolute; top: 10px; right: 10px; z-index: 3; border: 1px solid var(--border); background: var(--bg-elevated); }
+.net-switch button[aria-pressed="true"] { background: var(--bg-inset); }
+/* a medium-voltage project's drawing stands in its capacity screen, over the table of the same buses */
+.mv-net { min-height: 0; margin-bottom: var(--space-5); }
+.mv-net .net-map { height: 380px; background: var(--bg-base); }
 .timeline-buttons { display: flex; gap: var(--space-1); }
 .timeline-buttons .play-button { color: var(--accent); }
 .timeline-tools { display: flex; gap: var(--space-2); flex-wrap: wrap; align-items: center; }

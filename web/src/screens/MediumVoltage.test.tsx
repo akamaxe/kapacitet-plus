@@ -19,13 +19,25 @@ const DOC = {
   ],
 };
 
+// the same two buses as the API's /network gives them: a cable from the busbar to bus 11, a point on each
+const NETWORK = {
+  features: [
+    { properties: { layer: "cable", line: 0, from_bus: 1, to_bus: 11, kind: "main", feeder: 0, std_type: "NA2XS2Y 1x240", length_m: 7340, parallel: 1 } },
+    { properties: { layer: "house", cid: 0, bus: 11, address: "MV point at Bus 11" } },
+    { properties: { layer: "substation", trafo_type: "25 MVA 110/20 kV" } },
+  ],
+  topology: { root: 1, buses: [{ bus: 1, kind: "busbar", name: "Bus 1" }, { bus: 11, kind: "junction", name: "Bus 11" }] },
+};
+
 let root: Root | null = null;
 let host: HTMLElement | null = null;
 
 async function render(): Promise<HTMLElement> {
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
-    expect(url).toBe("/api/v1/mv-capacity");
-    return new Response(JSON.stringify({ data: DOC, provenance: {} }), { status: 200, headers: { "Content-Type": "application/json" } });
+    // the capacity, and the network its drawing is made from
+    expect(["/api/v1/mv-capacity", "/api/v1/network"]).toContain(url);
+    const body = url.endsWith("/network") ? NETWORK : { data: DOC, provenance: {} };
+    return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
   }));
   host = document.createElement("div");
   document.body.appendChild(host);
@@ -62,14 +74,19 @@ describe("MvCapacity", () => {
     expect(text).toContain("0.95–1.05 pu");
     expect(text).toContain("between 1.02 and 1.04 pu");
     expect(text).toContain("placeholders");
+    // the same figures on the network's drawing: each bus's bar says what it takes
+    expect(el.querySelectorAll(".sld-bar[data-bus]")).toHaveLength(2);
+    expect(el.querySelectorAll(".sld-house")).toHaveLength(1);
+    expect(text).toContain("2.28 MW generation · 0.14 MW load");
   });
 });
 
 describe("a DSO's medium-voltage network", () => {
   it("says its load shapes are synthetic though its network is the DSO's", async () => {
     const own = { ...DOC, synthetic: false, load_synthetic: true, network: "Nätbolagets 20 kV" };
-    vi.stubGlobal("fetch", vi.fn(async () =>
-      new Response(JSON.stringify({ data: own, provenance: {} }), { status: 200, headers: { "Content-Type": "application/json" } })));
+    vi.stubGlobal("fetch", vi.fn(async (url: string) =>
+      new Response(JSON.stringify(url.endsWith("/network") ? NETWORK : { data: own, provenance: {} }),
+        { status: 200, headers: { "Content-Type": "application/json" } })));
     host = document.createElement("div");
     document.body.appendChild(host);
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });

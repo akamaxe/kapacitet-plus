@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { Map as MLMap, MapMouseEvent } from "maplibre-gl";
 import { MapView, fitTo, housePoints, keepInView } from "../components/MapView";
+import { Diagram, NetSwitch } from "../components/Diagram";
 import { Chart, axisStyle } from "../components/Chart";
 import { Icon } from "../components/Icon";
 import { toast } from "../components/Toast";
@@ -313,6 +314,12 @@ export default function Request() {
 
   paintRef.current = paintHouses;
   useEffect(() => paintHouses(mapRef.current), [paintHouses]);
+  // the same network as a single-line diagram, in the same colours (View > Network as)
+  const netView = useStore((s) => s.netView);
+  useEffect(() => {
+    if (netView !== "map") mapRef.current = null;          // the map is gone while the diagram is on show
+  }, [netView]);
+  const houseColor = useCallback((c: number) => (c === cid ? tokens().accent : statusColor(tokens(), status.get(c))), [status, cid]);
 
   const onReady = useCallback((map: MLMap) => {
     mapRef.current = map;
@@ -434,8 +441,25 @@ export default function Request() {
     <div className="split wide-panel">
       <div className="map-col">
         <div className="map-wrap">
+          {netView === "diagram" ? (
+            <Diagram network={net.data} ariaLabel={t("sld.title", { n: houses.length })} selectedCid={cid} onSelect={select} houseColor={houseColor}>
+              <NetSwitch />
+            <div className="map-legend fit">
+              <Legend items={[
+                ...(shown.has("firm") ? [{ key: "firm", color: tokens().dynamic, label: <Term id="firm">{t("twin.status.firm")}</Term> }] : []),
+                ...(shown.has("nonfirm") ? [{ key: "nonfirm", color: tokens().warningFill, label: <Term id="nonfirm">{t("twin.status.nonfirm")}</Term> }] : []),
+                ...(shown.has("existing") ? [{ key: "existing", color: tokens().neutralSeries, label: t("twin.status.existing") }] : []),
+                ...(shown.has("static") ? [{ key: "static", color: tokens().neutralSeries, label: t("twin.status.static") }] : []),
+                ...(shown.has("hourly") ? [{ key: "hourly", color: tokens().goodFill, label: t("twin.status.hourly") }] : []),
+                ...(shown.has("none") ? [{ color: tokens().houseNone, label: t("twin.status.none") }] : []),
+                { color: tokens().accent, label: t("req.house") },
+              ]} />
+            </div>
+            </Diagram>
+          ) : (
           <MapView center={meta.data.center} zoom={16} pitch={45} bearing={-18} setup={setup} onReady={onReady}
             basemap={net.data.drawing?.layout !== "schematic"} ariaLabel={t("req.title")}>
+            <NetSwitch />
             <div className="map-legend fit">
               <Legend items={[
                 ...(shown.has("firm") ? [{ key: "firm", color: tokens().dynamic, label: <Term id="firm">{t("twin.status.firm")}</Term> }] : []),
@@ -448,6 +472,7 @@ export default function Request() {
               ]} />
             </div>
           </MapView>
+          )}
         </div>
       </div>
 

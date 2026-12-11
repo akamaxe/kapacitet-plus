@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { GeoJSONSource, Map as MLMap, MapMouseEvent } from "maplibre-gl";
 import { useApi } from "../lib/api";
 import { tokens } from "../lib/colors";
 import { useEnvelopeView } from "../lib/features";
-import { houseStatus, useHourly } from "../lib/houses";
+import { houseStatus, statusColor, useHourly } from "../lib/houses";
 import { useT } from "../lib/i18n";
 import { useProjectKind, useProjectT } from "../lib/project";
 import { useStore } from "../lib/store";
@@ -11,6 +11,7 @@ import { Mark } from "./bits";
 import { Icon } from "./Icon";
 import { Term } from "./Term";
 import { MapView, fitTo, housePoints, keepInView } from "./MapView";
+import { Diagram, NetSwitch, type DiagramTip } from "./Diagram";
 
 type Tip = { x: number; y: number; cid: number; address: string; status: string };
 
@@ -152,6 +153,32 @@ export function NetworkMap() {
     [net.data, envelopes],
   );
 
+  // the same network as a single-line diagram, in the same colours (View > Network as)
+  const netView = useStore((s) => s.netView);
+  useEffect(() => {
+    if (netView !== "map") mapRef.current = null;          // the map is gone while the diagram is on show
+  }, [netView]);
+  const byCid = useMemo(() => new Map<number, any>(houses.map((h) => [h.properties.cid, h.properties])), [net.data]);
+  const houseColor = useCallback(
+    (cid: number) => statusColor(tokens(), houseStatus(byCid.get(cid) ?? {}, envelopes)),
+    [byCid, envelopes],
+  );
+  const onDiagramHover = useCallback((at: DiagramTip | null) => {
+    const h = at?.kind === "house" ? byCid.get(at.id) : null;
+    setTip(at && h ? { x: at.x, y: at.y, cid: h.cid, address: h.address ?? "", status: houseStatus(h, envelopes) } : null);
+  }, [byCid, envelopes]);
+  const openRequest = useCallback((cid: number) => {
+    useStore.getState().select(cid);
+    useStore.getState().setScreen("request");
+  }, []);
+  const card = tip && (
+    <div className="map-tooltip" style={{ transform: `translate(${tip.x + 14}px, ${tip.y + 14}px)` }}>
+      <div className="tt-title">{tip.address || t("dt.unnamed", { id: tip.cid })}</div>
+      <div className="tt-row"><span>{t("dt.status")}</span><b>{t(`twin.status.${tip.status}`)}</b></div>
+      <div className="net-act">{t("net.test")}</div>
+    </div>
+  );
+
   const reset = () => {
     const map = mapRef.current;
     if (!map) return;
@@ -162,11 +189,17 @@ export function NetworkMap() {
   return (
     <figure className="net-figure">
       <figcaption className="net-head">
-        <strong>{t("net.title")}</strong>
+        <strong>{t(netView === "diagram" ? "net.title.diagram" : "net.title")}</strong>
         <span>{t("net.sub", { n: houses.length || "–", f: feeders || "–" })}</span>
       </figcaption>
       <div className="net-map">
-        {net.data && meta.data ? (
+        {net.data && meta.data && netView === "diagram" ? (
+          <Diagram network={net.data} ariaLabel={t("sld.title", { n: houses.length })} onSelect={openRequest} onHover={onDiagramHover}
+            houseColor={houseColor} gestureHelp={t("sld.gesture")}>
+            <NetSwitch />
+            {card}
+          </Diagram>
+        ) : net.data && meta.data ? (
           // the gesture hint is written into the map when it is made, so a new language makes a new map
           <MapView
             key={lang}
@@ -186,13 +219,8 @@ export function NetworkMap() {
                 <Icon name="reset" size={17} />
               </button>
             </div>
-            {tip && (
-              <div className="map-tooltip" style={{ transform: `translate(${tip.x + 14}px, ${tip.y + 14}px)` }}>
-                <div className="tt-title">{tip.address || t("dt.unnamed", { id: tip.cid })}</div>
-                <div className="tt-row"><span>{t("dt.status")}</span><b>{t(`twin.status.${tip.status}`)}</b></div>
-                <div className="net-act">{t("net.test")}</div>
-              </div>
-            )}
+            <NetSwitch />
+            {card}
           </MapView>
         ) : (
           <div className="net-empty">{t(net.isError || meta.isError ? "overview.mapUnavailable" : "ui.loading")}</div>

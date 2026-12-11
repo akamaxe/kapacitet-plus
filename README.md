@@ -548,8 +548,21 @@ Inside a project the frame is a workbench:
   its stage, the project and its year, what is real and what is synthetic, the language
   (**EN**/**SV**) and the keys.
 
+**The network is drawn two ways.** Where a screen draws it (the neighbourhood, the connection request,
+the capacity screen), *Map | Diagram* at the top right of the drawing goes between the network where
+it is, on the map, and the network by how it is connected, as a single-line diagram: the transformer
+over the low-voltage busbar, each feeder hanging from it, every cable cabinet a bar with its outgoing
+ways, every house on its service cable. The diagram is laid out by rule from the network's own tables
+(`web/src/lib/sld.ts`), so nothing is placed by hand, and it is the map's twin: the same colours for
+the hour on screen (cable loading, voltage or net power), the same house selected, the same card
+under the pointer. Seen closer it writes the house numbers, then each cable's type and length and the
+name of the bus it reaches. *View › Network as* and the key **V** do the same, and the choice is kept.
+A medium-voltage project's capacity screen draws its network the same way, with what each bus takes
+written at its bar.
+
 **0** is the start window, **1**–**8** jump straight to a screen, Ctrl + arrow keys or
-PageUp/PageDown step through them, **F** toggles full screen and **?** lists every key.
+PageUp/PageDown step through them, **V** goes between the map and the single-line diagram, **F**
+toggles full screen and **?** lists every key.
 
 **Ctrl + K** is the way in if you know what you are looking for: it searches the eight screens,
 all the project's houses by address — diacritics folded, so `slatt` finds Smedslättsvägen — and

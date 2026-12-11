@@ -2,6 +2,8 @@ import { create } from "zustand";
 import { isLang, loadLang, type Lang } from "./i18n/core";
 
 export type Screen = "national" | "twin" | "compare" | "request" | "operation" | "report" | "scenarios" | "method";
+/** The two ways a screen draws the network: on the map, or as a single-line diagram. */
+export type NetView = "map" | "diagram";
 export const SCREENS: Screen[] = ["national", "twin", "compare", "request", "operation", "report", "scenarios", "method"];
 /** The start window (the projects) or the workbench of the project that is open. */
 export type View = "start" | "work" | "study";
@@ -234,6 +236,10 @@ interface State {
       fetched from a tile server then; kept on this machine */
   basemapOff: boolean;
   setBasemapOff: (off: boolean) => void;
+  /** how the network is drawn where a screen draws it: where it is (the map) or by how it is
+      connected (the single-line diagram); the person's choice, kept on this machine */
+  netView: NetView;
+  setNetView: (view: NetView) => void;
   /** each house's status as the screen on show paints it, where that differs from the project's
       own (the request screen: the grid situation a request meets); the tree keys its houses by it */
   houseStatus: Map<number, string> | null;
@@ -303,6 +309,11 @@ export const useStore = create<State>((set) => ({
   setBasemapOff: (basemapOff) => {
     writeLS("kap.basemap", basemapOff ? "off" : "on");
     set({ basemapOff });
+  },
+  netView: readLS("kap.netview", "map") === "diagram" ? "diagram" : "map",
+  setNetView: (netView) => {
+    writeLS("kap.netview", netView);
+    set({ netView });
   },
   houseStatus: null,
   treeOpen: readLS("kap.tree", "open") !== "rail",

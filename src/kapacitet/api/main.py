@@ -1007,12 +1007,22 @@ def _network(stamp: tuple) -> dict:
                                      "line": int(ln.line), "kind": ln.kind, "std_type": ln.std_type,
                                      "length_m": round(float(ln.length_m), 1), "parallel": int(ln.parallel),
                                      "feeder": int(ln.feeder), "downstream": int(ln.downstream),
-                                     "from_bus": int(ln.from_bus), "to_bus": int(ln.to_bus)}})
+                                     "from_bus": int(ln.from_bus), "to_bus": int(ln.to_bus),
+                                     # the fuse at the section's substation end, where the network records one
+                                     "fuse_a": _num(getattr(ln, "fuse_a", None))}})
     for b in buses.itertuples():
         if b.kind in ("cabinet", "junction"):
             feats.append({"type": "Feature", "geometry": _point(b.lon, b.lat),
                           "properties": {"layer": b.kind, "bus": int(b.bus), "feeder": int(b.feeder),
+                                         "name": (b.name if isinstance(b.name, str) and b.name else None),
                                          "dist_m": round(float(b.dist_m), 1)}})
+    # the network as a tree, for the single-line diagram (web/src/lib/sld.ts): the bus the transformer
+    # feeds and every bus on its side of it with its kind and name; the cables above say what joins them
+    fed = buses[buses["kind"] != "mv"] if "mv" in set(buses["kind"]) else buses[buses["bus"] != 0]
+    roots = fed.loc[fed["kind"].isin(["lv_busbar", "busbar"]), "bus"]
+    topology = {"root": int(roots.iloc[0]) if len(roots) else None,
+                "buses": [{"bus": int(b.bus), "kind": b.kind, "name": (b.name if isinstance(b.name, str) and b.name else None)}
+                          for b in fed.itertuples()]}
     feats.append({"type": "Feature", "geometry": _point(sub.get("lon"), sub.get("lat")),
                   "properties": {"layer": "substation", **{k: (_num(v) if isinstance(v, float) else v)
                                                            for k, v in sub.items() if k not in ("polygon",)}}})
@@ -1034,6 +1044,7 @@ def _network(stamp: tuple) -> dict:
             # (`geographic`) or a schematic layout around a point (`schematic`: an example network)
             "drawing": {"layout": "schematic" if ds.is_synthetic(ds.current_origin()) else "geographic",
                         "houses_drawn": houses_drawn, "cables_drawn": cables_drawn},
+            "topology": topology,
             "bus_order": buses["bus"].tolist()}
 
 

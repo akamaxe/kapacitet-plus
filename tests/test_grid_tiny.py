@@ -208,6 +208,22 @@ def test_the_api_reads_the_tiny_grid(tiny):
     assert all(f["geometry"]["type"] == "LineString" and len(f["geometry"]["coordinates"]) == 2
                and f["properties"]["drawn"] is True for f in cables)
     assert doc["drawing"] == {"layout": "geographic", "houses_drawn": 20, "cables_drawn": len(cables)}
+    # the network as a tree, for the single-line diagram: the bus the transformer feeds, every bus on its
+    # side with its kind, and cables that join them into one tree that reaches every house
+    topo = doc["topology"]
+    kinds = {b["bus"]: b["kind"] for b in topo["buses"]}
+    assert kinds[topo["root"]] in ("lv_busbar", "busbar") and "mv" not in kinds.values()
+    reached, todo = {topo["root"]}, [topo["root"]]
+    below: dict[int, list[int]] = {}
+    for f in cables:
+        below.setdefault(f["properties"]["from_bus"], []).append(f["properties"]["to_bus"])
+        assert "fuse_a" in f["properties"]
+    while todo:
+        for bus in below.get(todo.pop(), []):
+            assert bus not in reached                      # one path to each bus
+            reached.add(bus)
+            todo.append(bus)
+    assert reached == set(kinds) and {f["properties"]["bus"] for f in houses} <= reached
     for f in houses:
         ring = f["geometry"]["coordinates"][0]
         lon, lat = f["properties"]["lon"], f["properties"]["lat"]
