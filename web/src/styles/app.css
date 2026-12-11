@@ -1472,7 +1472,7 @@ main:focus { outline: none; }
 }
 .sld-tag { font-weight: 600; fill: var(--text-primary); }
 .sld-name { font-weight: 500; fill: var(--text-primary); }
-.sld-quiet { fill: var(--text-muted); }
+.sld-quiet { fill: var(--text-muted); font-weight: 400; }
 .sld-svg[data-lod="far"] .lod-near, .sld-svg[data-lod="far"] .lod-detail, .sld-svg[data-lod="near"] .lod-detail { display: none; }
 @media (hover: hover) and (pointer: fine) {
   .sld-house:hover .sld-mark { stroke: var(--text-primary); stroke-width: 2px; }

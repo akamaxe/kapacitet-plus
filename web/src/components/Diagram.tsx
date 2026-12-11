@@ -65,7 +65,7 @@ const MIN_K = 0.12;
 const MAX_K = 4;
 /** from this scale the house numbers are written, and from the next the cables and the buses */
 const NEAR = 1.3;
-const DETAIL = 1.8;
+const DETAIL = 2;
 const STEP = 1.4;
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 const r2 = (v: number) => Math.round(v * 100) / 100;
@@ -368,27 +368,34 @@ export const Diagram = forwardRef<DiagramHandle, Props>(function Diagram(
       <>
         {layout.edges.map((e) => {
           const c = cables.get(e.line);
-          const mid = (e.y1 + e.y2) / 2;
           const fuse: number | null = c?.fuse_a ?? null;
+          // the words along a cable stand in its middle; below its fuse where it has one
+          const mid = fuse != null ? (e.y1 + 32 + e.y2) / 2 : (e.y1 + e.y2) / 2;
           const to = layout.nodes.find((n) => n.bus === e.to);
           return (
             <g key={`e${e.line}`} className="sld-cable" data-tip="cable" data-line={e.line}>
               <line className="sld-wire" data-paint="wire" data-line={e.line} x1={e.x} y1={e.y1} x2={e.x} y2={e.y2} />
-              {fuse != null && <rect className="sld-fuse" x={e.x - 4} y={e.y1 + 24} width={8} height={16} />}
+              {fuse != null && <rect className="sld-fuse" x={e.x - 4} y={e.y1 + 12} width={8} height={16} />}
               <line className="sld-hit" x1={e.x} y1={e.y1 + 3} x2={e.x} y2={e.y2 - 3} />
               {e.head && e.feeder != null && (
-                <Words x={e.x} y={e.y1}><text className="sld-tag" x={8} y={17}>{t("sld.feederTag", { n: e.feeder + 1 })}</text></Words>
+                // the feeder's tag, and beside it, near enough, the rating of its head fuse
+                <Words x={e.x} y={e.y1}>
+                  <text className="sld-tag" x={8} y={17}>
+                    {t("sld.feederTag", { n: e.feeder + 1 })}
+                    {fuse != null && <tspan className="sld-quiet lod-detail"> · {f(fuse)} A</tspan>}
+                  </text>
+                </Words>
               )}
-              {fuse != null && (
-                <Words x={e.x} y={e.y1 + 32} lod="detail"><text className="sld-text sld-quiet" x={10} y={4}>{f(fuse)} A</text></Words>
+              {!e.head && fuse != null && (
+                <Words x={e.x} y={e.y1 + 20} lod="detail"><text className="sld-text sld-quiet" x={10} y={4}>{f(fuse)} A</text></Words>
               )}
               {c && (
                 // along the cable, turned to read upward: its type and length on its left, the bus it reaches on its right
                 <Words x={e.x} y={mid} lod="detail">
-                  <text className="sld-text sld-quiet" transform="rotate(-90)" textAnchor="middle" y={-7}>
+                  <text className="sld-text sld-quiet" transform="rotate(-90)" textAnchor="middle" y={-10}>
                     {c.std_type}{c.parallel > 1 ? ` ×${c.parallel}` : ""} · {f(c.length_m, 0)} m
                   </text>
-                  {to?.name && <text className="sld-text sld-name" transform="rotate(-90)" textAnchor="middle" y={17}>{to.name}</text>}
+                  {to?.name && <text className="sld-text sld-name" transform="rotate(-90)" textAnchor="middle" y={19}>{to.name}</text>}
                 </Words>
               )}
             </g>
