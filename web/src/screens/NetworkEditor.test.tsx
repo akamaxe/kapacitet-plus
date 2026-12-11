@@ -45,7 +45,18 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function render(): Promise<HTMLElement> {
+/** A 20 kV busbar (1) with one section to a bus (2) that has a connection point: a peak, no fuse. */
+const MV_TABLES = {
+  name: "Matarledning 20 kV", origin: { kind: "template" }, synthetic: true, medium_voltage: true,
+  tables: {
+    buses: table(["bus_id", "kind", "name"], [["1", "substation", "Bus 1"], ["2", "cabinet", "Bus 2"]]),
+    lines: table(["line_id", "from_bus", "to_bus", "length_m", "std_type", "parallel"], [["0", "1", "2", "2820", "NA2XS2Y 1x240 RM/25 12/20 kV", "1"]]),
+    transformer: table(["lv_bus", "sn_mva", "vn_hv_kv", "vn_lv_kv"], [["1", "25", "110", "20"]]),
+    customers: table(["customer_id", "bus", "peak_kw", "annual_kwh"], [["P2", "2", "400", ""]]),
+  },
+};
+
+async function render(tables: unknown = TABLES): Promise<HTMLElement> {
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     const path = String(url).replace("/api/v1", "");
     const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
@@ -54,7 +65,7 @@ async function render(): Promise<HTMLElement> {
       return json({ usable: true, score: 70, tables: { buses: 5, lines: 4, transformer: 1, customers: 2 }, findings: [] });
     }
     if (path === "/meta") return json({ site: "Smedslätten", dataset: { id: "reference", imported: false } });
-    if (path === "/network/tables") return json(TABLES);
+    if (path === "/network/tables") return json(tables);
     if (path === "/cable-types") return json({ types: [{ type: "AXQJ 4x150/41" }] });
     if (path === "/auth/me") return json({ enabled: false, user: null, can: {}, needs: {} });
     throw new Error(`unexpected request ${path}`);
@@ -187,6 +198,24 @@ describe("the network editor", () => {
     expect(startIntent!.draft).toMatchObject({ name: "Smedslätten, edited", from: "Smedslätten", synthetic: false });
     expect(startIntent!.draft!.files.lines.split("\n")[0]).toBe("line_id,from_bus,to_bus,length_m,std_type,parallel,fuse_a");
     expect(posted).toHaveLength(1);                                                    // the save posted nothing: the steps do
+  });
+
+  it("edits a medium-voltage network as one: connection points with a peak, and no fuse of the editor's", async () => {
+    const el = await render(MV_TABLES);
+    expect(el.textContent).toContain("2 buses, 1 cables and 1 connection points.");
+    expect(button(el, /Add connection point/)).toBeTruthy();
+    expect([...el.querySelectorAll("optgroup")].map((g) => (g as HTMLOptGroupElement).label)).toEqual(["Buses", "Cables", "Connection points"]);
+    await pickMark(el.querySelector("line.sld-hit[data-pick='bus'][data-id='1']")!);
+    await press(el, /Add connection point/);
+    const net = useEditor.getState().net!;
+    expect(net.customers.columns).toEqual(["customer_id", "bus", "peak_kw", "annual_kwh"]);      // no fuse column is made up
+    expect(net.customers.rows.at(-1)).toMatchObject({ customer_id: "C2", peak_kw: "100" });
+    expect(net.lines.rows.at(-1)).toMatchObject({ from_bus: "2", std_type: "NA2XS2Y 1x240 RM/25 12/20 kV" });
+    expect(el.querySelector(".inspector-title")!.textContent).toBe("Connection point C2");
+    expect([...el.querySelectorAll(".ed-field > span:first-child")].map((x) => x.textContent)).toEqual(
+      expect.arrayContaining(["Peak load", "Annual consumption"]));
+    await press(el, /Save as a new project/);
+    expect(useStore.getState().startIntent!.draft).toMatchObject({ from: "Matarledning 20 kV", synthetic: true });
   });
 
   it("draws a new network from its transformer when that is what is asked for", async () => {
