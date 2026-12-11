@@ -14,7 +14,11 @@ import { useT } from "../lib/i18n";
 import { envelopeView, featuresOf, screenLabel, useEnvelopeView, useFeatures, useMediumVoltage, visibleScreens } from "../lib/features";
 import { useStore, type Screen } from "../lib/store";
 import { buildTree, keyMove, openAtFirst, pathTo, rowsOf, treeHouses, type TreeNode } from "../lib/tree";
+import { feederVar } from "../lib/netstyle";
 import { Icon } from "./Icon";
+
+/** The feeder a tree row stands for (its id is `feeder:<n>`, numbered from 0). */
+const feederOfNode = (id: string) => Number(id.slice("feeder:".length));
 
 /** What was open, kept while the page lives: folding the tree to its rail does not close its feeders. */
 let remembered: Set<string> | null = null;
@@ -176,6 +180,10 @@ export function ProjectTree({ onFold, onLeaf }: {
               <span className="tree-twist">{parent && <Icon name="next" size={14} />}</span>
               {node.kind === "screen" && node.screen && <Icon name={node.screen} size={15} />}
               {node.kind === "report" && <Icon name="download" size={15} />}
+              {/* a feeder's colour on the map and in the diagram (lib/netstyle.ts), beside its name */}
+              {node.kind === "feeder" && feederVar(feederOfNode(node.id)) && (
+                <i className="feeder-swatch" aria-hidden="true" style={{ ["--feeder-c" as string]: feederVar(feederOfNode(node.id)) }} />
+              )}
               {house && <i className={`house-key ${statusOf(node) === "none" ? "" : statusOf(node)}`} aria-hidden="true" />}
               <span className="tree-label">{node.label}</span>
               {node.count !== undefined && <span className="tree-count num">{node.count}</span>}

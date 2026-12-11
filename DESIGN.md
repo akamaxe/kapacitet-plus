@@ -39,6 +39,21 @@ colors:
   volt-low: "#3d6fb0"
   volt-mid: "#7b8389"
   volt-high: "#d2782f"
+  feeder-1: "#1f8fbf"
+  feeder-2: "#c2378a"
+  feeder-3: "#6d4bc4"
+  feeder-4: "#008f86"
+  feeder-5: "#a65a24"
+  feeder-6: "#4c5fd0"
+  feeder-7: "#d0679f"
+  feeder-8: "#8c7a1a"
+  map-land: "#f1ede6"
+  map-block: "#ead9bf"
+  map-park: "#dce6cc"
+  map-wood: "#d2dfbf"
+  map-water: "#b4d2e8"
+  map-road: "#ffffff"
+  map-road-edge: "#cfc6b8"
   ground-night: "#101317"
   raised-night: "#1c2127"
   well-night: "#171b20"
@@ -77,6 +92,14 @@ colors:
   volt-low-night: "#5b8bd0"
   volt-mid-night: "#cfcbc3"
   volt-high-night: "#e08a45"
+  feeder-1-night: "#3fa2d6"
+  feeder-2-night: "#e0609f"
+  feeder-3-night: "#9a7fe6"
+  feeder-4-night: "#2fb3a8"
+  feeder-5-night: "#d0864f"
+  feeder-6-night: "#7d8cf0"
+  feeder-7-night: "#d978ab"
+  feeder-8-night: "#a8962f"
   print-paper: "#ffffff"
   print-ink: "#000000"
   print-muted: "#4a4a4a"
@@ -303,6 +326,8 @@ The greens were chosen to part from the amber under protanopia (day ΔE 10.3, ni
 - **Loading** (`--load-0`, `--load-50`, `--load-85`, `--load-over`): sequential, stops at 0, 50 and 85 % of the rating, held flat from 85 to 100 %, then one flat red above the rating. Exceeding a rating is binary, never a gradient.
 - **Voltage** (`--volt-low`, `--volt-mid`, `--volt-high`): diverging around 1.00 pu, blue below and orange above, saturating at ±6 %. Never red and green. Net power at a house uses the same poles (import blue, export orange) so the two share one legend bar.
 - **Balance** (`balanceColor`): a zone's balance from consumption ochre through the page colour to production blue.
+- **Feeders** (`--feeder-1` … `--feeder-8`: cyan, magenta, violet, teal, sienna, indigo, rose, olive), categorical, the route colours of a network tool (Vision Network Analysis was the reference, 11-12-2026). Eight in that fixed order, each apart from the next and the eighth from the first under protanopia and deuteranopia in both themes (dataviz validator, adjacent pairs with the wrap: worst ΔE 8.4 by day, 9.7 at night; normal vision 18.4 and 15.8; all ≥ 3:1 on the ground). None is the signal green, amber or red, SL blue or the static pencil grey, so a feeder never reads as a state. From the ninth feeder the order repeats, which the palette's all-pairs check cannot pass and nothing asks it to: a feeder is never told by its colour alone, since its tag stands at its head on the map and the diagram, and the key and the project tree name it beside its stroke. `lib/netstyle.ts` takes a feeder (numbered from 0) to its slot.
+- **The street map** (`--map-land`, `--map-block`, `--map-park`, `--map-wood`, `--map-water`, `--map-road`, `--map-road-edge`): the day background under a network, OpenFreeMap's positron recoloured as a city plan (`streetLook`): blocks in tan, parks and woods in a quiet green that does not compete with the firm houses' green, water in blue, roads in white with a warm edge. Night keeps OpenFreeMap's dark style as it is.
 
 The loading and voltage stops stay plain `#rrggbb` because `lib/colors.ts` interpolates them.
 
@@ -330,6 +355,8 @@ The printed record is black on white whatever the screen theme: **Paper** (`prin
 **The One Blue Rule.** SL blue is the action and the selection, never a data value. A chart series never takes `--accent`; the selected house does.
 
 **The Pencil Rule.** The static study is never red. It is conservative, not wrong: it is pencil grey beside the envelope green, in one comparison.
+
+**The Feeder Rule.** On a map and in the diagram, the lines and the nodes are the feeder's and the houses are the result's: cables and cabinets take their feeder's colour, houses the colour of what the screen says about them (their connection, their voltage, their power). The one exception is the Neighbourhood's *Colour cables by: Loading*, where the cables carry the hour's loading instead. A feeder's tag is ink, never its colour: the colour is the stroke beside it.
 
 **The Token Rule.** No colour, size, spacing value, radius or duration is written outside `tokens.css`. A missing value is added there first, as a primitive and a role.
 
@@ -423,22 +450,23 @@ The recurring forms are few: the substation as a ring in SL blue on the maps; ho
 ## Components
 
 ### The network map (signature)
-The neighbourhood on the real map, in 3D, by `NetworkMap.tsx` on the opening screen; the Neighbourhood and request screens draw the same network on their own maps.
-- **Map**: MapLibre over the OpenFreeMap basemap (positron by day, dark at night), tilted 50° and turned -18°, framed on the network and stepped in a little so the houses read. The basemap's own buildings are hidden: the modelled houses replace them on the same OpenStreetMap footprints.
-- **Layers**: context buildings as a faint fill; the synthetic cables in ink, main cables thicker than service cables; the houses as extrusions raised by their floors and coloured by connection status (firm `--good-fill`, envelope `--warning-fill`, no solar `--house-none`); the substation as a ground disc with an SL-blue ring. On the Neighbourhood the cables take the loading colour and the houses the voltage or net power of the hour on screen. Where the envelopes are off there is no envelope house: the houses the static study connects take `--neutral-series` (the Pencil Rule's grey, a firm connection by the method of today) and those the hourly study adds take `--good-fill`, with the same two marks in the project tree and the key. One meaning per colour on every screen (`lib/houses.ts`, `statusColor`): the request map keys the grid situation the same way, the static study's houses in pencil grey and the queue's approvals by the hourly study in green, and the tree follows the screen on show. A house the static method admits and some hour does not carry takes `--warning-fill`. Where the situation is today's grid (a network with its equipment on record), the houses with solar today take the same pencil grey under their own words, "Solar connected today"; a queue approval is keyed by the study that gave it.
+The neighbourhood on the real map, drawn as a network tool draws its network map (the route colours of Vision Network Analysis, the user's reference of 11-12-2026), by `NetworkMap.tsx` on the opening screen; the Neighbourhood and request screens draw the same network on their own maps, with the same marks from `lib/netstyle.ts`.
+- **Map**: MapLibre over the OpenFreeMap basemap, by day positron recoloured as a city plan (the street map's tokens; a DSO's own style is left as it is), at night OpenFreeMap's dark. **In plan** by default, straight from above and north up, as a network map is read; *Plan | 3D* (top right, before *Map | Diagram*, and *View > Map angle*) tilts it 50° and turns it -18° with the houses raised, and the choice is the person's and kept (`kap.maptilt`). The camera turns where it stands; nothing is rebuilt. Framed on the network and stepped in a little so the houses read. A metric scale bar stands bottom right. The basemap's own buildings are hidden: the modelled houses replace them on the same OpenStreetMap footprints.
+- **Layers**: context buildings as a faint fill; the synthetic cables in their feeder's colour (the Feeder Rule), main cables thicker than service cables; each cable cabinet and joint as a dot in its feeder's colour ringed in the page colour, with its name beside it from zoom 16.8; each feeder's tag (F1… in English, L1… in Swedish) in ink with a halo near the end of its first cable, placed where it finds room; the houses as extrusions raised by their floors and coloured by connection status (firm `--good-fill`, envelope `--warning-fill`, no solar `--house-none`); the substation as a ground disc with an SL-blue ring. Words need the background's glyphs: with no background there are no names on the map, and the key and the tree still name every feeder. On the Neighbourhood the houses take the voltage or net power of the hour on screen, and *Colour cables by: Feeder | Loading* (in the panel and in *View*, kept as `kap.cablecolor`) puts the hour's loading on the cables instead of their feeder's colour. Where the envelopes are off there is no envelope house: the houses the static study connects take `--neutral-series` (the Pencil Rule's grey, a firm connection by the method of today) and those the hourly study adds take `--good-fill`, with the same two marks in the project tree and the key. One meaning per colour on every screen (`lib/houses.ts`, `statusColor`): the request map keys the grid situation the same way, the static study's houses in pencil grey and the queue's approvals by the hourly study in green, and the tree follows the screen on show. A house the static method admits and some hour does not carry takes `--warning-fill`. Where the situation is today's grid (a network with its equipment on record), the houses with solar today take the same pencil grey under their own words, "Solar connected today"; a queue approval is keyed by the study that gave it.
 - **Interaction**: drag to move, right-drag or the compass to turn and tilt, the reset-view button to return. On the opening screen, which scrolls, MapLibre's cooperative gestures hold the wheel back unless Ctrl or Cmd is pressed and need two fingers on touch, with the words from `i18n.ts`; the page keeps its scroll.
 - **Hover and pick**: hovering a house outlines it and shows a floating card with the address, its connection and, on the opening screen, "Test a connection here" in SL blue; a click selects the house and opens the request.
-- **Key**: under the opening map as type on the ground (square house keys, then the real/synthetic sources); on the other map screens docked bottom-left as a flat field with a hairline. The Neighbourhood's key lies low along the map's edge, its scales side by side, and folds down to its name (`Map key`, remembered); the map is the subject, not its key.
+- **Key**: under the opening map as type on the ground (square house keys, the feeders, then the real/synthetic sources); on the other map screens docked bottom-left as a flat field with a hairline. The feeders' key (`FeederKey.tsx`) is each tag beside a short stroke of its colour, and the project tree gives each feeder the same stroke. The Neighbourhood's key lies low along the map's edge, its scales side by side (the feeders, or the loading ramp where the cables carry it), and folds down to its name (`Map key`, remembered; folded at first on a phone, where it would cover the map's controls); the map is the subject, not its key.
 
 ### The single-line diagram
 `Diagram.tsx`, laid out by `lib/sld.ts`: the network by how it is connected, in the map's place on the Neighbourhood, the request and the opening screen, and on a medium-voltage project's capacity screen. *Map | Diagram* (`NetSwitch`, a small segmented control on the raised surface with a hairline, top right of either view) goes from one to the other; the choice is the person's and is kept, *View > Network as* says it and the key V does it.
 - **The drawing**: a substation's diagram. The transformer (two rings) stands over the low-voltage busbar, a 5 px bar in ink along the top; each feeder hangs from it with its tag (F1, F2…) and its head fuse as a small open box on the cable. A bus with something beyond it is a 3.5 px bar of its own, as a cable cabinet is a busbar with its ways: the cable from the substation's side lands on its left end, the feeder goes on straight below that end, its customers hang beside it and its branches leave further right. A customer is the square house key of the legends, 12 units, on its service cable; one connected on the bus itself is tied to the bar by a hairline. Nothing is placed by hand and nothing is stored: the same network gives the same drawing.
-- **Colour**: the map's, from the same functions. Cables take the loading ramp, houses the voltage or net power of the hour, or their connection status on the request and opening screens; the selected house wears the SL-blue ring (a ring of its own size on screen from afar). Bars stay in ink: they are the drawing's skeleton. The transformer's rings turn `--danger-fill` above its rating. Without a state to show, cables are ink-2 and houses `--house-none`.
+- **Colour**: the map's, from the same functions and the same Feeder Rule. Every cable, cabinet bar and node dot carries its feeder's colour (`--feeder-c`, a `var(--feeder-n)` set where it is drawn); where the screen paints the hour's state (the Neighbourhood's cables by loading) that state goes over it as `--paint`, so the editor's pick, a class rule in SL blue, still wins over both. Houses take the voltage or net power of the hour, or their connection status on the request and opening screens; the selected house wears the SL-blue ring (a ring of its own size on screen from afar). The busbar and the transformer have no feeder and stay in ink; the transformer's rings turn `--danger-fill` above its rating. Without a feeder, cables are ink-2 and houses `--house-none`.
+- **Nodes**: where the cable from the substation's side lands on a cabinet's bar, a dot of its feeder's colour ringed in the page colour, as a network tool marks a node; it turns SL blue with its bar when the editor picks it.
 - **Words**: always caption size on screen, whatever the scale (they stand in groups scaled by the view's inverse). The feeders' tags and the transformer's type always; the house numbers from scale 1.3; from 2, beside each feeder's tag the rating of its head fuse and, along each cable and turned to read upward, its type and length on its left in muted ink and the bus it reaches on its right at 500. On a medium-voltage project each bar says what the bus takes (`busNote`).
 - **View**: lines keep their weight at every scale (`vector-effect: non-scaling-stroke`). It opens framed whole, towards the top, and beside the zoom buttons where it would otherwise begin under them; drag carries it, the wheel zooms about the pointer (with Ctrl or Cmd inside a page that scrolls, where a plain wheel shows the same hint the map shows), two fingers zoom and carry. Three edged 40 px squares stand where the map's controls do: in, out, the whole network. With the focus on it: arrows carry (Shift further), + and − zoom, Home frames. No transition on any of it.
 - **Hover and pick**: the map's cards (`map-tooltip`) for a house and for a cable, the same click to select; a house picked elsewhere (the tree, the table, the search) is brought into view. A cable is met within 14 px of its line, a house within its own way across.
 - **Key**: the map's own (`map-key`), folded when the diagram first opens: the drawing has no ground to spare under it.
-- **What it is not**: no feeder colours (one meaning per colour: the hour's state or the connection), no grid paper, no drop shadows, no hand placement. A network that is not one radial tree from the transformer draws what the tree reaches and says how many sections it left out.
+- **What it is not**: no grid paper, no drop shadows, no hand placement, and no feeder colour on a house (one meaning per colour: a house's colour is its state). A network that is not one radial tree from the transformer draws what the tree reaches and says how many sections it left out.
 
 ### The network editor
 `screens/NetworkEditor.tsx` (`#/edit`), over `lib/netedit.ts` (the changes, pure) and `lib/editor.ts` (the drawing in hand, with its undo list). *File > Edit network…* opens it on the open project's network, *File > Draw a new network…* (and "Draw it" among a new project's sources) on a transformer and its busbar. It is the single-line diagram with every mark pickable, a bar of actions over it and the data of what is picked in the side panel. It draws and computes nothing: what it holds are the contract's tables, checked by the same check as an export and saved through the new-project steps, so an edited network is always a project of its own and the open one is never changed.
@@ -600,13 +628,13 @@ ECharts, modular, wrapped by `Chart.tsx`; every option is built from `tokens()`,
 `screens/MediumVoltage.tsx`, where `/meta` says the open project is medium-voltage: the menus, the tree, the search and the keys hold three screens, Capacity, Connection request and Method. *Capacity* is one region: its h1, a lead naming the buses, the years and the HV band, the synthetic chip with what is made up, then a table of the buses (the bus, its distance in km, generation every hour and static in MW, what stops more generation, the same three for load), the project's limits in a caption that says they are the example's placeholders, a muted note on connections with conditions held to the reading measure, and "Assess a new connection point" as the one primary. *Connection request* is the new connection point standing alone, its title the screen's h1: the protection is a current in amperes, the household is gone, sizes go to the transformer's rating, and a segmented control sets the export (solar by the weather, or flat in any hour, a battery), which the answer's words follow. The start window marks the project "Medium voltage" beside its name, and its data sheet shows the most generation and the most load any one bus takes, in MW.
 
 ### The maps' background
-*View > Map background* turns it off or on for the person (kept in the browser); the installation decides where it comes from (`KAPACITET_MAP_TILES`: OpenFreeMap by default, its own style address, or off) and says the credit (`KAPACITET_MAP_ATTRIBUTION`). Off, or unreachable, the modelled layers draw on the plain ground of the theme; the menu item is disabled where the installation has no background to offer.
+*View > Map background* turns it off or on for the person (kept in the browser); the installation decides where it comes from (`KAPACITET_MAP_TILES`: OpenFreeMap by default, its own style address, or off) and says the credit (`KAPACITET_MAP_ATTRIBUTION`). Off, or unreachable, the modelled layers draw on the plain ground of the theme; the menu item is disabled where the installation has no background to offer. Under a network, OpenFreeMap's day style is recoloured as a city plan (the street map's tokens); the Sweden screen keeps it grey under its zones.
 
 ### Maps
 MapLibre on all four map views: the opening network map, the Neighbourhood, the request and Sweden.
 - The national view turns every basemap label off, so no foreign toponym appears; zone labels SE1–SE4 are flat text on a small plate of the page colour, over zone fills from the balance scale.
 - Houses on the request map: firm green, envelope amber, no solar grey, the selected house SL blue, with a docked key.
-- Cables take the loading colour; houses the voltage or net-power colour; the night overlay over the map is one fixed tint whose opacity follows the sun.
+- Cables and cabinets take their feeder's colour, or on the Neighbourhood the loading colour where the person chose it; houses the voltage or net-power colour; the night overlay over the map is one fixed tint whose opacity follows the sun.
 - The map key is docked bottom-left, edged and not shadowed; under the opening map it is type on the ground. Controls are edged 40 px squares. Attribution (OpenStreetMap, OpenFreeMap) is always visible at caption size.
 
 ### Motion

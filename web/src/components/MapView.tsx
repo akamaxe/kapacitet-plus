@@ -9,8 +9,9 @@ import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 maplibregl.setWorkerUrl(workerUrl);
 import { isDark, useStore } from "../lib/store";
 import { useT } from "../lib/i18n";
-import { token } from "../lib/colors";
+import { token, tokens } from "../lib/colors";
 import { useBasemap, type Basemap } from "../lib/basemap";
+import { streetLook } from "../lib/netstyle";
 
 // OpenFreeMap's credit, with its links; a style of the DSO's own brings its credit as plain text
 const OPENFREEMAP_CREDIT = '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors · <a href="https://openfreemap.org">OpenFreeMap</a>';
@@ -55,11 +56,14 @@ export interface MapViewProps {
    * MapLibre shows when it holds a gesture back.
    */
   gestureHelp?: { windows: string; mac: string; mobile: string };
+  /** a network's map: the day background in the colours of a city plan (lib/netstyle.ts) and a
+      scale bar, as network tools draw their maps */
+  network?: boolean;
   children?: React.ReactNode;
   ariaLabel: string;
 }
 
-export function MapView({ center, zoom, pitch = 0, bearing = 0, setup, onReady, interactive = true, basemap = true, gestureHelp, children, ariaLabel }: MapViewProps) {
+export function MapView({ center, zoom, pitch = 0, bearing = 0, setup, onReady, interactive = true, basemap = true, gestureHelp, network = false, children, ariaLabel }: MapViewProps) {
   const ref = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MLMap | null>(null);
   const setupRef = useRef(setup);
@@ -125,6 +129,8 @@ export function MapView({ center, zoom, pitch = 0, bearing = 0, setup, onReady, 
     });
     if (attrib) attribObserver.observe(attrib, { attributes: true, attributeFilter: ["class"] });
     if (interactive) map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "top-left");
+    // a network's map says its scale, as a plan does
+    if (network) map.addControl(new maplibregl.ScaleControl({ maxWidth: 110, unit: "metric" }), "bottom-right");
     mapRef.current = map;
     const onStyle = () => {
       styleReady = true;
@@ -133,6 +139,8 @@ export function MapView({ center, zoom, pitch = 0, bearing = 0, setup, onReady, 
         for (const layer of map.getStyle().layers ?? []) {
           if (/building/i.test(layer.id)) map.setLayoutProperty(layer.id, "visibility", "none");
         }
+        // under a network, the day background reads as a city plan; another style is the DSO's own
+        if (network && bmRef.current.offered === "openfreemap" && !isDark()) streetLook(map, tokens());
         setupRef.current(map);
         // interaction handlers and the initial camera must not wait for basemap tiles (slow network)
         if (!readyCalled) {
@@ -152,7 +160,10 @@ export function MapView({ center, zoom, pitch = 0, bearing = 0, setup, onReady, 
       map.setStyle(offlineStyle());
     };
     map.on("error", (e: any) => {
-      if (/fetch|Failed|NetworkError|style/i.test(String(e?.error?.message ?? ""))) fallback();
+      const message = String(e?.error?.message ?? "");
+      if (/fetch|Failed|NetworkError|style/i.test(message)) fallback();
+      // anything else is ours (a layer MapLibre refused): said, not swallowed
+      else console.warn("[kapacitet] map:", message);
     });
     const timer = window.setTimeout(fallback, 8000);
     // MapLibre follows the window's size, not its own box's: opening or folding the project tree
@@ -168,6 +179,13 @@ export function MapView({ center, zoom, pitch = 0, bearing = 0, setup, onReady, 
       creditRef.current = null;
     };
   }, [ready]);
+
+  // In plan or tilted (View > Map angle): the camera turns where it stands, no new map
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || (map.getPitch() === pitch && map.getBearing() === bearing)) return;
+    map.jumpTo({ pitch, bearing });
+  }, [pitch, bearing]);
 
   // Switch basemap with the theme (not on mount: the constructor already loaded the right one);
   // custom layers are re-added by `setup` on style.load.

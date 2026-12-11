@@ -111,6 +111,11 @@ Inne i ett projekt ramas vyn in av fyra delar:
   automatiskt från nätets egna tabeller och har kartans färger, samma valda hus och samma kort
   under pekaren. Närmare visas husnumren, och sedan varje kabels typ och längd och namnet på den
   nod den når. *Visa › Nätet som* och tangenten V gör samma sak, och valet sparas.
+- **Varje utgående ledning har sin färg.** På kartan och i schemat har kablarna och kabelskåpen sin
+  utgående lednings färg, med beteckningen (L1, L2…) vid ledningens början; husen behåller färgen för
+  det vyn visar om dem. Kartan visas i plan, ovanifrån, på en stadskarta med skalstock; *Plan | 3D*
+  (eller *Visa › Kartans vinkel*) lutar den. I grannskapet färgar *Färglägg kablar efter: Belastning*
+  kablarna efter timmens belastning i stället.
 - **Nätet kan ändras i sitt schema.** *Arkiv › Redigera nätet…* öppnar nätredigeraren med det öppna
   projektets nät. Klicka på en skena, en kabel, en kund eller transformatorn i enlinjeschemat och ange
   dess data bredvid; lägg till ett kabelskåp, en utgående ledning eller en kund på en servisledning

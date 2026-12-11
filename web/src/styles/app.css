@@ -1395,6 +1395,12 @@ main:focus { outline: none; }
 .house-key.static, .house-key.existing { border-color: var(--neutral-series); background: var(--neutral-series); }
 .house-key.hourly { border-color: var(--good-fill); background: var(--good-fill); }
 .house-key.static_only { border-color: var(--warning-fill); background: var(--warning-fill); }
+/* the feeders' key: each tag beside a stroke of its cables' colour (lib/netstyle.ts) */
+.feeder-key { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); }
+.feeder-key-label { color: var(--text-secondary); }
+.feeder-key-item { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.feeder-swatch { display: inline-block; flex: none; width: 14px; height: 4px; border-radius: 2px; background: var(--feeder-c, var(--text-secondary)); }
+.feeder-key-note { flex-basis: 100%; }
 .house-status { display: inline-flex; align-items: center; gap: var(--space-2); }
 .house-status.none { color: var(--text-muted); }
 /* a reading with the colour the map gives it: the colour sits beside the figure, the
@@ -1446,10 +1452,13 @@ main:focus { outline: none; }
 .sld.is-cooperative { touch-action: pan-x pan-y; }
 .sld-hint[hidden] { display: none; }
 .sld-svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; user-select: none; -webkit-user-select: none; }
-.sld-wire { fill: none; stroke: var(--text-secondary); stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
+/* a cable and a bar: the hour's state where the screen paints one (`--paint`), else their feeder's
+   colour (`--feeder-c`, lib/netstyle.ts), else ink; the busbar and the transformer have no feeder */
+.sld-wire { fill: none; stroke: var(--paint, var(--feeder-c, var(--text-secondary))); stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
+.sld-node { fill: var(--paint, var(--feeder-c, var(--text-primary))); stroke: var(--bg-base); stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
 /* a customer on the bus itself has no cable of its own: a hairline ties its mark to the bar */
 .sld-tie { stroke: var(--border-strong); stroke-width: 1px; }
-.sld-bar { stroke: var(--text-primary); stroke-width: 3.5px; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.sld-bar { stroke: var(--paint, var(--feeder-c, var(--text-primary))); stroke-width: 3.5px; stroke-linecap: round; vector-effect: non-scaling-stroke; }
 .sld-bar.is-root { stroke-width: 5px; }
 .sld-mark { fill: var(--house-none); stroke: var(--border-strong); stroke-width: 1px; vector-effect: non-scaling-stroke; }
 .sld-ring { display: none; fill: none; stroke: var(--accent); stroke-width: 2px; vector-effect: non-scaling-stroke; }
@@ -1466,6 +1475,7 @@ main:focus { outline: none; }
 /* the network editor's pick, in the selection's blue: a cable, a bar, a customer's mark, the transformer */
 .sld .is-picked > .sld-wire, .sld g.is-picked > .sld-wire { stroke: var(--accent); stroke-width: 3px; }
 .sld .is-picked > .sld-bar { stroke: var(--accent); }
+.sld .is-picked > .sld-node { fill: var(--accent); }
 .sld .is-picked > .sld-mark { stroke: var(--accent); stroke-width: 2.5px; }
 .sld .sld-trafo.is-picked .sld-winding { stroke: var(--accent); stroke-width: 3px; }
 /* the words stand in groups that scale back by the view's inverse (Diagram's Words), so they read at
@@ -1488,7 +1498,9 @@ main:focus { outline: none; }
 .sld-tools .icon-btn { border: 0; border-radius: 0; background: transparent; }
 .sld-tools .icon-btn + .icon-btn { border-top: 1px solid var(--border); }
 /* map or diagram: the two ways to see the network, top right of either */
-.net-switch { position: absolute; top: 10px; right: 10px; z-index: 3; border: 1px solid var(--border); background: var(--bg-elevated); }
+/* top right of either view: the map's angle (on the map), then map or diagram */
+.net-switches { position: absolute; top: 10px; right: 10px; z-index: 3; display: flex; gap: var(--space-2); }
+.net-switch { border: 1px solid var(--border); background: var(--bg-elevated); }
 .net-switch button[aria-pressed="true"] { background: var(--bg-inset); }
 /* a medium-voltage project's drawing stands in its capacity screen, over the table of the same buses */
 .mv-net { min-height: 0; margin-bottom: var(--space-5); }

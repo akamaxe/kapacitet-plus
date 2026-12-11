@@ -141,6 +141,28 @@
   --volt-mid: #7b8389;
   --volt-high: #d2782f;
 
+  /* the feeders, categorical, as network tools colour them: eight in this fixed order (each one apart
+     from the next and the eighth from the first under colour-vision deficiency, dataviz validator),
+     repeated from the ninth feeder on; none of them is the signal green, amber or red, SL blue or the
+     static grey. Cables and cabinets only: a feeder is always named beside its colour. */
+  --feeder-1: #1f8fbf;  /* cyan */
+  --feeder-2: #c2378a;  /* magenta */
+  --feeder-3: #6d4bc4;  /* violet */
+  --feeder-4: #008f86;  /* teal */
+  --feeder-5: #a65a24;  /* sienna */
+  --feeder-6: #4c5fd0;  /* indigo */
+  --feeder-7: #d0679f;  /* rose */
+  --feeder-8: #8c7a1a;  /* olive */
+
+  /* the street map under a network, by day: OpenFreeMap's positron in the colours of a city plan */
+  --map-land: #f1ede6;
+  --map-block: #ead9bf;
+  --map-park: #dce6cc;
+  --map-wood: #d2dfbf;
+  --map-water: #b4d2e8;
+  --map-road: #ffffff;
+  --map-road-edge: #cfc6b8;
+
   /* only what floats casts a shadow: a ring and one soft depth with an offset */
   --float-shadow: 0 0 0 1px rgba(22, 32, 43, 0.08), 0 10px 28px -8px rgba(22, 32, 43, 0.22);
   --night-tint: 12, 22, 40;
@@ -192,6 +214,14 @@
   --volt-low: #5b8bd0;
   --volt-mid: #cfcbc3;
   --volt-high: #e08a45;
+  --feeder-1: #3fa2d6;
+  --feeder-2: #e0609f;
+  --feeder-3: #9a7fe6;
+  --feeder-4: #2fb3a8;
+  --feeder-5: #d0864f;
+  --feeder-6: #7d8cf0;
+  --feeder-7: #d978ab;
+  --feeder-8: #a8962f;
   --float-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 14px 36px -10px rgba(0, 0, 0, 0.65);
   --night-tint: 2, 6, 14;
 }
@@ -244,6 +274,14 @@
     --volt-low: #5b8bd0;
     --volt-mid: #cfcbc3;
     --volt-high: #e08a45;
+    --feeder-1: #3fa2d6;
+    --feeder-2: #e0609f;
+    --feeder-3: #9a7fe6;
+    --feeder-4: #2fb3a8;
+    --feeder-5: #d0864f;
+    --feeder-6: #7d8cf0;
+    --feeder-7: #d978ab;
+    --feeder-8: #a8962f;
     --float-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 14px 36px -10px rgba(0, 0, 0, 0.65);
     --night-tint: 2, 6, 14;
   }

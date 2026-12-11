@@ -7,19 +7,23 @@ import { houseStatus, statusColor, useHourly } from "../lib/houses";
 import { useT } from "../lib/i18n";
 import { useProjectKind, useProjectT } from "../lib/project";
 import { useStore } from "../lib/store";
+import { addNetworkMarks, cameraOf, feederExpression } from "../lib/netstyle";
 import { Mark } from "./bits";
 import { Icon } from "./Icon";
 import { Term } from "./Term";
 import { MapView, fitTo, housePoints, keepInView } from "./MapView";
 import { Diagram, NetSwitch, type DiagramTip } from "./Diagram";
+import { FeederKey, feedersOf } from "./FeederKey";
 
 type Tip = { x: number; y: number; cid: number; address: string; status: string };
 
 /**
- * The network on the real map, in 3D: the houses OpenStreetMap maps, raised by their floors and
- * coloured by how their solar is connected, the synthetic cables in ink and the substation where
- * OpenStreetMap places it. Drag to move and turn it; the wheel zooms only with Ctrl held, so the
- * page around it still scrolls. A house opens a connection request for it.
+ * The network on the real map, as a network tool draws it: in plan over a street map by default (or
+ * tilted, with the houses raised by their floors), the synthetic cables and their cabinets in their
+ * feeder's colour with each feeder's tag at its head, the houses OpenStreetMap maps coloured by how
+ * their solar is connected, and the substation where OpenStreetMap places it. Drag to move and turn
+ * it; the wheel zooms only with Ctrl held, so the page around it still scrolls. A house opens a
+ * connection request for it.
  */
 export function NetworkMap() {
   const t = useT();
@@ -38,8 +42,10 @@ export function NetworkMap() {
 
   const houses: any[] = net.data?.features.filter((x: any) => x.properties.layer === "house") ?? [];
   const feeders = new Set(houses.map((h) => h.properties.feeder)).size;
+  const feederList = useMemo(() => feedersOf(net.data?.features), [net.data]);
+  const camera = cameraOf(useStore((s) => s.mapTilt));
 
-  // the box holds the whole drawing; tilted, the houses read small, so the view steps in a little
+  // the box holds the whole drawing; the houses read small, so the view steps in a little
   const frameView = (map: MLMap) => {
     if (!net.data?.bbox) return;
     fitTo(map, net.data.bbox, 24);
@@ -67,14 +73,16 @@ export function NetworkMap() {
       add("net-cables", fc(of("cable")));
       add("net-houses", fc(raised), "cid");
       add("net-sub", fc(of("substation")));
-      if (map.getLayer("net-houses")) return;
+      const marks = () => addNetworkMarks(map, net.data.features, tk, { prefix: "net-", tag: (n) => t("sld.feederTag", { n }) });
+      if (map.getLayer("net-houses")) { marks(); return; }
       map.addLayer({ id: "net-context", type: "fill", source: "net-context", paint: { "fill-color": tk.text2, "fill-opacity": 0.1 } });
       map.addLayer({
         id: "net-cables", type: "line", source: "net-cables",
         layout: { "line-cap": "round", "line-join": "round" },
         paint: {
-          "line-color": tk.text,
-          "line-opacity": 0.85,
+          // every feeder in a colour of its own, as a network tool draws it (lib/netstyle.ts)
+          "line-color": feederExpression(tk, tk.text2),
+          "line-opacity": 0.95,
           // zoom must be the top-level input of interpolate; the cable kind is decided inside
           "line-width": ["interpolate", ["linear"], ["zoom"],
             14, ["case", ["==", ["get", "kind"], "main"], 1.6, 0.6],
@@ -98,9 +106,10 @@ export function NetworkMap() {
         id: "net-sub", type: "circle", source: "net-sub",
         paint: { "circle-radius": 8, "circle-color": tk.surface, "circle-stroke-width": 3.5, "circle-stroke-color": tk.accent },
       });
+      marks();
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [net.data, theme, envelopes],
+    [net.data, theme, envelopes, t],
   );
 
   // the map calls `setup` when its style loads; data that arrives after that is put on it here
@@ -182,7 +191,7 @@ export function NetworkMap() {
   const reset = () => {
     const map = mapRef.current;
     if (!map) return;
-    map.jumpTo({ pitch: 50, bearing: -18 });
+    map.jumpTo(camera);
     frameView(map);
   };
 
@@ -205,8 +214,9 @@ export function NetworkMap() {
             key={lang}
             center={meta.data.center}
             zoom={16}
-            pitch={50}
-            bearing={-18}
+            pitch={camera.pitch}
+            bearing={camera.bearing}
+            network
             setup={setup}
             onReady={onReady}
             gestureHelp={{ windows: t("net.gestures.windows"), mac: t("net.gestures.mac"), mobile: t("net.gestures.mobile") }}
@@ -242,6 +252,7 @@ export function NetworkMap() {
           </>
         )}
         <span><i className="house-key" />{t("twin.status.none")}</span>
+        <FeederKey feeders={feederList} />
         {kind === "reference" ? (
           <>
             <span className="net-src"><Mark kind="real" />{t("net.srcReal")}</span>

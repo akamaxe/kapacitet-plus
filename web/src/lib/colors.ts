@@ -48,6 +48,18 @@ function readTokens() {
     voltLow: tk("--volt-low"),
     voltMid: tk("--volt-mid"),
     voltHigh: tk("--volt-high"),
+    // the feeders' colours, in their fixed order (lib/netstyle.ts takes a feeder to its slot)
+    feeders: ["--feeder-1", "--feeder-2", "--feeder-3", "--feeder-4", "--feeder-5", "--feeder-6", "--feeder-7", "--feeder-8"].map(tk),
+    // the street map under a network by day (lib/netstyle.ts, streetLook)
+    map: {
+      land: tk("--map-land"),
+      block: tk("--map-block"),
+      park: tk("--map-park"),
+      wood: tk("--map-wood"),
+      water: tk("--map-water"),
+      road: tk("--map-road"),
+      roadEdge: tk("--map-road-edge"),
+    },
     font: tk("--font-sans"),
     // §2's chart scale: ticks and sources, labels, values on a chart, the one annotated figure
     size: {

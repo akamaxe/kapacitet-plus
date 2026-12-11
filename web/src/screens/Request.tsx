@@ -31,6 +31,8 @@ import { useStore } from "../lib/store";
 import { hourlyVerdict, staticNoteKey } from "../lib/verdicts";
 import { useEnvelopeView, useFeatures } from "../lib/features";
 import { situationStatus, statusColor } from "../lib/houses";
+import { addNetworkMarks, cameraOf, feederExpression } from "../lib/netstyle";
+import { FeederKey, feedersOf } from "../components/FeederKey";
 
 type Stage = "static" | "envelope" | "verify" | "risk" | "economics" | "done";
 const STAGES: Stage[] = ["static", "envelope", "verify", "risk", "economics"];
@@ -143,6 +145,9 @@ export default function Request() {
     { n: meta.data?.weather_years?.length ?? "–" });
 
   const houses = useMemo(() => net.data?.features.filter((x: any) => x.properties.layer === "house") ?? [], [net.data]);
+  const feederList = useMemo(() => feedersOf(net.data?.features), [net.data]);
+  // the map in plan or tilted (View > Map angle), the person's choice
+  const camera = cameraOf(useStore((s) => s.mapTilt));
   const S = show.data?.data?.showcase;
   const B = bases.data?.data as Record<string, { firm_cids: number[]; nonfirm_cids: number[] }> | undefined;
   const status = useMemo(() => {
@@ -277,7 +282,7 @@ export default function Request() {
     const tk = tokens();
     const fc = (features: any[]) => ({ type: "FeatureCollection", features });
     const ctx = net.data.features.filter((x: any) => x.properties.layer === "context");
-    const cables = net.data.features.filter((x: any) => x.properties.layer === "cable" && x.properties.kind === "main");
+    const cables = net.data.features.filter((x: any) => x.properties.layer === "cable");
     const hs = houses.map((h: any) => ({ ...h, properties: { ...h.properties, height: Math.max(1, h.properties.levels) * 3.2 } }));
     if (!map.getSource("houses")) {
       map.addSource("context", { type: "geojson", data: fc(ctx) } as any);
@@ -286,7 +291,18 @@ export default function Request() {
     }
     if (!map.getLayer("houses")) {
       map.addLayer({ id: "context", type: "fill", source: "context", paint: { "fill-color": tk.border, "fill-opacity": 0.7 } });
-      map.addLayer({ id: "mains", type: "line", source: "mains", paint: { "line-color": tk.borderStrong, "line-width": 1.5 } });
+      // the cables in their feeder's colour, main cables heavier than service cables (lib/netstyle.ts)
+      map.addLayer({
+        id: "mains", type: "line", source: "mains",
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: {
+          "line-color": feederExpression(tk, tk.text2),
+          "line-opacity": 0.9,
+          "line-width": ["interpolate", ["linear"], ["zoom"],
+            14, ["case", ["==", ["get", "kind"], "main"], 1.6, 0.6],
+            18, ["case", ["==", ["get", "kind"], "main"], 5, 1.6]],
+        },
+      });
       map.addLayer({
         id: "houses", type: "fill-extrusion", source: "houses",
         paint: {
@@ -296,9 +312,11 @@ export default function Request() {
         },
       });
     }
+    // the cabinets as dots in their feeder's colour, their names from near, each feeder's tag at its head
+    addNetworkMarks(map, net.data.features, tk, { prefix: "rq-", tag: (n) => t("sld.feederTag", { n }) });
     paintRef.current(map);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [net.data, theme]);
+  }, [net.data, theme, t]);
 
   const paintHouses = useCallback((map: MLMap | null) => {
     if (!map || !map.getSource("houses")) return;
@@ -457,7 +475,7 @@ export default function Request() {
             </div>
             </Diagram>
           ) : (
-          <MapView center={meta.data.center} zoom={16} pitch={45} bearing={-18} setup={setup} onReady={onReady}
+          <MapView center={meta.data.center} zoom={16} pitch={camera.pitch} bearing={camera.bearing} setup={setup} onReady={onReady} network
             basemap={net.data.drawing?.layout !== "schematic"} ariaLabel={t("req.title")}>
             <NetSwitch />
             <div className="map-legend fit">
@@ -470,6 +488,7 @@ export default function Request() {
                 ...(shown.has("none") ? [{ color: tokens().houseNone, label: t("twin.status.none") }] : []),
                 { color: tokens().accent, label: t("req.house") },
               ]} />
+              <FeederKey feeders={feederList} />
             </div>
           </MapView>
           )}

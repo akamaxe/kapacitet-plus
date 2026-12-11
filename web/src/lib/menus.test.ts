@@ -196,3 +196,38 @@ describe("the actions the search lists", () => {
     expect(none).not.toContain("help.tour");
   });
 });
+
+describe("how the network is drawn", () => {
+  const drawing = (s: MenuState) => {
+    const a = { ...actions(), netView: vi.fn(), mapTilt: vi.fn(), cableColor: vi.fn() };
+    const view = buildMenus(t, s, a).find((m) => m.id === "view")!.items;
+    return { a, view, item: (id: string) => view.find((i) => i.id === id)! };
+  };
+
+  it("offers the map in plan or tilted, plan unless the person chose 3D", () => {
+    const { a, item } = drawing(work);
+    expect([item("view.tilt.plan").checked, item("view.tilt.tilt").checked]).toEqual([true, false]);
+    expect(item("view.tilt.plan").group).toBe(t("net.tilt"));
+    item("view.tilt.tilt").run();
+    expect(a.mapTilt).toHaveBeenCalledWith("tilt");
+    expect(drawing({ ...work, mapTilt: "tilt" }).item("view.tilt.tilt").checked).toBe(true);
+    // the start window draws no network
+    expect(drawing(start).item("view.tilt.plan").disabled).toBe(true);
+  });
+
+  it("colours the cables by feeder, and by the hour's loading only where a screen has one", () => {
+    const { item } = drawing(work);
+    expect(item("view.cables.feeder").checked).toBe(true);
+    expect(item("view.cables.loading").disabled).toBe(true);           // the capacity screen has no hour
+    const twin = drawing({ ...work, screen: "twin", cableLoading: true, cableColor: "loading" });
+    expect(twin.item("view.cables.loading").disabled).toBe(false);
+    expect(twin.item("view.cables.loading").checked).toBe(true);
+    twin.item("view.cables.feeder").run();
+    expect(twin.a.cableColor).toHaveBeenCalledWith("feeder");
+  });
+
+  it("are choices, not actions: the search does not list them", () => {
+    const got = menuActions(buildMenus(t, work, { ...actions(), netView: vi.fn(), mapTilt: vi.fn(), cableColor: vi.fn() })).map((f) => f.id);
+    expect(got.some((id) => id.startsWith("view.tilt.") || id.startsWith("view.cables."))).toBe(false);
+  });
+});

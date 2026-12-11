@@ -4,6 +4,10 @@ import { isLang, loadLang, type Lang } from "./i18n/core";
 export type Screen = "national" | "twin" | "compare" | "request" | "operation" | "report" | "scenarios" | "method";
 /** The two ways a screen draws the network: on the map, or as a single-line diagram. */
 export type NetView = "map" | "diagram";
+/** the map seen from straight above, as a network map is drawn, or tilted with the houses raised */
+export type MapTilt = "plan" | "tilt";
+/** what colours a cable where the screen has the hour's loading to show: its feeder, or that loading */
+export type CableColor = "feeder" | "loading";
 export const SCREENS: Screen[] = ["national", "twin", "compare", "request", "operation", "report", "scenarios", "method"];
 /** The start window (the projects) or the workbench of the project that is open. */
 /** "edit": the network editor (screens/NetworkEditor.tsx), `#/edit` */
@@ -247,6 +251,13 @@ interface State {
       connected (the single-line diagram); the person's choice, kept on this machine */
   netView: NetView;
   setNetView: (view: NetView) => void;
+  /** the maps in plan (from straight above, the default) or tilted in 3D; the person's choice, kept */
+  mapTilt: MapTilt;
+  setMapTilt: (tilt: MapTilt) => void;
+  /** the neighbourhood's cables by their feeder (as on every other screen) or by the hour's loading;
+      the person's choice, kept */
+  cableColor: CableColor;
+  setCableColor: (c: CableColor) => void;
   /** each house's status as the screen on show paints it, where that differs from the project's
       own (the request screen: the grid situation a request meets); the tree keys its houses by it */
   houseStatus: Map<number, string> | null;
@@ -321,6 +332,16 @@ export const useStore = create<State>((set) => ({
   setNetView: (netView) => {
     writeLS("kap.netview", netView);
     set({ netView });
+  },
+  mapTilt: readLS("kap.maptilt", "plan") === "tilt" ? "tilt" : "plan",
+  setMapTilt: (mapTilt) => {
+    writeLS("kap.maptilt", mapTilt);
+    set({ mapTilt });
+  },
+  cableColor: readLS("kap.cablecolor", "feeder") === "loading" ? "loading" : "feeder",
+  setCableColor: (cableColor) => {
+    writeLS("kap.cablecolor", cableColor);
+    set({ cableColor });
   },
   houseStatus: null,
   treeOpen: readLS("kap.tree", "open") !== "rail",

@@ -1,5 +1,5 @@
 import { LANGS, LANG_NAMES, type Lang, type TFn } from "./i18n";
-import { SCREENS, type NetView, type Screen, type Theme, type View } from "./store";
+import { SCREENS, type CableColor, type MapTilt, type NetView, type Screen, type Theme, type View } from "./store";
 
 /**
  * The menus, as data. One list feeds the menu bar, the sheet a narrow window shows in its place
@@ -58,6 +58,11 @@ export interface MenuState {
   basemap?: { on: boolean; offered: boolean };
   /** how the network is drawn where a screen draws it (lib/store.ts) */
   netView?: NetView;
+  /** the maps in plan or tilted in 3D, and what colours the cables (lib/store.ts) */
+  mapTilt?: MapTilt;
+  cableColor?: CableColor;
+  /** the screen on show has the hour's loading to colour its cables by (the neighbourhood) */
+  cableLoading?: boolean;
   /** what the network editor has in hand while it is the view (lib/editor.ts) */
   editing?: "project" | "new";
 }
@@ -83,6 +88,9 @@ export interface MenuActions {
   toggleBasemap?: () => void;
   /** the network on the map or as a single-line diagram (components/Diagram.tsx) */
   netView?: (v: NetView) => void;
+  /** the maps in plan or tilted in 3D; the cables by their feeder or the hour's loading */
+  mapTilt?: (v: MapTilt) => void;
+  cableColor?: (v: CableColor) => void;
   fullscreen: () => void;
   theme: (t: Theme) => void;
   lang: (l: Lang) => void;
@@ -178,6 +186,30 @@ export function buildMenus(t: TFn, s: MenuState, a: MenuActions): Menu[] {
         ...(i === 0 ? { sep: true, group: t("net.view") } : {}),
       }))
     : [];
+  // the maps seen from straight above, as a network map is drawn, or tilted with the houses raised
+  const tilted: MenuItem[] = a.mapTilt
+    ? (["plan", "tilt"] as MapTilt[]).map((v, i): MenuItem => ({
+        id: `view.tilt.${v}`,
+        label: t(`menu.view.tilt.${v}`),
+        run: () => a.mapTilt!(v),
+        checked: (s.mapTilt ?? "plan") === v,
+        radio: true,
+        disabled: !work,
+        ...(i === 0 ? { sep: true, group: t("net.tilt") } : {}),
+      }))
+    : [];
+  // the cables by their feeder, as on every screen, or by the hour's loading where there is one
+  const cables: MenuItem[] = a.cableColor
+    ? (["feeder", "loading"] as CableColor[]).map((v, i): MenuItem => ({
+        id: `view.cables.${v}`,
+        label: t(`menu.view.cables.${v}`),
+        run: () => a.cableColor!(v),
+        checked: (s.cableColor ?? "feeder") === v,
+        radio: true,
+        disabled: !work || !s.cableLoading,
+        ...(i === 0 ? { sep: true, group: t("net.cables") } : {}),
+      }))
+    : [];
   const view: Menu = {
     id: "view",
     label: t("menu.view"),
@@ -185,6 +217,8 @@ export function buildMenus(t: TFn, s: MenuState, a: MenuActions): Menu[] {
       ...looks,
       ...frame,
       ...drawn,
+      ...tilted,
+      ...cables,
       ...THEMES.map((th, i): MenuItem => ({
         id: `theme.${th}`,
         label: t(`shell.theme.${th}`),

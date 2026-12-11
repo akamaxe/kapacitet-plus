@@ -560,6 +560,13 @@ name of the bus it reaches. *View › Network as* and the key **V** do the same,
 A medium-voltage project's capacity screen draws its network the same way, with what each bus takes
 written at its bar.
 
+Both drawings colour the network as a network tool does: every feeder in a colour of its own, its
+cables and its cabinets alike, with its tag (F1, F2…) at its head and each cabinet a dot with its
+name from near, while the houses keep the colours of what the screen says about them. The maps open in
+plan, over a street map coloured as a city plan by day and with a scale bar; *Plan | 3D* (or *View ›
+Map angle*) tilts them with the houses raised. On the neighbourhood, *Colour cables by: Loading* puts
+the hour's loading on the cables instead of their feeder's colour.
+
 **The network can be changed on its diagram.** *File › Edit network…* opens the network editor on the
 open project's network: pick a bus, a cable, a customer or the transformer on the single-line diagram
 and set its data beside it, add a cabinet, a feeder or a customer on a service cable from the bus that

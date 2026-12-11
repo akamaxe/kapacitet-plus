@@ -3,7 +3,8 @@ import { Icon } from "./Icon";
 import { useFmt } from "../lib/format";
 import { useT } from "../lib/i18n";
 import { SLD, layoutSld, shortLabel, sldInput } from "../lib/sld";
-import { useStore, type NetView } from "../lib/store";
+import { useStore, type MapTilt, type NetView } from "../lib/store";
+import { feederVar } from "../lib/netstyle";
 
 /**
  * The network as a single-line diagram: the same houses, cables and buses the map draws where they
@@ -162,15 +163,20 @@ export const Diagram = forwardRef<DiagramHandle, Props>(function Diagram(
   const last = useRef(new WeakMap<Element, string>());
   const repaint = useCallback(() => {
     const now = fns.current;
-    const put = (el: SVGElement, prop: "fill" | "stroke", color: string | null | undefined) => {
+    // a house's fill is its state's; a cable or a bar takes the state of the hour through `--paint`,
+    // over its feeder's colour (`--feeder-c`, set where it is drawn), so a picked mark's accent, a
+    // class rule, still wins over both
+    const put = (el: SVGElement, prop: "fill" | "--paint", color: string | null | undefined) => {
       const want = color ?? "";
       if (last.current.get(el) === want) return;
       last.current.set(el, want);
-      el.style[prop] = want;                      // "" hands the mark back to its class's ink
+      if (prop === "fill") el.style.fill = want;  // "" hands the mark back to its class's ink
+      else if (want) el.style.setProperty(prop, want);
+      else el.style.removeProperty(prop);         // its feeder's colour again, or the class's ink
     };
     for (const el of marks.current.houses) put(el, "fill", now.houseColor?.(Number(el.dataset.cid), Number(el.dataset.bus)));
-    for (const el of marks.current.wires) put(el, "stroke", now.cableColor?.(Number(el.dataset.line)));
-    for (const el of marks.current.bars) put(el, "stroke", now.busColor?.(Number(el.dataset.bus)));
+    for (const el of marks.current.wires) put(el, "--paint", now.cableColor?.(Number(el.dataset.line)));
+    for (const el of marks.current.bars) put(el, "--paint", now.busColor?.(Number(el.dataset.bus)));
     trafo.current?.classList.toggle("is-over", !!now.trafoOver?.());
   }, []);
 
@@ -409,7 +415,8 @@ export const Diagram = forwardRef<DiagramHandle, Props>(function Diagram(
           const to = layout.nodes.find((n) => n.bus === e.to);
           return (
             <g key={`e${e.line}`} className="sld-cable" data-tip="cable" data-line={e.line} data-pick="cable" data-id={e.line}>
-              <line className="sld-wire" data-paint="wire" data-line={e.line} x1={e.x} y1={e.y1} x2={e.x} y2={e.y2} />
+              <line className="sld-wire" data-paint="wire" data-line={e.line} x1={e.x} y1={e.y1} x2={e.x} y2={e.y2}
+                style={{ ["--feeder-c" as string]: feederVar(e.feeder) }} />
               {fuse != null && <rect className="sld-fuse" x={e.x - 4} y={e.y1 + 12} width={8} height={16} />}
               <line className="sld-hit" x1={e.x} y1={e.y1 + 3} x2={e.x} y2={e.y2 - 3} />
               {e.head && e.feeder != null && (
@@ -440,7 +447,10 @@ export const Diagram = forwardRef<DiagramHandle, Props>(function Diagram(
           const note = busNote?.(n.bus);
           return (
             <g key={`n${n.bus}`} data-pick="bus" data-id={n.bus}>
-              <line className={`sld-bar${n.root ? " is-root" : ""}`} data-paint="bar" data-bus={n.bus} x1={n.x} y1={n.y} x2={n.x2} y2={n.y} />
+              <line className={`sld-bar${n.root ? " is-root" : ""}`} data-paint="bar" data-bus={n.bus} x1={n.x} y1={n.y} x2={n.x2} y2={n.y}
+                style={{ ["--feeder-c" as string]: feederVar(n.feeder) }} />
+              {/* the node where the cable from the substation's side lands, as a network tool marks it */}
+              {!n.root && <circle className="sld-node" cx={n.x} cy={n.y} r={4.5} style={{ ["--feeder-c" as string]: feederVar(n.feeder) }} />}
 
               {note && <Words x={n.x2} y={n.y} lod="near"><text className="sld-text sld-name" x={8} y={4}>{note}</text></Words>}
             </g>
@@ -454,7 +464,8 @@ export const Diagram = forwardRef<DiagramHandle, Props>(function Diagram(
             <g key={`h${l.cid}`} className="sld-house" data-cid={l.cid}>
               {l.line != null ? (
                 <g data-tip="cable" data-line={l.line} data-pick="cable" data-id={l.line}>
-                  <line className="sld-wire" data-paint="wire" data-line={l.line} x1={l.x} y1={l.y0} x2={l.x} y2={l.y - half} />
+                  <line className="sld-wire" data-paint="wire" data-line={l.line} x1={l.x} y1={l.y0} x2={l.x} y2={l.y - half}
+                    style={{ ["--feeder-c" as string]: feederVar(l.feeder) }} />
                   <line className="sld-hit" x1={l.x} y1={l.y0 + 3} x2={l.x} y2={l.y - half} />
                 </g>
               ) : (
@@ -512,19 +523,30 @@ export const Diagram = forwardRef<DiagramHandle, Props>(function Diagram(
 });
 
 /**
- * Map or diagram: the two ways a screen draws the network, as one control on either of them. The
- * choice is the person's and is kept (lib/store.ts, `netView`); View > Network as… and the key V do
- * the same.
+ * Map or diagram: the two ways a screen draws the network, as one control on either of them; on the
+ * map, beside it, the map in plan or tilted in 3D. Both choices are the person's and are kept
+ * (lib/store.ts, `netView` and `mapTilt`); View > Network as… and Map angle, and the key V, do the same.
  */
 export function NetSwitch() {
   const t = useT();
   const view = useStore((s) => s.netView);
   const set = useStore((s) => s.setNetView);
+  const tilt = useStore((s) => s.mapTilt);
+  const setTilt = useStore((s) => s.setMapTilt);
   return (
-    <div className="seg small net-switch" role="group" aria-label={t("net.view")}>
-      {(["map", "diagram"] as NetView[]).map((v) => (
-        <button key={v} type="button" aria-pressed={view === v} onClick={() => set(v)}>{t(`net.view.${v}`)}</button>
-      ))}
+    <div className="net-switches">
+      {view === "map" && (
+        <div className="seg small net-switch" role="group" aria-label={t("net.tilt")}>
+          {(["plan", "tilt"] as MapTilt[]).map((v) => (
+            <button key={v} type="button" aria-pressed={tilt === v} onClick={() => setTilt(v)}>{t(`net.tilt.${v}`)}</button>
+          ))}
+        </div>
+      )}
+      <div className="seg small net-switch" role="group" aria-label={t("net.view")}>
+        {(["map", "diagram"] as NetView[]).map((v) => (
+          <button key={v} type="button" aria-pressed={view === v} onClick={() => set(v)}>{t(`net.view.${v}`)}</button>
+        ))}
+      </div>
     </div>
   );
 }

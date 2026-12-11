@@ -10,20 +10,28 @@ import { Icon } from "../components/Icon";
 import { Term } from "../components/Term";
 import { useApi, useGridState } from "../lib/api";
 import { usePref } from "../lib/prefs";
-import { loadingColor, powerColor, rampCss, tokens, voltageColor } from "../lib/colors";
+import { loadingColor, powerColor, rampCss, tokens, voltageColor, type Tokens } from "../lib/colors";
 import { hoursInYear, hourLabel, useFmt } from "../lib/format";
 import { useT } from "../lib/i18n";
 import { useProjectT } from "../lib/project";
 import { faultText } from "../lib/reasons";
-import { CAPACITY_SCENARIOS, ENVELOPE_SCENARIOS, useStore } from "../lib/store";
+import { CAPACITY_SCENARIOS, ENVELOPE_SCENARIOS, useStore, type CableColor } from "../lib/store";
 import { houseStatus, useHourly, type HouseStatus } from "../lib/houses";
 import { useEnvelopeView } from "../lib/features";
 import { nightOpacity, solarElevation } from "../lib/sun";
+import { addNetworkMarks, cameraOf, feederExpression } from "../lib/netstyle";
+import { FeederKey, feedersOf } from "../components/FeederKey";
 
 type ColorBy = "voltage" | "power";
 /** Colour scales saturate here: ±6 % voltage (limits are ±10 %) and ±8 kW net power. */
 const V_SPAN = 0.06;
 const P_SPAN = 8;
+
+/** The cables' colour rule on the map: their feeder's (lib/netstyle.ts), or the hour's loading that
+ *  `paint` puts on each as its feature state. */
+function cableLineColor(tk: Tokens, mode: CableColor): any {
+  return mode === "loading" ? ["coalesce", ["feature-state", "color"], tk.load[2]] : feederExpression(tk, tk.text2);
+}
 
 type GridState = ReturnType<typeof useGridState>;
 type Rows = { busRow: Map<number, number>; lineRow: Map<number, number> };
@@ -96,6 +104,11 @@ export default function Twin() {
   const tipRef = useRef<(tip: Tip | null) => void>(() => {});
   const lastColor = useRef(new Map<string, string>());
   const [colorBy, setColorBy] = useState<ColorBy>("voltage");
+  // the cables in their feeder's colour or the hour's loading, and the map in plan or tilted: the
+  // person's choices, kept (View > Colour cables by, Map angle)
+  const cableMode = useStore((s) => s.cableColor);
+  const setCableMode = useStore((s) => s.setCableColor);
+  const camera = cameraOf(useStore((s) => s.mapTilt));
   const [openTable, setOpenTable] = useState(false);
   const [openCables, setOpenCables] = useState(false);
   const colRef = useRef<HTMLDivElement>(null);
@@ -114,6 +127,7 @@ export default function Twin() {
 
   const houses = useMemo(() => net.data?.features.filter((x: any) => x.properties.layer === "house") ?? [], [net.data]);
   const cables = useMemo(() => net.data?.features.filter((x: any) => x.properties.layer === "cable") ?? [], [net.data]);
+  const feederList = useMemo(() => feedersOf(net.data?.features), [net.data]);
   // the tooltip looks a feature up on every hover: by id, not by scanning (js-index-maps)
   const housesById = useMemo(() => new Map<number, any>(houses.map((h: any) => [h.properties.cid, h.properties])), [houses]);
   const cablesById = useMemo(() => new Map<number, any>(cables.map((c: any) => [c.properties.line, c.properties])), [cables]);
@@ -146,7 +160,6 @@ export default function Twin() {
       const tk = tokens();
       const fc = (features: any[]) => ({ type: "FeatureCollection", features });
       const ctx = net.data.features.filter((x: any) => x.properties.layer === "context");
-      const cab = net.data.features.filter((x: any) => x.properties.layer === "cabinet");
       const sub = net.data.features.filter((x: any) => x.properties.layer === "substation");
       const hs = houses.map((h: any) => ({ ...h, properties: { ...h.properties, height: Math.max(1, h.properties.levels) * 3.2 } }));
       const add = (id: string, data: any, promoteId?: string) => {
@@ -156,7 +169,6 @@ export default function Twin() {
       add("context", fc(ctx));
       add("cables", fc(cables), "line");
       add("houses", fc(hs), "cid");
-      add("cabinets", fc(cab));
       add("substation", fc(sub));
       if (!map.getLayer("context")) {
         map.addLayer({ id: "context", type: "fill", source: "context", paint: { "fill-color": tk.text2, "fill-opacity": 0.1 } });
@@ -164,7 +176,8 @@ export default function Twin() {
           id: "cables", type: "line", source: "cables",
           layout: { "line-cap": "round", "line-join": "round" },
           paint: {
-            "line-color": ["coalesce", ["feature-state", "color"], tk.load[2]],
+            // in their feeder's colour, or in the hour's loading (feature state, set by `paint`)
+            "line-color": cableLineColor(tk, useStore.getState().cableColor),
             // zoom must be the top-level input of interpolate; the cable kind is decided inside
             "line-width": ["interpolate", ["linear"], ["zoom"],
               14, ["case", ["==", ["get", "kind"], "main"], 2, 0.8],
@@ -183,16 +196,25 @@ export default function Twin() {
           id: "houses-sel", type: "line", source: "houses",
           paint: { "line-color": tk.text, "line-width": ["case", ["boolean", ["feature-state", "hover"], false], 2, 0] },
         });
-        map.addLayer({ id: "cabinets", type: "circle", source: "cabinets", paint: { "circle-radius": 2.5, "circle-color": tk.text2, "circle-stroke-width": 1.5, "circle-stroke-color": tk.surface } });
         map.addLayer({ id: "substation", type: "circle", source: "substation", paint: { "circle-radius": 8, "circle-color": tk.text, "circle-stroke-width": 3, "circle-stroke-color": tk.surface } });
       }
+      // the cabinets as dots in their feeder's colour, their names from near, each feeder's tag at its head
+      addNetworkMarks(map, net.data.features, tk, { prefix: "tw-", tag: (n) => t("sld.feederTag", { n }) });
       // a new style has no feature state: every colour has to be set again
       lastColor.current.clear();
       paintRef.current(map);
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [net.data, theme],
+    [net.data, theme, t],
   );
+
+  // the cables' colouring changed (View > Colour cables by): the layer takes the new rule, and the
+  // hour's loading is put back on every cable
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map?.getLayer("cables")) return;
+    map.setPaintProperty("cables", "line-color", cableLineColor(tokens(), cableMode));
+  }, [cableMode]);
 
   /** Colours the houses, cables and substation for the hour in the store, changing only what changed. */
   const paint = useCallback(
@@ -214,10 +236,13 @@ export default function Twin() {
           ? voltageColor(tk, st.data.voltage(r, h), V_SPAN)
           : powerColor(tk, st.data.power(hs.properties.cid, h), P_SPAN));
       }
-      for (const c of cables) {
-        const r = rows.lineRow.get(c.properties.line);
-        if (r === undefined) continue;
-        put("cables", c.properties.line, loadingColor(tk, st.data.loading(r, h)));
+      // the cables carry the hour only where they are coloured by it
+      if (cableMode === "loading") {
+        for (const c of cables) {
+          const r = rows.lineRow.get(c.properties.line);
+          if (r === undefined) continue;
+          put("cables", c.properties.line, loadingColor(tk, st.data.loading(r, h)));
+        }
       }
       // the substation marker turns critical when the transformer is above its rating
       if (map.getLayer("substation")) {
@@ -226,7 +251,7 @@ export default function Twin() {
         map.setPaintProperty("substation", "circle-radius", over ? 11 : 8);
       }
     },
-    [st.data, rows, houses, cables, colorBy],
+    [st.data, rows, houses, cables, colorBy, cableMode],
   );
 
   paintRef.current = paint;
@@ -357,22 +382,22 @@ export default function Twin() {
           {netView === "diagram" ? (
             <Diagram ref={diagramRef} network={net.data} ariaLabel={t("sld.title", { n: houses.length })}
               selectedCid={selectedCid} onSelect={select} onHover={(tip) => tipRef.current(tip)}
-              houseColor={houseColor} cableColor={cableColor} trafoOver={trafoOver}>
+              houseColor={houseColor} cableColor={cableMode === "loading" ? cableColor : undefined} trafoOver={trafoOver}>
               {st.isLoading && <div className="map-loading" role="status">{t("ui.loading")}</div>}
               {updating && <div className="updating" role="status">{t("twin.updating")}</div>}
               <NetSwitch />
-              <MapLegend colorBy={colorBy} theme={theme} diagram />
+              <MapLegend colorBy={colorBy} cables={cableMode} feeders={feederList} theme={theme} diagram />
               <TipLayer register={tipRef} housesById={housesById} cablesById={cablesById} rows={rows} st={st} />
             </Diagram>
           ) : (
-          <MapView center={center} zoom={16} pitch={50} bearing={-18} setup={setup} onReady={onReady}
+          <MapView center={center} zoom={16} pitch={camera.pitch} bearing={camera.bearing} setup={setup} onReady={onReady} network
             basemap={net.data.drawing?.layout !== "schematic"} ariaLabel={t("twin.title", { n: houses.length })}>
             <Daylight center={center} year={year} />
             {st.isLoading && <div className="map-loading" role="status">{t("ui.loading")}</div>}
             {updating && <div className="updating" role="status">{t("twin.updating")}</div>}
-            <div className="map-toolbar"><button className="icon-btn" aria-label={t("twin.resetView")} title={t("twin.resetView")} onClick={() => { if (mapRef.current && net.data.bbox) { mapRef.current.jumpTo({ pitch: 50, bearing: -18 }); fitTo(mapRef.current, net.data.bbox, 60); keepInView(mapRef.current, housePoints(net.data.features)); } }}><Icon name="reset" size={17} /></button></div>
+            <div className="map-toolbar"><button className="icon-btn" aria-label={t("twin.resetView")} title={t("twin.resetView")} onClick={() => { if (mapRef.current && net.data.bbox) { mapRef.current.jumpTo(camera); fitTo(mapRef.current, net.data.bbox, 60); keepInView(mapRef.current, housePoints(net.data.features)); } }}><Icon name="reset" size={17} /></button></div>
             <NetSwitch />
-            <MapLegend colorBy={colorBy} theme={theme} />
+            <MapLegend colorBy={colorBy} cables={cableMode} feeders={feederList} theme={theme} />
             <TipLayer register={tipRef} housesById={housesById} cablesById={cablesById} rows={rows} st={st} />
           </MapView>
           )}
@@ -425,6 +450,17 @@ export default function Twin() {
               {(["voltage", "power"] as ColorBy[]).map((c) => (
                 <button key={c} aria-pressed={colorBy === c} onClick={() => setColorBy(c)}>
                   {t(c === "voltage" ? "twin.byVoltage" : "twin.byPower")}
+                </button>
+              ))}
+            </div>
+          </div>
+          {/* the cables in their feeder's colour, as on every screen, or in the hour's loading (View > Colour cables by) */}
+          <div className="row">
+            <span className="caption">{t("net.cables")}</span>
+            <div className="seg small" role="group" aria-label={t("net.cables")}>
+              {(["feeder", "loading"] as CableColor[]).map((c) => (
+                <button key={c} aria-pressed={cableMode === c} onClick={() => setCableMode(c)}>
+                  {t(`net.cables.${c}`)}
                 </button>
               ))}
             </div>
@@ -785,7 +821,8 @@ function HouseTable({ houses, rows, st, curtailed, selectedCid, select, year }: 
 }
 
 /** The map's key, drawn from the colour functions the map uses so the two always agree. */
-const MapLegend = memo(function MapLegend({ colorBy, diagram = false }: { colorBy: ColorBy; theme: string; diagram?: boolean }) {
+const MapLegend = memo(function MapLegend({ colorBy, cables, feeders, diagram = false }: {
+  colorBy: ColorBy; cables: CableColor; feeders: number[]; theme: string; diagram?: boolean }) {
   const t = useT();
   const f = useFmt();
   // the voltage limits are model inputs, not constants of this component
@@ -800,7 +837,10 @@ const MapLegend = memo(function MapLegend({ colorBy, diagram = false }: { colorB
   const divGrad = rampCss((x) => voltageColor(tk, 1 + (2 * x - 1) * V_SPAN, V_SPAN));
   // the key lies low along the map's edge and folds away: the map is what the screen is for
   // over the diagram it starts folded: the drawing needs the whole box, and it has no ground to spare
-  const [shown, setShown] = usePref(diagram ? "kap.sld.key" : "kap.twin.key", diagram ? "folded" : "open");
+  // on a phone the map is a band a few hundred pixels high, and the key would cover its controls:
+  // folded there too until the person opens it
+  const narrow = typeof window !== "undefined" && !!window.matchMedia?.("(max-width: 640px)").matches;
+  const [shown, setShown] = usePref(diagram ? "kap.sld.key" : "kap.twin.key", diagram || narrow ? "folded" : "open");
   const open = shown === "open";
   const bodyId = useId();
   return (
@@ -811,6 +851,9 @@ const MapLegend = memo(function MapLegend({ colorBy, diagram = false }: { colorB
         <span>{t("twin.legend.title")}</span>
       </button>
       <div className="map-key-body" id={bodyId} hidden={!open}>
+      {cables === "feeder" ? (
+        <div className="scale scale-feeders"><FeederKey feeders={feeders} /></div>
+      ) : (
       <div className="scale">
         <span>{t("twin.legend.cable")}</span>
         <div className="scale-bar" style={{ background: seqGrad }} />
@@ -824,6 +867,7 @@ const MapLegend = memo(function MapLegend({ colorBy, diagram = false }: { colorB
           <span>{t("twin.legend.over")}</span>
         </span>
       </div>
+      )}
       {colorBy === "voltage" ? (
         <div className="scale">
           <span>{t("twin.legend.voltage")}</span>

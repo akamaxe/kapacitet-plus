@@ -81,7 +81,11 @@ describe("Diagram", () => {
     const wire = el.querySelector<SVGElement>(".sld-cable[data-line='0'] .sld-wire")!;
     expect(mark.style.fill).toBe("rgb(0, 0, 0)");
     expect(other.style.fill).toBe("");                                             // its own ink
-    expect(wire.style.stroke).toBe("rgb(0, 9, 0)");
+    // a cable's state goes over its feeder's colour, which it always carries (lib/netstyle.ts)
+    expect(wire.style.getPropertyValue("--paint")).toBe("rgb(0, 9, 0)");
+    expect(wire.style.getPropertyValue("--feeder-c")).toMatch(/^var\(--feeder-\d\)$/);
+    const quiet = el.querySelector<SVGElement>(".sld-cable:not([data-line='0']) .sld-wire")!;
+    expect(quiet.style.getPropertyValue("--paint")).toBe("");                     // no state: its feeder's colour
     expect(el.querySelector(".sld-trafo")!.classList.contains("is-over")).toBe(false);
     hour = 7;
     act(() => handle.current!.repaint());
@@ -96,15 +100,33 @@ describe("Diagram", () => {
 });
 
 describe("NetSwitch", () => {
+  const groups = (el: HTMLElement) => [...el.querySelectorAll<HTMLElement>(".net-switch")];
+
   it("goes between the map and the diagram, and keeps the choice", async () => {
     useStore.getState().setNetView("map");
     const el = await mount(<NetSwitch />);
-    const [map, diagram] = [...el.querySelectorAll("button")];
+    // on the map, the map's angle stands before map or diagram
+    expect(groups(el).map((g) => g.getAttribute("aria-label"))).toEqual(["Map angle", "Network as"]);
+    const [map, diagram] = [...groups(el)[1].querySelectorAll("button")];
     expect(map.getAttribute("aria-pressed")).toBe("true");
     await act(async () => { diagram.click(); });
     expect(useStore.getState().netView).toBe("diagram");
     expect(diagram.getAttribute("aria-pressed")).toBe("true");
     expect(localStorage.getItem("kap.netview")).toBe("diagram");
+    // the diagram has no angle to choose
+    expect(groups(el).map((g) => g.getAttribute("aria-label"))).toEqual(["Network as"]);
     useStore.getState().setNetView("map");
+  });
+
+  it("sees the map in plan or tilted, and keeps the choice", async () => {
+    useStore.getState().setNetView("map");
+    useStore.getState().setMapTilt("plan");
+    const el = await mount(<NetSwitch />);
+    const [plan, tilt] = [...groups(el)[0].querySelectorAll("button")];
+    expect(plan.getAttribute("aria-pressed")).toBe("true");
+    await act(async () => { tilt.click(); });
+    expect(useStore.getState().mapTilt).toBe("tilt");
+    expect(localStorage.getItem("kap.maptilt")).toBe("tilt");
+    useStore.getState().setMapTilt("plan");
   });
 });

@@ -70,6 +70,8 @@ Excel as it is.
 | DSO | nätbolag | |
 | settings (of the DSO) | inställningar | changed in Operation › Settings; every change is sealed |
 | single-line diagram | enlinjeschema | the network drawn by how it is connected; "Schema" on the switch beside "Karta" |
+| map in plan / tilted | kartan i plan / lutad | the map seen from straight above, or tilted in 3D; "Plan" and "3D" on the switch, "Kartans vinkel" in the menu |
+| feeder tag | ledningsbeteckning | F1, F2… in English and L1, L2… in Swedish, at the feeder's head on the map and the diagram |
 | network editor | nätredigerare | where a network is changed on its single-line diagram and saved as a project of its own |
 | bus, busbar | nod, skena | a bus of the tables is a *nod*; the bar it is drawn as, and the transformer's own, a *skena* |
 | service point, service cable | servispunkt, servisledning | the end of a customer's own cable and the cable itself |

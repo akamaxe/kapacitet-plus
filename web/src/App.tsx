@@ -255,6 +255,8 @@ function Main() {
   // the maps' background, as the installation offers it and this person wants it
   const bm = useBasemap();
   const netView = useStore((s) => s.netView);
+  const mapTilt = useStore((s) => s.mapTilt);
+  const cableColor = useStore((s) => s.cableColor);
   const menus = useMemo(() => {
     const st = () => useStore.getState();
     // a screen's section: the screen is lazy and its sections come with its data, so the place is
@@ -266,9 +268,13 @@ function Main() {
     };
     return buildMenus(t, { view, screen, ready, hasNetwork, canProjects, theme, lang, treeOpen: treeShown, outputOpen,
       screens: shown, label: (s) => screenLabel(t, s, features, envView), envelopes: features.envelopes,
-      basemap: { on: !!bm.styles, offered: bm.offered !== "off" }, netView, editing }, {
+      basemap: { on: !!bm.styles, offered: bm.offered !== "off" }, netView, editing, mapTilt, cableColor,
+      // only the neighbourhood has the hour's loading to colour its cables by
+      cableLoading: view === "work" && screen === "twin" }, {
       toggleBasemap: () => st().setBasemapOff(!st().basemapOff),
       netView: (v) => st().setNetView(v),
+      mapTilt: (v) => st().setMapTilt(v),
+      cableColor: (v) => st().setCableColor(v),
       screen: (s) => st().setScreen(s),
       start: () => { if (st().view !== "start") st().setView("start"); },
       newProject: () => {
@@ -358,7 +364,7 @@ function Main() {
       about: () => openDialog("about"),
     });
   }, [t, view, screen, ready, hasNetwork, canProjects, theme, lang, treeShown, outputOpen, shown.join(), features.envelopes, envView,
-    !!bm.styles, bm.offered, netView, editing]);
+    !!bm.styles, bm.offered, netView, editing, mapTilt, cableColor]);
   const toggleTreeRef = useRef(toggleTree);
   toggleTreeRef.current = toggleTree;
 
