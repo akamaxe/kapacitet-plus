@@ -40,7 +40,7 @@ test("the network editor changes the network on its diagram and saves it as a pr
   await tools.getByRole("button", { name: "Add customer" }).click();
   await tools.getByRole("button", { name: "Add customer" }).click();
   await expect(diagram.locator(".sld-house")).toHaveCount(customers + 2);
-  await expect(page.getByText(`${buses + 3} buses`)).toBeVisible();
+  await expect(page.getByText(`Buses ${buses + 3} ·`)).toBeVisible();
   // what was started is in the output window's last line
   await expect(page.locator(".statusbar")).toContainText("added on a service cable");
 

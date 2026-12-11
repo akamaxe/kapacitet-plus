@@ -102,7 +102,7 @@ describe("the network editor", () => {
     expect(el.querySelector(".panel-title")!.textContent).toBe("Edit the network");
     expect([...el.querySelectorAll(".sld-bar[data-bus]")]).toHaveLength(2);          // the busbar and the cabinet
     expect([...el.querySelectorAll(".sld-house")]).toHaveLength(2);
-    expect(el.textContent).toContain("4 buses, 3 cables and 2 customers.");
+    expect(el.textContent).toContain("Buses 4 · cables 3 · customers 2.");
     expect(button(el, /^Undo$/).disabled).toBe(true);
     expect(button(el, /Insert cabinet in cable/).disabled).toBe(true);
     expect(button(el, /^Remove$/).disabled).toBe(true);
@@ -114,7 +114,7 @@ describe("the network editor", () => {
     const el = await render();
     // nothing picked: a feeder leaves the busbar
     await press(el, /Add feeder/);
-    expect(el.textContent).toContain("5 buses, 4 cables and 2 customers. 1 changes since it was opened.");
+    expect(el.textContent).toContain("Buses 5 · cables 4 · customers 2. Changes since it was opened: 1.");
     expect(el.querySelector(".inspector-title")!.textContent).toBe("Cabinet 5");
     expect(el.querySelector(".is-picked")).not.toBeNull();
     // a customer on a service cable from that cabinet, and another beside it: the cable is the kind the
@@ -202,7 +202,7 @@ describe("the network editor", () => {
 
   it("edits a medium-voltage network as one: connection points with a peak, and no fuse of the editor's", async () => {
     const el = await render(MV_TABLES);
-    expect(el.textContent).toContain("2 buses, 1 cables and 1 connection points.");
+    expect(el.textContent).toContain("Buses 2 · cables 1 · connection points 1.");
     expect(button(el, /Add connection point/)).toBeTruthy();
     expect([...el.querySelectorAll("optgroup")].map((g) => (g as HTMLOptGroupElement).label)).toEqual(["Buses", "Cables", "Connection points"]);
     await pickMark(el.querySelector("line.sld-hit[data-pick='bus'][data-id='1']")!);
@@ -221,7 +221,7 @@ describe("the network editor", () => {
   it("draws a new network from its transformer when that is what is asked for", async () => {
     useEditor.getState().setTarget("new");
     const el = await render();
-    expect(el.textContent).toContain("1 buses, 0 cables and 0 customers.");
+    expect(el.textContent).toContain("Buses 1 · cables 0 · customers 0.");
     expect(button(el, /Save as a new project/).disabled).toBe(true);                   // nothing to build on yet
     await press(el, /Add feeder/);
     await press(el, /Add customer/);
