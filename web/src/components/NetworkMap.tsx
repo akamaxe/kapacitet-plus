@@ -7,7 +7,7 @@ import { houseStatus, statusColor, useHourly } from "../lib/houses";
 import { useT } from "../lib/i18n";
 import { useProjectKind, useProjectT } from "../lib/project";
 import { useStore } from "../lib/store";
-import { addNetworkMarks, cameraOf, feederExpression } from "../lib/netstyle";
+import { addNetworkMarks, cameraOf, feederExpression, houseHeight } from "../lib/netstyle";
 import { Mark } from "./bits";
 import { Icon } from "./Icon";
 import { Term } from "./Term";
@@ -43,7 +43,8 @@ export function NetworkMap() {
   const houses: any[] = net.data?.features.filter((x: any) => x.properties.layer === "house") ?? [];
   const feeders = new Set(houses.map((h) => h.properties.feeder)).size;
   const feederList = useMemo(() => feedersOf(net.data?.features), [net.data]);
-  const camera = cameraOf(useStore((s) => s.mapTilt));
+  const tilt = useStore((s) => s.mapTilt);
+  const camera = cameraOf(tilt);
 
   // the box holds the whole drawing; the houses read small, so the view steps in a little
   const frameView = (map: MLMap) => {
@@ -94,7 +95,8 @@ export function NetworkMap() {
         paint: {
           "fill-extrusion-color": ["match", ["get", "status"], "firm", tk.goodFill, "nonfirm", tk.warningFill,
             "hourly", tk.goodFill, "static", tk.neutralSeries, "static_only", tk.warningFill, tk.houseNone],
-          "fill-extrusion-height": ["get", "height"],
+          // flat in plan, raised by their floors in 3D (lib/netstyle.ts)
+          "fill-extrusion-height": houseHeight(useStore.getState().mapTilt),
           "fill-extrusion-opacity": 0.92,
         },
       });
@@ -118,6 +120,12 @@ export function NetworkMap() {
     // its own source being there says the style is in and `setup` has run once (slow tiles do not count)
     if (map && map.getSource("net-houses")) setup(map);
   }, [setup]);
+
+  // Plan | 3D: the houses lie down or stand up where they are, nothing is rebuilt
+  useEffect(() => {
+    const map = mapRef.current;
+    if (map?.getLayer("net-houses")) map.setPaintProperty("net-houses", "fill-extrusion-height", houseHeight(tilt));
+  }, [tilt]);
 
   const onReady = useCallback(
     (map: MLMap) => {

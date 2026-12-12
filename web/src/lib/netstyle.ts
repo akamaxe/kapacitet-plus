@@ -54,6 +54,16 @@ export function cameraOf(tilt: MapTilt): { pitch: number; bearing: number } {
   return tilt === "tilt" ? { pitch: 50, bearing: -18 } : { pitch: 0, bearing: 0 };
 }
 
+/**
+ * The houses' height on a map: in plan they lie flat on their footprints, as a network plan draws
+ * them, so the network reads over them and no house shows its walls at the edge of the view; tilted,
+ * they stand by their floors. `raised` is a screen's own height for a standing house (the request
+ * raises the house it answers for).
+ */
+export function houseHeight(tilt: MapTilt, raised: ExpressionSpecification = ["get", "height"]): ExpressionSpecification | number {
+  return tilt === "tilt" ? raised : 0;
+}
+
 /** The point `share` of the way along a line, by its length (flat at a neighbourhood's scale). */
 export function along(coords: number[][], share: number): number[] | null {
   if (!coords.length) return null;
@@ -138,8 +148,9 @@ export function streetLook(map: MLMap, tk: Tokens): void {
 
 /**
  * The network's marks over its cables: each cabinet and joint as a dot in its feeder's colour, ringed
- * in the page colour, with its name from near; and each feeder's tag at its head, in ink. They go on
- * top of what the screen drew; a source already there takes the new data.
+ * in the page colour, with its name from near; each feeder's tag at its head, in ink; and the
+ * substation named by its transformer, as the diagram names it and a network tool labels a station.
+ * They go on top of what the screen drew; a source already there takes the new data.
  */
 export function addNetworkMarks(map: MLMap, features: any[], tk: Tokens, opts: { prefix: string; tag: (n: number) => string }): void {
   const fc = (fs: any[]) => ({ type: "FeatureCollection", features: fs });
@@ -151,6 +162,7 @@ export function addNetworkMarks(map: MLMap, features: any[], tk: Tokens, opts: {
   const p = opts.prefix;
   put(`${p}nodes`, fc(features.filter((f) => f?.geometry && (f.properties?.layer === "cabinet" || f.properties?.layer === "junction"))));
   put(`${p}tags`, fc(feederHeads(features, opts.tag)));
+  put(`${p}station`, fc(features.filter((f) => f?.geometry && f.properties?.layer === "substation")));
   if (!map.getLayer(`${p}nodes`)) {
     map.addLayer({
       id: `${p}nodes`, type: "circle", source: `${p}nodes`,
@@ -182,6 +194,17 @@ export function addNetworkMarks(map: MLMap, features: any[], tk: Tokens, opts: {
       layout: {
         "text-field": ["get", "tag"], "text-font": fonts.bold, "text-size": 12.5, "text-padding": 1,
         "text-variable-anchor": ["left", "right", "top", "bottom", "top-left", "bottom-right"], "text-radial-offset": 0.5,
+      },
+      paint: { "text-color": tk.text, "text-halo-color": tk.surface, "text-halo-width": 2 },
+    });
+  }
+  if (!map.getLayer(`${p}station-name`)) {
+    // added last, so it is placed first: the feeders' tags round the substation find room around it
+    map.addLayer({
+      id: `${p}station-name`, type: "symbol", source: `${p}station`, minzoom: 14,
+      layout: {
+        "text-field": ["coalesce", ["get", "trafo_type"], ""], "text-font": fonts.bold, "text-size": 12, "text-padding": 2,
+        "text-variable-anchor": ["right", "left", "bottom", "top"], "text-radial-offset": 1.3,
       },
       paint: { "text-color": tk.text, "text-halo-color": tk.surface, "text-halo-width": 2 },
     });

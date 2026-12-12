@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FEEDER_SLOTS, along, cameraOf, feederColor, feederExpression, feederHeads, feederSlot, feederVar } from "./netstyle";
+import { FEEDER_SLOTS, addNetworkMarks, along, cameraOf, feederColor, feederExpression, feederHeads, feederSlot, feederVar, houseHeight } from "./netstyle";
 import { feedersOf } from "../components/FeederKey";
 import type { Tokens } from "./colors";
 
@@ -68,5 +68,52 @@ describe("the key and the camera", () => {
   it("see the map from straight above in plan, tilted and turned in 3D", () => {
     expect(cameraOf("plan")).toEqual({ pitch: 0, bearing: 0 });
     expect(cameraOf("tilt")).toEqual({ pitch: 50, bearing: -18 });
+  });
+
+  it("lay the houses flat in plan, as a network plan draws them, and raise them in 3D", () => {
+    expect(houseHeight("plan")).toBe(0);
+    expect(houseHeight("tilt")).toEqual(["get", "height"]);
+    const raised = ["*", ["get", "height"], 2] as any;
+    expect(houseHeight("tilt", raised)).toBe(raised);
+    expect(houseHeight("plan", raised)).toBe(0);
+  });
+});
+
+/** Enough of a MapLibre map to see what the marks add to it. */
+function fakeMap(glyphs: boolean) {
+  const sources = new Map<string, any>();
+  const layers: any[] = [];
+  return {
+    layers,
+    sources,
+    getSource: (id: string) => sources.get(id),
+    addSource: (id: string, spec: any) => { sources.set(id, { ...spec, setData: (d: any) => { sources.get(id).data = d; } }); },
+    getLayer: (id: string) => layers.find((l) => l.id === id),
+    addLayer: (spec: any) => { layers.push(spec); },
+    getStyle: () => (glyphs ? { glyphs: "https://example.org/{fontstack}/{range}.pbf", layers: [{ id: "road-name", layout: { "text-font": ["Noto Sans Regular"] } }] } : { layers: [] }),
+  };
+}
+
+describe("the network's marks on a map", () => {
+  const features = [
+    cable(1, 0, 11, [[0, 0], [10, 0]]),
+    { type: "Feature", geometry: { type: "Point", coordinates: [10, 0] }, properties: { layer: "cabinet", feeder: 0, name: "F1 cabinet 1" } },
+    { type: "Feature", geometry: { type: "Point", coordinates: [0, 0] }, properties: { layer: "substation", trafo_type: "0.4 MVA 10/0.4 kV" } },
+  ];
+  const tags = (n: number) => `F${n}`;
+
+  it("name the substation by its transformer, last, so the feeders' tags make room for it", () => {
+    const map = fakeMap(true);
+    addNetworkMarks(map as any, features, { ...tk, text: "#111", surface: "#fff" } as Tokens, { prefix: "t-", tag: tags });
+    expect(map.sources.get("t-station").data.features.map((f: any) => f.properties.trafo_type)).toEqual(["0.4 MVA 10/0.4 kV"]);
+    expect(map.layers.at(-1).id).toBe("t-station-name");
+    expect(map.layers.at(-1).layout["text-field"]).toEqual(["coalesce", ["get", "trafo_type"], ""]);
+    expect(map.layers.map((l) => l.id)).toEqual(["t-nodes", "t-node-names", "t-tags", "t-station-name"]);
+  });
+
+  it("write no words where the background has no glyphs to write them with: the dots stay", () => {
+    const map = fakeMap(false);
+    addNetworkMarks(map as any, features, tk, { prefix: "t-", tag: tags });
+    expect(map.layers.map((l) => l.id)).toEqual(["t-nodes"]);
   });
 });

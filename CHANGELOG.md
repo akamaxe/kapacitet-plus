@@ -16,7 +16,10 @@ Changes before 12 November 2026 are only in that history.
   in plan by default, over a street map coloured as a city plan by day, with a scale bar; *Plan | 3D*
   and *View › Map angle* tilt them as before. On the neighbourhood, *Colour cables by: Feeder |
   Loading* puts the hour's loading on the cables instead. The key and the project tree show each
-  feeder's colour beside its name.
+  feeder's colour beside its name. In plan the houses lie flat on their footprints (tilted, they stand
+  by their floors), the substation is named by its transformer beside its mark, the neighbourhood's key
+  starts folded so the network is seen whole, and in the diagram each customer is a load's arrowhead
+  off its service cable.
 - **A network editor on the single-line diagram.** *File › Edit network…* opens the open project's
   network on its diagram, where a bus, a cable, a customer or the transformer is picked and its data
   set beside it; a cabinet, a feeder or a customer on a service cable is added from the bus that is

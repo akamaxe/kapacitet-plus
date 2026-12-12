@@ -102,7 +102,7 @@ export const SLD = {
   pad: 36,        // around the drawing
   over: 6,        // a bar runs this far past its first and last way
   gap: 1,         // free ways between two feeders
-  leaf: 12,       // a customer's mark, square
+  leaf: 12,       // a customer's mark: a load's arrowhead, this wide and this tall
 };
 
 interface Tree {

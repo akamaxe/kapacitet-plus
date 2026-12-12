@@ -472,7 +472,9 @@ export const Diagram = forwardRef<DiagramHandle, Props>(function Diagram(
                 <line className="sld-wire sld-tie" x1={l.x} y1={l.y0} x2={l.x} y2={l.y - half} />
               )}
               <g data-tip="house" data-cid={l.cid} data-pick="house" data-id={l.cid}>
-                <rect className="sld-mark" data-paint="house" data-cid={l.cid} data-bus={l.bus} x={l.x - half} y={l.y - half} width={SLD.leaf} height={SLD.leaf} />
+                {/* a customer is a load, drawn as network tools draw one: an arrowhead off its service cable */}
+                <path className="sld-mark" data-paint="house" data-cid={l.cid} data-bus={l.bus}
+                  d={`M${l.x - half} ${l.y - half}H${l.x + half}L${l.x} ${l.y + half}Z`} />
                 <rect className="sld-ring" x={l.x - half - 3} y={l.y - half - 3} width={SLD.leaf + 6} height={SLD.leaf + 6} />
                 {/* seen from afar the mark is a few pixels: a ring of its own size on screen says which one is selected */}
                 <Words x={l.x} y={l.y}><circle className="sld-ring sld-pin" r={9} /></Words>

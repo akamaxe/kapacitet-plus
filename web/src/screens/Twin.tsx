@@ -19,7 +19,7 @@ import { CAPACITY_SCENARIOS, ENVELOPE_SCENARIOS, useStore, type CableColor } fro
 import { houseStatus, useHourly, type HouseStatus } from "../lib/houses";
 import { useEnvelopeView } from "../lib/features";
 import { nightOpacity, solarElevation } from "../lib/sun";
-import { addNetworkMarks, cameraOf, feederExpression } from "../lib/netstyle";
+import { addNetworkMarks, cameraOf, feederExpression, houseHeight } from "../lib/netstyle";
 import { FeederKey, feedersOf } from "../components/FeederKey";
 
 type ColorBy = "voltage" | "power";
@@ -108,7 +108,8 @@ export default function Twin() {
   // person's choices, kept (View > Colour cables by, Map angle)
   const cableMode = useStore((s) => s.cableColor);
   const setCableMode = useStore((s) => s.setCableColor);
-  const camera = cameraOf(useStore((s) => s.mapTilt));
+  const tilt = useStore((s) => s.mapTilt);
+  const camera = cameraOf(tilt);
   const [openTable, setOpenTable] = useState(false);
   const [openCables, setOpenCables] = useState(false);
   const colRef = useRef<HTMLDivElement>(null);
@@ -188,7 +189,8 @@ export default function Twin() {
           id: "houses", type: "fill-extrusion", source: "houses",
           paint: {
             "fill-extrusion-color": ["coalesce", ["feature-state", "color"], tk.voltMid],
-            "fill-extrusion-height": ["get", "height"],
+            // flat in plan, raised by their floors in 3D (lib/netstyle.ts)
+            "fill-extrusion-height": houseHeight(useStore.getState().mapTilt),
             "fill-extrusion-opacity": 0.92,
           },
         });
@@ -215,6 +217,12 @@ export default function Twin() {
     if (!map?.getLayer("cables")) return;
     map.setPaintProperty("cables", "line-color", cableLineColor(tokens(), cableMode));
   }, [cableMode]);
+
+  // Plan | 3D: the houses lie down or stand up where they are, nothing is rebuilt
+  useEffect(() => {
+    const map = mapRef.current;
+    if (map?.getLayer("houses")) map.setPaintProperty("houses", "fill-extrusion-height", houseHeight(tilt));
+  }, [tilt]);
 
   /** Colours the houses, cables and substation for the hour in the store, changing only what changed. */
   const paint = useCallback(
@@ -835,12 +843,11 @@ const MapLegend = memo(function MapLegend({ colorBy, cables, feeders, diagram = 
   const seqGrad = rampCss((x) => loadingColor(tk, x * 100));
   // power is drawn on the voltage poles (powerColor), so both scales share one bar
   const divGrad = rampCss((x) => voltageColor(tk, 1 + (2 * x - 1) * V_SPAN, V_SPAN));
-  // the key lies low along the map's edge and folds away: the map is what the screen is for
-  // over the diagram it starts folded: the drawing needs the whole box, and it has no ground to spare
-  // on a phone the map is a band a few hundred pixels high, and the key would cover its controls:
-  // folded there too until the person opens it
-  const narrow = typeof window !== "undefined" && !!window.matchMedia?.("(max-width: 640px)").matches;
-  const [shown, setShown] = usePref(diagram ? "kap.sld.key" : "kap.twin.key", diagram || narrow ? "folded" : "open");
+  // the key lies low along the map's edge and starts folded, on the map as over the diagram: the
+  // network is what the screen is for, and open the key would cover its middle, round the substation.
+  // A network tool keeps its key out of the drawing; here each feeder's tag stands on the map and the
+  // project tree names its colour, so the key is one press away, and the person's choice is kept
+  const [shown, setShown] = usePref(diagram ? "kap.sld.key" : "kap.twin.key", "folded");
   const open = shown === "open";
   const bodyId = useId();
   return (

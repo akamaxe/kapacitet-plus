@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import type { Map as MLMap, MapMouseEvent } from "maplibre-gl";
+import type { ExpressionSpecification, Map as MLMap, MapMouseEvent } from "maplibre-gl";
 import { MapView, fitTo, housePoints, keepInView } from "../components/MapView";
 import { Diagram, NetSwitch } from "../components/Diagram";
 import { Chart, axisStyle } from "../components/Chart";
@@ -31,8 +31,11 @@ import { useStore } from "../lib/store";
 import { hourlyVerdict, staticNoteKey } from "../lib/verdicts";
 import { useEnvelopeView, useFeatures } from "../lib/features";
 import { situationStatus, statusColor } from "../lib/houses";
-import { addNetworkMarks, cameraOf, feederExpression } from "../lib/netstyle";
+import { addNetworkMarks, cameraOf, feederExpression, houseHeight } from "../lib/netstyle";
 import { FeederKey, feedersOf } from "../components/FeederKey";
+
+/** A house's height standing (in 3D): by its floors, and the one the answer is for higher still. */
+const RAISED: ExpressionSpecification = ["case", ["boolean", ["feature-state", "sel"], false], ["*", ["get", "height"], 1.8], ["get", "height"]];
 
 type Stage = "static" | "envelope" | "verify" | "risk" | "economics" | "done";
 const STAGES: Stage[] = ["static", "envelope", "verify", "risk", "economics"];
@@ -147,7 +150,8 @@ export default function Request() {
   const houses = useMemo(() => net.data?.features.filter((x: any) => x.properties.layer === "house") ?? [], [net.data]);
   const feederList = useMemo(() => feedersOf(net.data?.features), [net.data]);
   // the map in plan or tilted (View > Map angle), the person's choice
-  const camera = cameraOf(useStore((s) => s.mapTilt));
+  const tilt = useStore((s) => s.mapTilt);
+  const camera = cameraOf(tilt);
   const S = show.data?.data?.showcase;
   const B = bases.data?.data as Record<string, { firm_cids: number[]; nonfirm_cids: number[] }> | undefined;
   const status = useMemo(() => {
@@ -307,7 +311,8 @@ export default function Request() {
         id: "houses", type: "fill-extrusion", source: "houses",
         paint: {
           "fill-extrusion-color": ["coalesce", ["feature-state", "color"], tk.houseNone],
-          "fill-extrusion-height": ["case", ["boolean", ["feature-state", "sel"], false], ["*", ["get", "height"], 1.8], ["get", "height"]],
+          // flat in plan, raised by their floors in 3D, the chosen house the most (lib/netstyle.ts)
+          "fill-extrusion-height": houseHeight(useStore.getState().mapTilt, RAISED),
           "fill-extrusion-opacity": 0.95,
         },
       });
@@ -332,6 +337,11 @@ export default function Request() {
 
   paintRef.current = paintHouses;
   useEffect(() => paintHouses(mapRef.current), [paintHouses]);
+  // Plan | 3D: the houses lie down or stand up where they are, nothing is rebuilt
+  useEffect(() => {
+    const map = mapRef.current;
+    if (map?.getLayer("houses")) map.setPaintProperty("houses", "fill-extrusion-height", houseHeight(tilt, RAISED));
+  }, [tilt]);
   // the same network as a single-line diagram, in the same colours (View > Network as)
   const netView = useStore((s) => s.netView);
   useEffect(() => {
