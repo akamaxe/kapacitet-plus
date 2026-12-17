@@ -8,6 +8,27 @@ Changes before 12 November 2026 are only in that history.
 
 ### Added
 
+- **A connection study's report.** A new connection point is kept as a connection study, sealed in the
+  chain of evidence, with its report as PDF (English or Swedish, PDF/A-2b) and DOCX, and the hours a
+  connection with conditions is held back as a CSV file (*Report (PDF)*, *Report (Word)* and *Hours held
+  back (CSV)* under the answer; `GET /api/v1/newpoint`, `/newpoint/{id}/report.pdf`, `report.docx`,
+  `hours.csv`). It reads what a developer and its lender ask for: the firm size, the energy held back in
+  the median year and the worst year in ten, when, how deep and how long, the limit that holds it back
+  and the way to the substation with each section's rating, the largest size that loses at most 0.5 to
+  10 % of its energy, what a margin kept by the grid company costs, and the day-ahead price of the hours
+  held back (what the energy was worth for solar; for a battery, how many of those hours are among the
+  six it would trade in). `tools/mv_case.py --reports <dir>` writes the three medium-voltage cases' studies.
+
+### Changed
+
+- **The energy a connection with conditions is held back is now the grid's own.** Each hour held back
+  was given the linear room, cut where it broke a limit but never raised where it was too low; it is now
+  searched upwards with the nonlinear power flow to the largest power that breaks nothing
+  (`engine/curtailment.py`), and the firm size, verified in every hour, is never held back. On the 20 kV
+  example the 5 MW solar farm's energy held back fell from 652 to 590 MWh in the median year
+  (docs/mv-first-case.md); the battery's charging and the charging hub, where the linear room was too
+  kind, are as they were. A battery's export no longer takes the solar losses on its energy.
+
 - **The network drawn as a network tool draws it.** On the map and in the single-line diagram every
   feeder has a colour of its own, its cables and its cabinets alike (eight colours in a fixed order,
   checked for colour-vision separation, repeated from the ninth feeder, whose tag always says which it

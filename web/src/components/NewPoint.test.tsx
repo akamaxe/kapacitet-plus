@@ -14,9 +14,13 @@ function answer(householdFits: boolean) {
     asked_kw: 40, reference_year: 2025, foresight: "perfect",
     years: [{ year: 2024, hours: 61, kwh: 812, share_pct: 0.9, verified: false },
       { year: 2025, hours: 77, kwh: 1033, share_pct: 1.2, verified: true }],
-    hours: { median: 69, min: 61, max: 77 }, kwh: { median: 922, min: 812, max: 1033 }, share_pct: { median: 1.05, min: 0.9, max: 1.2 },
+    hours: { median: 69, min: 61, max: 77 }, kwh: { median: 922, min: 812, max: 1033 },
+    share_pct: { median: 1.05, min: 0.9, max: 1.2, p90: 1.17 },
+    causes: [{ key: ["import", "bus", 7], kind: "bus", name: "Cabinet 3", new: false, limit_pu: 0.9, hours_per_year: 69 }],
+    sizes: { for_loss: [{ loss_pct: 1, median_kw: 33.4, p90_kw: 32.1 }] },
   };
   return {
+    id: "a1b2c3d4e5f6", seal: { seq: 12, digest: "9f3c0d1e2a4b5c6d" },
     point: { at_bus: 27, service_m: 40, fuse_a: 35, pv_kw_ac: 60, load_kw: 40, annual_kwh: 6000, azimuth: 180, tilt: 35 },
     service_type: "NAYY 4x50 SE", mv_band_pu: [0.98, 1.06], reference_year: 2025,
     by_end: { "0.98": { mv_pu: 0.98, years: [2024, 2025] } },
@@ -68,6 +72,14 @@ describe("a new connection point's answer", () => {
     expect(text).toMatch(/larger than the main fuse carries/);
     expect(text).toMatch(/smaller than the household's peak hour/);
     expect(text).not.toMatch(/household alone breaks a limit/);
+    // the connection study: the worst year in ten, what holds it back, the size that loses 1 %, and its files
+    expect(text).toMatch(/worst year in ten, 1\.2\s%/);
+    expect(text).toMatch(/voltage below 0\.90\spu at Cabinet 3, 69 hours a year/);
+    expect(text).toMatch(/Up to 33\.4\skW it would lose at most 1\s%/);
+    const links = [...el.querySelectorAll("a[download]")].map((a) => a.getAttribute("href"));
+    expect(links).toEqual(["/api/v1/newpoint/a1b2c3d4e5f6/report.pdf?lang=en", "/api/v1/newpoint/a1b2c3d4e5f6/report.docx?lang=en",
+      "/api/v1/newpoint/a1b2c3d4e5f6/hours.csv"]);
+    expect(text).toContain("KAP-NP-A1B2C3D4E5F6");
   });
 
   it("says when the household alone does not fit", async () => {

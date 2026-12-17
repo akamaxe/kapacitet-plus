@@ -14,17 +14,22 @@ network, with large connections assessed as the application assesses a new conne
 
 ## Three large connections
 
-| Connection | Asked | Every hour takes | Static snapshot | Held back with conditions (median year, range) | What stops more |
+| Connection | Asked | Every hour takes | Static snapshot | Held back with conditions (median year, range; 1 year in 10) | What stops more |
 |---|---|---|---|---|---|
 | A 10 MW battery at the substation's 20 kV busbar (export) | 10.00 MW | 14.79 MW | 14.85 MW | nothing: it fits every hour | line_rev (2015) |
-| A 10 MW battery at the substation's 20 kV busbar (import) | 10.00 MW | 1.92 MW | 1.92 MW | 647 h (642–652), 1 190 MWh | under_v (2015) |
-| A 2 MW charging hub at the far end of the feeder (import) | 2.00 MW | 0.14 MW | 0.14 MW | 4833 h (4828–4844), 3 494 MWh | under_v (2015) |
-| A 5 MW solar farm halfway along the feeder (export) | 5.00 MW | 2.28 MW | 2.18 MW | 789 h (607–964), 652 MWh | over_v (2020) |
+| A 10 MW battery at the substation's 20 kV busbar (import) | 10.00 MW | 1.92 MW | 1.92 MW | 647 h (642–652), 1 190 MWh, 1.4 % of its energy; 1.4 % | under_v (2015) |
+| A 2 MW charging hub at the far end of the feeder (import) | 2.00 MW | 0.14 MW | 0.14 MW | 4833 h (4828–4844), 3 494 MWh, 19.9 % of its energy; 19.9 % | under_v (2015) |
+| A 5 MW solar farm halfway along the feeder (export) | 5.00 MW | 2.28 MW | 2.18 MW | 743 h (556–895), 590 MWh, 10.1 % of its energy; 10.6 % | over_v (2020) |
 
 Every weather year of a connection with conditions is verified with the nonlinear power flow. The
 closed-form room alone counts the point's active power, and here the reactive power of a load through the
 110/20 kV transformer's reactance is most of the voltage drop: left to it, the battery's charging was held
-back in one year of eleven instead of in every one, which is why the new point verifies every year.
+back in one year of eleven instead of in every one, which is why the new point verifies every year. And
+where the closed-form room is too low, each hour held back is searched upwards to the grid's own room
+(engine/curtailment.py): kept as it was, it held the solar farm back about 12 % more energy than the grid
+does at 1.04 pu, and three to four times more at 1.02 pu (measured on 17-12-2026). The share of the energy
+is of what the connection would deliver without conditions; a battery's is of running at full power every
+hour, its hardest case. `--reports` writes each case's connection study (PDF, DOCX, CSV).
 
 ## What this shows, and what it does not
 

@@ -13,7 +13,7 @@ import { Status } from "./bits";
 import { Icon } from "./Icon";
 import { RoleNote } from "./RoleNote";
 import { Term } from "./Term";
-import { apiWrite, useApi } from "../lib/api";
+import { API, apiWrite, useApi } from "../lib/api";
 import { useCan } from "../lib/auth";
 import { refusalOf, refusalText } from "../lib/errors";
 import { follow, type Following } from "../lib/evaluate";
@@ -105,7 +105,7 @@ export function NewPoint({ onClose, standalone = false }: {
       }
       const job = await r.json();
       log.info(t("np.log.started", { name: placeName(t, f, places, form.at_bus) }));
-      following.current = follow(job.events, job.result, ["states", "production", "consumption"], {
+      following.current = follow(job.events, job.result, ["states", "production", "consumption", "conditional"], {
         stage: (name, data) => setStage(name === "states" ? `states:${data?.mv_pu ?? ""}:${data?.years ?? ""}` : name),
         queued: (n) => setStage(`queued:${n}`),
         done: (res) => {
@@ -367,8 +367,46 @@ export function NewPointAnswer({ res, mv = false }: { res: any; mv?: boolean }) 
         {c.conditional && <Conditional c={c.conditional} side="import" firm={c.room_with_household_kw} />}
       </section>
       <p className="caption-muted">{t(res.point?.export_profile === "flat" ? "np.basis.flat" : "np.basis", { type: res.service_type, m: f(res.point.service_m), az: f(res.point.azimuth), tilt: f(res.point.tilt) })}</p>
+      {res.id && <StudyFiles id={res.id} held={!!(p?.conditional || c.conditional)} seal={res.seal} />}
     </div>
   );
+}
+
+/** The connection study kept on the server: its report and its hours held back, as files. */
+function StudyFiles({ id, held, seal }: { id: string; held: boolean; seal?: { seq: number; digest: string } }) {
+  const t = useT();
+  const lang = useStore((s) => s.lang);
+  return (
+    <div className="stack">
+      <div className="answer-actions" role="group" aria-label={t("np.files")}>
+        <a className="btn ghost small" href={`${API}/newpoint/${id}/report.pdf?lang=${lang}`} download>
+          <Icon name="download" size={15} />{t("np.files.pdf")}
+        </a>
+        <a className="btn ghost small" href={`${API}/newpoint/${id}/report.docx?lang=${lang}`} download>
+          <Icon name="download" size={15} />{t("np.files.docx")}
+        </a>
+        {held && (
+          <a className="btn ghost small" href={`${API}/newpoint/${id}/hours.csv`} download>
+            <Icon name="download" size={15} />{t("np.files.csv")}
+          </a>
+        )}
+      </div>
+      <p className="caption-muted">{seal ? t("np.files.sealed", { n: `KAP-NP-${id.toUpperCase()}`, seq: seal.seq })
+        : t("np.files.kept", { n: `KAP-NP-${id.toUpperCase()}` })}</p>
+    </div>
+  );
+}
+
+/** A limit a connection with conditions meets, in words (engine/curtailment's cause, named by newpoint.limit_label). */
+function causeText(t: T, f: Fmt, c: any): string {
+  const side = c?.key?.[0];
+  switch (c?.kind) {
+    case "trafo": return t("np.cause.trafo");
+    case "line": return c.new ? t("np.cause.service") : t("np.cause.line", { name: c.name ?? "" });
+    case "bus": return t(side === "export" ? "np.cause.over" : "np.cause.under",
+      { v: f(c.limit_pu, 2), where: c.new ? t("np.cause.here") : (c.name ?? "") });
+    default: return t("np.cause.other");
+  }
 }
 
 /** A connection with conditions: per weather year, how many hours and how much energy it is held back. */
@@ -380,6 +418,12 @@ function Conditional({ c, side, firm }: { c: any; side: "export" | "import"; fir
       <h4>{t(`np.cond.title.${side}`, { kw: f(c.asked_kw, 1), firm: f(firm, 1) })}</h4>
       <p className="caption">{t("np.cond.lead", { h: f(c.hours.median), lo: f(c.hours.min), hi: f(c.hours.max),
         kwh: f(c.kwh.median), pct: f(c.share_pct.median, 1) })}</p>
+      {c.share_pct?.p90 != null && <p className="caption">{t("np.cond.p90", { pct: f(c.share_pct.p90, 1), worst: f(c.share_pct.max, 1) })}</p>}
+      {c.causes?.length > 0 && <p className="caption">{t("np.cond.cause", { what: causeText(t, f, c.causes[0]), h: f(c.causes[0].hours_per_year) })}</p>}
+      {(() => {
+        const one = (c.sizes?.for_loss ?? []).find((r: any) => r.loss_pct === 1);
+        return one ? <p className="caption">{t("np.cond.size", { kw: f(one.median_kw, 1) })}</p> : null;
+      })()}
       <table className="data">
         <thead><tr><th scope="col">{t("np.cond.year")}</th><th scope="col" className="r">{t("np.cond.hours")}</th>
           <th scope="col" className="r">{t("np.cond.kwh")}</th><th scope="col" className="r">{t("np.cond.share")}</th></tr></thead>

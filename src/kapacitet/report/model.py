@@ -984,3 +984,11 @@ def request_record(rec: dict, lang: str = "sv") -> Report:
                   footer=f"Kapacitet+ {__version__} · {jid}", note=NOT_REVIEWED_SV if lang == "sv" else "", blocks=blocks,
                   note_short=w("doc.notReviewed.short") if lang == "sv" else "",
                   heading=w("rec.title", house=str(cust.get("address") or cust.get("cid", "–"))), brand=_brand())
+
+
+
+def point_hours_csv(rec: dict) -> str | None:
+    """Every hour a kept connection study is held back (report/point.py), for api/newpoint."""
+    from .point import point_hours_csv as hours
+
+    return hours(rec)

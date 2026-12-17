@@ -1,6 +1,6 @@
 """The first medium-voltage case (V5 of the review of 8-12-2026), synthetic and labelled so.
 
-    python tools/mv_case.py [--source ../data] [--out ../../tmp/mv-case] [--quick]
+    python tools/mv_case.py [--source ../data] [--out ../../tmp/mv-case] [--quick] [--reports <dir>]
 
 Makes a data folder of pandapower's CIGRE medium-voltage benchmark (feeder 1, 20 kV, grid/mv_example.py)
 with the weather and the household pool of `--source`, computes its grid as it is today at both ends of
@@ -12,7 +12,10 @@ held back in each year: the question product B answers before a promoter signs.
 
 The limits are a medium-voltage planning band of our own (MV_LIMITS), not a DSO's: they are written in
 the results beside every figure. Writes docs/mv-first-case.json and docs/mv-first-case.md; the data
-folder (`--out`) is a working copy and stays outside the repository.
+folder (`--out`) is a working copy and stays outside the repository. With `--reports`, each case's
+connection study is also written there as the application writes it (report/point.py): its PDF report
+in English and Swedish, its DOCX and its hours held back as CSV, every figure from the same answer.
+The day-ahead prices are read from `--source`'s downloads (its raw/ folder), never fetched.
 """
 from __future__ import annotations
 
@@ -46,10 +49,13 @@ def main(argv=None) -> int:
     ap.add_argument("--source", default=str(HERE / "data"), help="a data folder with weather and the household pool")
     ap.add_argument("--out", default=str(HERE.parent / "tmp" / "mv-case"), help="the case's data folder (a working copy)")
     ap.add_argument("--quick", action="store_true", help="the reference year alone")
+    ap.add_argument("--reports", default=None, help="a folder for each case's connection study (PDF, DOCX, CSV)")
     args = ap.parse_args(argv)
     out = Path(args.out).resolve()
-    # the engine reads its data folder when it is imported: the case's, before anything is imported
+    # the engine reads its data folder when it is imported: the case's, before anything is imported; the
+    # prices, from the source's downloads (read, never written)
     os.environ["KAPACITET_DATA_DIR"] = str(out)
+    os.environ.setdefault("KAPACITET_RAW_DIR", str(Path(args.source).resolve() / "raw"))
     os.environ.setdefault("KAPACITET_WARM", "0")
     sys.path.insert(0, str(HERE / "src"))
     import warnings
@@ -84,12 +90,16 @@ def main(argv=None) -> int:
     by_name = {str(base.net.bus.at[b, "name"]): int(b) for b in base.net.bus.index}
     trafo_kva = float(base.pf.trafo_sn_mva) * 1000.0
     results = []
-    for case in CASES:
+    for i, case in enumerate(CASES):
         point = newpoint.NewPoint(at_bus=by_name[case["bus_name"]], service_m=case["service_m"], service_type=SERVICE,
                                   fuse_a=case["fuse_a"], pv_kw_ac=case["pv_kw_ac"], load_kw=case["load_kw"],
                                   annual_kwh=0.0, export_profile=case["export_profile"])
         res = newpoint.assess(point, hp, ev, newpoint.contexts_for("existing", ends, band=True), max_kw=trafo_kva)
-        results.append({**case, "result": json.loads(json.dumps(res, default=float))})
+        if args.reports:
+            write_reports(Path(args.reports).resolve(), case, i, point, {**res, "situation": "existing"},
+                          newpoint.study_context(base, point, "existing", ends))
+        light = _without_series(res)          # the hours held back go to the reports' files, not to the docs
+        results.append({**case, "result": json.loads(json.dumps(light, default=float))})
         print(f"{case['key']}: done in {res['seconds']:.0f} s")
     doc = {"what": "a first medium-voltage case, synthetic: pandapower's CIGRE MV benchmark, feeder 1",
            "network": summary, "limits": MV_LIMITS, "years": years, "trafo_kva": trafo_kva, "cases": results,
@@ -98,6 +108,47 @@ def main(argv=None) -> int:
     (HERE / "docs" / "mv-first-case.md").write_text(markdown(doc), encoding="utf-8")
     print(f"written docs/mv-first-case.json and .md ({doc['seconds']:.0f} s)")
     return 0
+
+
+def _without_series(res: dict) -> dict:
+    """The answer as the docs keep it: without the hours held back, the size curve's 160 points and the
+    month-by-hour table, which the reports draw (`--reports`)."""
+    from kapacitet.api.newpoint import _without_series as strip
+
+    def light(part):
+        cond = part.get("conditional") if isinstance(part, dict) else None
+        if not isinstance(cond, dict):
+            return part
+        sizes = {k: v for k, v in (cond.get("sizes") or {}).items() if k != "curve"}
+        return {**part, "conditional": {**{k: v for k, v in cond.items() if k != "month_hour_pct"}, "sizes": sizes}}
+
+    out = {k: light(v) for k, v in strip(res).items()}
+    if isinstance(out.get("by_end"), dict):
+        out["by_end"] = {e: {k: light(v) for k, v in end.items()} for e, end in out["by_end"].items()}
+    return out
+
+
+def write_reports(folder: Path, case: dict, i: int, point, res: dict, context: dict) -> None:
+    """A case's connection study as the application keeps and reports it: the PDF in English and in
+    Swedish, the DOCX in English and the hours held back as CSV, named after the case."""
+    import dataclasses
+    from datetime import datetime, timezone
+
+    from kapacitet.api.newpoint import make_record
+    from kapacitet.report import build
+    from kapacitet.report.point import point_hours_csv
+
+    folder.mkdir(parents=True, exist_ok=True)
+    # a fixed id and time per case, so the same computation writes the same files
+    rec = make_record(f"{i + 1:02d}cafe0c{i + 1:04d}"[:12], datetime(2026, 12, 17, tzinfo=timezone.utc).timestamp(),
+                      {**dataclasses.asdict(point), "baseline": "existing"}, res, context)
+    stem = f"connection-study_{case['key']}"
+    for lang in ("en", "sv"):
+        (folder / f"{stem}_{lang}.pdf").write_bytes(build.point_pdf(rec, lang))
+    (folder / f"{stem}_en.docx").write_bytes(build.point_docx(rec, "en").to_bytes())
+    hours = point_hours_csv(rec)
+    if hours:
+        (folder / f"{stem}_hours.csv").write_text(hours, encoding="utf-8")
 
 
 def _kw(x) -> str:
@@ -127,7 +178,7 @@ def markdown(doc: dict) -> str:
              "other feeders, is left out, so the busbar is free for a new connection.",
              f"- **Weather years:** {len(doc['years'])} ({doc['years'][0]}–{doc['years'][-1]}).", "",
              "## Three large connections", "",
-             "| Connection | Asked | Every hour takes | Static snapshot | Held back with conditions (median year, range) | What stops more |",
+             "| Connection | Asked | Every hour takes | Static snapshot | Held back with conditions (median year, range; 1 year in 10) | What stops more |",
              "|---|---|---|---|---|---|"]
     for c in doc["cases"]:
         r = c["result"]
@@ -139,7 +190,8 @@ def markdown(doc: dict) -> str:
             cond = part.get("conditional")
             mwh = f"{cond['kwh']['median'] / 1000.0:,.0f}".replace(",", " ") if cond else ""
             held = (f"{cond['hours']['median']:.0f} h ({cond['hours']['min']:.0f}–{cond['hours']['max']:.0f}), "
-                    f"{mwh} MWh") if cond else "nothing: it fits every hour"
+                    f"{mwh} MWh, {cond['share_pct']['median']:.1f} % of its energy; "
+                    f"{cond['share_pct']['p90']:.1f} %") if cond else "nothing: it fits every hour"
             b = part.get("binding") or {}
             stop = f"{b.get('reason_code', '–')} ({b.get('year', '–')})" if b else "–"
             what = "export" if side == "export" else "import"
@@ -147,7 +199,12 @@ def markdown(doc: dict) -> str:
     lines += ["", "Every weather year of a connection with conditions is verified with the nonlinear power flow. The",
               "closed-form room alone counts the point's active power, and here the reactive power of a load through the",
               "110/20 kV transformer's reactance is most of the voltage drop: left to it, the battery's charging was held",
-              "back in one year of eleven instead of in every one, which is why the new point verifies every year.",
+              "back in one year of eleven instead of in every one, which is why the new point verifies every year. And",
+              "where the closed-form room is too low, each hour held back is searched upwards to the grid's own room",
+              "(engine/curtailment.py): kept as it was, it held the solar farm back about 12 % more energy than the grid",
+              "does at 1.04 pu, and three to four times more at 1.02 pu (measured on 17-12-2026). The share of the energy",
+              "is of what the connection would deliver without conditions; a battery's is of running at full power every",
+              "hour, its hardest case. `--reports` writes each case's connection study (PDF, DOCX, CSV).",
               "", "## What this shows, and what it does not", "",
               "- The engine needs nothing of low voltage to answer a medium-voltage question: the same power flow, the",
               "  same screens and the same verification, on a network at 20 kV behind a 110/20 kV transformer.",

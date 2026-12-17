@@ -469,6 +469,431 @@ W.update({
     "val.outside": {"sv": "utanför toleransen", "en": "outside tolerance"},
 })
 
+# ---- a connection study (report/point.py)
+W.update({
+    "base.queue": {"sv": "Med kön", "en": "With the queue"},
+    "np.kicker": {"sv": "ANSLUTNINGSSTUDIE", "en": "CONNECTION STUDY"},
+    "np.kind": {"sv": "Anslutningsstudie · Rapport", "en": "Connection study · Report"},
+    "np.title": {"sv": "Anslutningsstudie – {place}", "en": "Connection study – {place}"},
+    "np.name": {"sv": "{what} vid {place}", "en": "{what} at {place}"},
+    "np.subtitle": {"sv": "{project} · nätet: {situation} · {n} väderår",
+                    "en": "{project} · the grid: {situation} · {n} weather years"},
+    "np.footer": {"sv": "{number} · {place} · Kapacitet+ {version}", "en": "{number} · {place} · Kapacitet+ {version}"},
+    "np.synthetic": {"sv": "Nätet och lasterna i det här projektet är syntetiska: siffrorna visar metoden, inte ett verkligt nät.",
+                     "en": "The network and the loads of this project are synthetic: the figures show the method, not a real grid."},
+    "np.ask.solar": {"sv": "{kw} solel", "en": "{kw} of solar"},
+    "np.ask.battery": {"sv": "{kw} export från batteri", "en": "{kw} of battery export"},
+    "np.ask.load": {"sv": "{kw} ny last", "en": "{kw} of new load"},
+    "np.ask.household": {"sv": "ett hushåll på {kwh} kWh/år", "en": "a household of {kwh} kWh/yr"},
+    "np.ask.and": {"sv": " och ", "en": " and "},
+    "np.ask.nothing": {"sv": "En ny anslutning", "en": "A new connection"},
+    "np.side.solar": {"sv": "Export av solel", "en": "Solar export"},
+    "np.side.battery": {"sv": "Export med full effekt (batteriets urladdning)", "en": "Export at full power (a battery's discharge)"},
+    "np.side.load": {"sv": "Ny last (import)", "en": "New load (import)"},
+    "np.none": {"sv": "ingen", "en": "none"},
+    "np.unit.ksekyr": {"sv": "kSEK/år", "en": "kSEK/yr"},
+
+    # 1 summary
+    "np.h.summary": {"sv": "1. Sammanfattning", "en": "1. Summary"},
+    "np.k.firm": {"sv": "Fast anslutning, varje timme", "en": "Firm, in every hour"},
+    "np.k.firm.note": {"sv": "av {asked} som söks; statisk studie {static}", "en": "of {asked} asked for; static study {static}"},
+    "np.k.fits": {"sv": "Det som söks ryms", "en": "What is asked fits"},
+    "np.k.fits.note": {"sv": "varje timme under {n} väderår, utan villkor", "en": "every hour of {n} weather years, without conditions"},
+    "np.k.median": {"sv": "Begränsad energi, medianår", "en": "Energy held back, median year"},
+    "np.k.median.note": {"sv": "{e} under {h} timmar", "en": "{e} in {h} hours"},
+    "np.k.p90": {"sv": "Det sämsta året av tio", "en": "The worst year in ten"},
+    "np.k.p90.note": {"sv": "90:e percentilen; sämst av {n} väderår {worst} %",
+                      "en": "90th percentile; worst of {n} weather years {worst} %"},
+    "np.k.value": {"sv": "Värde av begränsad energi", "en": "Value of the energy held back"},
+    "np.k.value.note": {"sv": "spotpris, medel {years}", "en": "day-ahead price, mean {years}"},
+    "np.k.hours": {"sv": "Begränsade timmar, medianår", "en": "Hours held back, median year"},
+    "np.k.hours.note": {"sv": "{lo}–{hi} h efter väderår; {ev} tillfällen, längst {long} h i följd",
+                        "en": "{lo}–{hi} h by weather year; {ev} events, at most {long} h in a row"},
+    "np.ans.cond": {
+        "sv": "Av {asked} som söks kan {firm} anslutas fast: så mycket ryms i varje timme av {n} väderår, kontrollerat med "
+              "fullständig lastflödesberäkning. Över det kan anslutningen ges med villkor, och nätbolaget begränsar den då de "
+              "timmar nätet saknar utrymme. Ett medianår blir det {h} timmar och {share} % av energin ({e}); det sämsta året av "
+              "tio {p90} %. Det som begränsar mest är {cause}.",
+        "en": "Of the {asked} asked for, {firm} can be connected firm: that much fits in every hour of {n} weather years, "
+              "checked with a full power-flow calculation. Above it the connection can be offered with conditions, and the "
+              "grid company limits it in the hours the grid has no room for it. In a median year that is {h} hours and {share} % "
+              "of its energy ({e}); in the worst year in ten, {p90} %. What limits it most is {cause}."},
+    "np.ans.fits": {"sv": "Allt som söks, {asked}, ryms i varje timme av {n} väderår; den fasta gränsen här är {firm}.",
+                    "en": "All that is asked for, {asked}, fits in every hour of {n} weather years; the firm limit here is {firm}."},
+    "np.ans.static": {"sv": "En statisk studie av den svåraste timmen skulle tillåta {static}; timstudien ger {more} % mer fast.",
+                      "en": "A static study of the hardest hour would allow {static}; the hourly study gives {more} % more, firm."},
+    "np.ans.size": {"sv": "En anslutning på högst {one} skulle förlora högst 1 % av energin ett medianår ({p90} det sämsta "
+                          "året av tio), och en på högst {five} högst 5 %.",
+                    "en": "A connection of up to {one} would lose no more than 1 % of its energy in a median year ({p90} in "
+                          "the worst year in ten), and one of up to {five} no more than 5 %."},
+    "np.s.atMost": {"sv": "högst {v} %", "en": "at most {v} %"},
+    "np.s.orMore": {"sv": "{kw} eller mer", "en": "{kw} or more"},
+    "np.ans.static.less": {"sv": "En statisk studie av den svåraste timmen skulle tillåta {static}; timstudien ger {more} % mindre, "
+                                 "eftersom den prövar varje timme och inte bara den antagna.",
+                           "en": "A static study of the hardest hour would allow {static}; the hourly study gives {more} % less, "
+                                 "as it tries every hour and not only the one assumed."},
+    "np.ans.static.same": {"sv": "En statisk studie av den svåraste timmen skulle tillåta {static}, nästan detsamma som timstudien.",
+                           "en": "A static study of the hardest hour would allow {static}, almost the same as the hourly study."},
+    "np.ans.none": {"sv": "Inget har sökts i den här studien.", "en": "Nothing was asked for in this study."},
+    "np.h.verification": {"sv": "Kontroller", "en": "Checks"},
+    "np.ver.checked": {"sv": "{side}: timmar kontrollerade med lastflöde", "en": "{side}: hours checked with the power flow"},
+    "np.ver.checked.value": {"sv": "{n} h under {y} väderår", "en": "{n} h in {y} weather years"},
+    "np.ver.every": {"sv": "alla som filtret behåller", "en": "all the screen keeps"},
+    "np.ver.after": {"sv": "{side}: timmar över en gräns med villkoren", "en": "{side}: hours above a limit with the conditions"},
+    "np.ver.searched": {"sv": "{side}: begränsade timmar sökta uppåt", "en": "{side}: hours held back searched upwards"},
+    "np.ver.searched.value": {"sv": "{n} h ({freed} rymdes helt), {k} halveringar", "en": "{n} h ({freed} fitted in full), {k} halvings"},
+    "np.ver.searched.limit": {"sv": "nätets eget utrymme", "en": "the grid's own room"},
+    "np.ver.baseline": {"sv": "{side}: {h} timmar bryter nätet redan en gräns utan anslutningen; där får den inget.",
+                        "en": "{side}: in {h} hours the grid already breaks a limit without the connection; there it gets nothing."},
+    "np.h.identity": {"sv": "Studiens identitet", "en": "The study"},
+    "np.id.number": {"sv": "Studienummer", "en": "Study no."},
+    "np.id.project": {"sv": "Projekt", "en": "Project"},
+    "np.id.situation": {"sv": "Nätläget den möter", "en": "The grid it meets"},
+    "np.h.reading": {"sv": "Hur siffrorna ska läsas", "en": "How to read the figures"},
+    "np.reading": {
+        "sv": "Fast betyder att anslutningen ryms i varje timme av väderserien utan att någon gräns bryts som nätet inte redan "
+              "bryter. Med villkor betyder att nätbolaget begränsar anslutningen de timmar nätet saknar utrymme; siffrorna anger "
+              "hur många timmar och hur mycket energi. De förutsätter att utrymmet varje timme är känt i förväg (perfekt "
+              "prognos): avsnittet om marginal visar vad en prognosmarginal kostar. Det sämsta året av tio är den 90:e "
+              "percentilen av väderåren.",
+        "en": "Firm means the connection fits in every hour of the weather record without breaking a limit the grid does not "
+              "already break. With conditions means the grid company limits it in the hours the grid has no room for it; the "
+              "figures say how many hours and how much energy. They assume each hour's room is known in advance (perfect "
+              "foresight): the section on a margin shows what a forecast's margin costs. The worst year in ten is the 90th "
+              "percentile of the weather years."},
+
+    # 2 the connection and the grid
+    "np.h.connection": {"sv": "2. Anslutningen och nätet", "en": "2. The connection and the grid"},
+    "np.h.asked": {"sv": "Det som söks", "en": "What is asked for"},
+    "np.c.place": {"sv": "Anslutningspunkt", "en": "Connection point"},
+    "np.c.feeder": {"sv": "Utgående ledning", "en": "Feeder"},
+    "np.c.distance": {"sv": "Avstånd från stationen längs nätet", "en": "Distance from the substation along the network"},
+    "np.c.voltage": {"sv": "Nominell spänning", "en": "Nominal voltage"},
+    "np.c.service": {"sv": "Ny anslutningskabel", "en": "New service cable"},
+    "np.c.fuse": {"sv": "Huvudsäkring eller skydd", "en": "Main fuse or protection"},
+    "np.c.fuse.value": {"sv": "{a} A, {kva}", "en": "{a} A, {kva}"},
+    "np.c.export": {"sv": "Export som söks", "en": "Export asked for"},
+    "np.c.export.solar": {"sv": "{kw} AC solel, riktning {az}°, lutning {tilt}°, DC/AC {dcac}",
+                          "en": "{kw} AC of solar, facing {az}°, tilt {tilt}°, DC/AC {dcac}"},
+    "np.c.export.flat": {"sv": "{kw} med full effekt i vilken timme som helst (batteri)",
+                         "en": "{kw} at full power in any hour (a battery)"},
+    "np.c.load": {"sv": "Ny last som söks", "en": "New load asked for"},
+    "np.c.household": {"sv": "Hushåll", "en": "Household"},
+    "np.c.household.value": {"sv": "{kwh} kWh/år", "en": "{kwh} kWh/yr"},
+    "np.c.situation": {"sv": "Nätläget den möter", "en": "The grid it meets"},
+    "np.c.band": {"sv": "Spänningen på matande sida, båda ändarna", "en": "The voltage of the supply, both ends"},
+    "np.kind.cabinet": {"sv": "kabelskåp", "en": "cabinet"},
+    "np.kind.junction": {"sv": "skarv", "en": "junction"},
+    "np.kind.lv_busbar": {"sv": "stationens lågspänningsskena", "en": "the substation's LV busbar"},
+    "np.kind.bus": {"sv": "nod", "en": "bus"},
+    "np.kind.mv_bus": {"sv": "mellanspänningsnod", "en": "medium-voltage bus"},
+    "np.h.route": {"sv": "Vägen till stationen", "en": "The way to the substation"},
+    "np.route.substation": {"sv": "Station", "en": "Substation"},
+    "np.route.point": {"sv": "Ny punkt", "en": "New point"},
+    "np.route.trafo": {"sv": "Transformator {name}, {kva}", "en": "Transformer {name}, {kva}"},
+    "np.route.caption": {"sv": "Från stationen (vänster) till den nya punkten (höger): varje sträcka med kabeltyp, längd och "
+                               "märkeffekt vid gränsen; en sträcka som begränsar anslutningen är bred och orange, den nya "
+                               "kabeln streckad.",
+                         "en": "From the substation (left) to the new point (right): each section with its cable, length and "
+                               "rating at its limit; a section that limits the connection is drawn wide in amber, the new cable "
+                               "dashed."},
+    "np.route.trafo.row": {"sv": "Transformatorn", "en": "The transformer"},
+    "np.route.new": {"sv": "Den nya anslutningskabeln", "en": "The new service cable"},
+    "np.route.section": {"sv": "Sträcka", "en": "Section"},
+    "np.route.type": {"sv": "Typ", "en": "Type"},
+    "np.route.length": {"sv": "Längd, m", "en": "Length, m"},
+    "np.route.rating": {"sv": "Märkeffekt vid gränsen", "en": "Rating at its limit"},
+    "np.route.limit": {"sv": "Gräns", "en": "Limit"},
+    "np.route.limits": {"sv": "Begränsar, h/år", "en": "Limits it, h/yr"},
+    "np.route.fuse": {"sv": "säkring {a} A", "en": "fuse {a} A"},
+    "np.route.note": {"sv": "Märkeffekten är kabelns eller transformatorns skenbara effekt vid den tillåtna belastningen. "
+                            "Spänningsgränserna gäller i varje anslutningspunkt i nätet, inte bara längs den här vägen.",
+                      "en": "The rating is the cable's or the transformer's apparent power at the loading allowed. The voltage "
+                            "limits hold at every connection point of the network, not only along this way."},
+    "np.h.grid": {"sv": "Nätet", "en": "The grid"},
+    "np.g.project": {"sv": "Projekt", "en": "Project"},
+    "np.g.site": {"sv": "Plats", "en": "Site"},
+    "np.g.customers": {"sv": "Befintliga anslutningspunkter", "en": "Existing connection points"},
+    "np.g.trafo": {"sv": "Transformator", "en": "Transformer"},
+    "np.g.data": {"sv": "Nätets uppgifter", "en": "The network's data"},
+    "np.g.synthetic": {"sv": "Syntetiskt referensnät", "en": "A synthetic reference network"},
+    "np.g.imported": {"sv": "Nätbolagets nätexport", "en": "The grid company's network export"},
+    "np.g.reference": {"sv": "Byggt från OpenStreetMap; kablar och säkringar konstruerade",
+                       "en": "Built from OpenStreetMap; cables and fuses designed"},
+    "np.g.weather": {"sv": "Väder", "en": "Weather"},
+    "np.g.weather.value": {"sv": "{span} ({n} år), SMHI STRÅNG vid {lat}, {lon}", "en": "{span} ({n} years), SMHI STRÅNG at {lat}, {lon}"},
+    "np.g.prices": {"sv": "Spotpriser", "en": "Day-ahead prices"},
+    "np.g.prices.value": {"sv": "elområde {zone}, {span}; medelvärdet tas över {central}",
+                          "en": "bidding zone {zone}, {span}; the mean is taken over {central}"},
+    "np.g.prices.none": {"sv": "inga priser för projektet", "en": "no prices for this project"},
+
+    # 3 firm
+    "np.h.firm": {"sv": "3. Det som ryms i varje timme", "en": "3. What fits in every hour"},
+    "np.f.at": {"sv": "vid {v} pu", "en": "at {v} pu"},
+    "np.f.prodHourly": {"sv": "Export, timstudie (varje timme)", "en": "Export, hourly study (every hour)"},
+    "np.f.prodStatic": {"sv": "Export, statisk studie (sommarens svåraste timme)", "en": "Export, static study (summer's hardest hour)"},
+    "np.f.consAlone": {"sv": "Last för sig, timstudie", "en": "Load on its own, hourly study"},
+    "np.f.consWith": {"sv": "Last ovanpå hushållet, timstudie", "en": "Load on top of the household, hourly study"},
+    "np.f.consStatic": {"sv": "Last för sig, statisk studie (vinterns topptimme)", "en": "Load on its own, static study (winter's peak hour)"},
+    "np.f.consStaticWith": {"sv": "Last ovanpå hushållet, statisk studie", "en": "Load on top of the household, static study"},
+    "np.f.binding": {"sv": "{side}: {firm} fast vid {mv} pu; {what}.", "en": "{side}: {firm} firm at {mv} pu; {what}."},
+    "np.binding": {"sv": "lite mer skulle bryta {what} ({when})", "en": "a little more would break {what} ({when})"},
+    "np.binding.none": {"sv": "ingen gräns nås upp till den största storlek som prövas",
+                        "en": "no limit is met up to the largest size tried"},
+    "np.lim.trafo_rev": {"sv": "transformatorns belastning i bakåtriktning, {v} %", "en": "the transformer's loading in reverse, {v} %"},
+    "np.lim.over_v": {"sv": "den övre spänningsgränsen, {v} pu", "en": "the upper voltage limit, {v} pu"},
+    "np.lim.line_rev": {"sv": "en kabels belastning, {v} %", "en": "a cable's loading, {v} %"},
+    "np.lim.fuse_rev": {"sv": "en säkrings märkström, {v} %", "en": "a fuse's rating, {v} %"},
+    "np.lim.trafo": {"sv": "transformatorns belastning, {v} %", "en": "the transformer's loading, {v} %"},
+    "np.lim.under_v": {"sv": "den undre spänningsgränsen, {v} pu", "en": "the lower voltage limit, {v} pu"},
+    "np.lim.line": {"sv": "en kabels belastning, {v} %", "en": "a cable's loading, {v} %"},
+    "np.lim.fuse": {"sv": "en säkrings märkström, {v} %", "en": "a fuse's rating, {v} %"},
+    "np.lim.ok_summer": {"sv": "ingen gräns", "en": "no limit"},
+    "np.lim.ok_winter": {"sv": "ingen gräns", "en": "no limit"},
+    "np.f.already.import": {"sv": "Nätet bryter redan en gräns för last under {h} timmar av {n} väderår utan anslutningen.",
+                            "en": "The grid already breaks a limit on the load side in {h} hours of {n} weather years without the connection."},
+    "np.f.already.export": {"sv": "Nätet bryter redan en gräns för export under {h} timmar av {n} väderår utan anslutningen.",
+                            "en": "The grid already breaks a limit on the export side in {h} hours of {n} weather years without the connection."},
+    "np.f.household": {"sv": "Hushållet ensamt bryter en gräns några timmar: ingen ny last ryms ovanpå det.",
+                       "en": "The household alone breaks a limit in some hours: no new load fits on top of it."},
+    "np.f.note": {"sv": "Exporten räknas i den ände av spänningsbandet som ger minst utrymme, lasten i den låga änden. "
+                        "Varje siffra är kontrollerad i varje timme av väderserien med fullständig lastflödesberäkning; lite "
+                        "mer bryter en gräns.",
+                  "en": "Export counts at the end of the voltage band that leaves less room, load at the low end. Each figure "
+                        "is checked in every hour of the weather record with a full power-flow calculation; a little more "
+                        "breaks a limit."},
+
+    # 4 with conditions
+    "np.h.cond": {"sv": "{k}. Med villkor: {side}", "en": "{k}. With conditions: {side}"},
+    "np.c.lead": {"sv": "Över den fasta storleken {firm} begränsas anslutningen de timmar nätet saknar utrymme. Varje sådan "
+                        "timme av varje väderår har sökts uppåt till den största effekt som inte bryter någon gräns ({k} "
+                        "halveringar, kontrollerade med lastflöde), för storlekar upp till {cap}. Nedan gäller allt den storlek "
+                        "som söks, {asked}, om inte annat sägs.",
+                  "en": "Above its firm size of {firm} the connection is held back in the hours the grid has no room for it. "
+                        "Each such hour of every weather year was searched upwards to the largest power that breaks no limit "
+                        "({k} halvings, each checked with the power flow), for sizes up to {cap}. Below, everything is for "
+                        "the size asked, {asked}, unless it says otherwise."},
+    "np.h.years": {"sv": "Väderår för väderår", "en": "Weather year by weather year"},
+    "np.fig.median": {"sv": "median {v} %", "en": "median {v} %"},
+    "np.fig.p90": {"sv": "1 år av 10: {v} %", "en": "1 year in 10: {v} %"},
+    "np.fig.years.caption": {"sv": "Andel av energin som begränsas varje väderår{flat}.",
+                             "en": "The share of its energy held back in each weather year{flat}."},
+    "np.fig.flat": {"sv": ", om den gick med full effekt varje timme", "en": ", if it ran at full power in every hour"},
+    "np.y.year": {"sv": "Väderår", "en": "Weather year"},
+    "np.y.hours": {"sv": "Timmar", "en": "Hours"},
+    "np.y.energy": {"sv": "Begränsad energi", "en": "Energy held back"},
+    "np.y.share": {"sv": "Andel, %", "en": "Share, %"},
+    "np.y.stop": {"sv": "Helt stoppad, h", "en": "Fully stopped, h"},
+    "np.y.events": {"sv": "Tillfällen", "en": "Events"},
+    "np.y.longest": {"sv": "Längst i följd, h", "en": "Longest run, h"},
+    "np.y.days": {"sv": "Dagar", "en": "Days"},
+    "np.y.median": {"sv": "Median", "en": "Median"},
+    "np.y.p90": {"sv": "1 år av 10", "en": "1 year in 10"},
+    "np.y.note": {"sv": "Andelen räknas på den energi anslutningen skulle leverera utan villkor, {wanted} ett medianår. "
+                        "1 år av 10 är den 90:e percentilen av de {n} väderåren: {p90} % av energin.",
+                  "en": "The share is of the energy the connection would deliver without conditions, {wanted} in a median "
+                        "year. 1 year in 10 is the 90th percentile of the {n} weather years: {p90} % of its energy."},
+    "np.h.when": {"sv": "När på året och dygnet", "en": "When in the year and the day"},
+    "np.fig.when.caption": {"sv": "Andel av timmarna som begränsas, efter månad och timme på dygnet (UTC+1, alla väderår).",
+                            "en": "The share of the hours held back, by month and hour of the day (UTC+1, all weather years)."},
+    "np.m.month": {"sv": "Månad", "en": "Month"},
+    "np.m.hours": {"sv": "Timmar, medel", "en": "Hours, mean"},
+    "np.m.energy": {"sv": "Energi, medel", "en": "Energy, mean"},
+    "np.m.max": {"sv": "Flest timmar ett år", "en": "Most hours in a year"},
+    "np.h.depth": {"sv": "Hur djupt och hur länge", "en": "How deep and how long"},
+    "np.d.depth": {"sv": "Hur mycket av effekten som begränsas", "en": "How much of its power is held back"},
+    "np.d.hours": {"sv": "Timmar per år", "en": "Hours per year"},
+    "np.d.d1": {"sv": "upp till 25 %", "en": "up to 25 %"},
+    "np.d.d2": {"sv": "25–50 %", "en": "25–50 %"},
+    "np.d.d3": {"sv": "50–75 %", "en": "50–75 %"},
+    "np.d.d4": {"sv": "75 % till nästan allt", "en": "75 % to almost all"},
+    "np.d.stop": {"sv": "allt (stoppad)", "en": "all of it (stopped)"},
+    "np.e.length": {"sv": "Tillfällen i följd som varar", "en": "Runs of hours that last"},
+    "np.e.count": {"sv": "Tillfällen per år", "en": "Events per year"},
+    "np.e.e1": {"sv": "1 timme", "en": "1 hour"},
+    "np.e.e2": {"sv": "2–3 timmar", "en": "2–3 hours"},
+    "np.e.e3": {"sv": "4–6 timmar", "en": "4–6 hours"},
+    "np.e.e4": {"sv": "7–12 timmar", "en": "7–12 hours"},
+    "np.e.e5": {"sv": "13–24 timmar", "en": "13–24 hours"},
+    "np.e.e6": {"sv": "mer än ett dygn", "en": "more than a day"},
+    "np.d.note": {"sv": "Ett medianår: {ev} tillfällen, längst {long} timmar i följd (som mest {longmax}), {days} dagar med "
+                        "någon begränsning och {stop} timmar helt stoppad.",
+                  "en": "A median year: {ev} events, at most {long} hours in a row ({longmax} in the longest year), {days} "
+                        "days with any limit, and {stop} hours fully stopped."},
+    "np.h.causes": {"sv": "Vad som begränsar", "en": "What limits it"},
+    "np.cause.limit": {"sv": "Gräns", "en": "Limit"},
+    "np.cause.hours": {"sv": "Timmar per år", "en": "Hours per year"},
+    "np.cause.share": {"sv": "Andel", "en": "Share"},
+    "np.cause.trafo": {"sv": "transformatorn {name} ({kva}) vid {pct} % belastning",
+                       "en": "the transformer {name} ({kva}) at {pct} % loading"},
+    "np.cause.line": {"sv": "kabeln {name} ({type}, {m} m) vid {pct} % belastning",
+                      "en": "the cable {name} ({type}, {m} m) at {pct} % loading"},
+    "np.cause.fuse": {"sv": "säkringen på {name} ({a} A)", "en": "the fuse of {name} ({a} A)"},
+    "np.cause.service": {"sv": "den nya anslutningskabeln ({type}) vid {pct} % belastning",
+                         "en": "the new service cable ({type}) at {pct} % loading"},
+    "np.cause.over_v": {"sv": "spänningen över {v} pu vid {where}", "en": "the voltage above {v} pu at {where}"},
+    "np.cause.under_v": {"sv": "spänningen under {v} pu vid {where}", "en": "the voltage below {v} pu at {where}"},
+    "np.cause.atPoint": {"sv": "den nya punkten", "en": "the new point"},
+    "np.cause.nonconverged": {"sv": "ingen lösning av lastflödet", "en": "no power-flow solution"},
+    "np.cause.unknown": {"sv": "en gräns som inte kunde pekas ut", "en": "a limit that could not be named"},
+    "np.cause.note": {"sv": "Gränsen i varje begränsad timme är den som lite mer effekt bryter först. Att förstärka den "
+                            "sträckan eller flytta anslutningspunkten är det som skulle ta bort begränsningen; nästa gräns "
+                            "syns inte här.",
+                      "en": "The limit of each hour held back is the one a little more power breaks first. Reinforcing that "
+                            "section, or moving the connection point, is what would lift the limit; the next limit is not "
+                            "shown here."},
+    "np.h.sizes": {"sv": "Anslutningens storlek", "en": "The size of the connection"},
+    "np.fig.size.x": {"sv": "Anslutningens storlek, {unit}", "en": "Size of the connection, {unit}"},
+    "np.fig.size.y": {"sv": "Begränsad energi, %", "en": "Energy held back, %"},
+    "np.fig.firm": {"sv": "fast", "en": "firm"},
+    "np.fig.asked": {"sv": "söks", "en": "asked"},
+    "np.fig.median.short": {"sv": "medianår", "en": "median year"},
+    "np.fig.p90.short": {"sv": "1 år av 10", "en": "1 year in 10"},
+    "np.fig.size.caption": {"sv": "Andel av energin som begränsas för varje storlek mellan den fasta och den största som prövas.",
+                            "en": "The share of the energy held back for each size between the firm one and the largest tried."},
+    "np.s.size": {"sv": "Storlek, {unit}", "en": "Size, {unit}"},
+    "np.s.hours": {"sv": "Timmar, median", "en": "Hours, median"},
+    "np.s.energy": {"sv": "Energi, median", "en": "Energy, median"},
+    "np.s.share": {"sv": "Andel, median %", "en": "Share, median %"},
+    "np.s.p90": {"sv": "Andel, 1 år av 10 %", "en": "Share, 1 year in 10 %"},
+    "np.s.loss": {"sv": "Begränsad energi högst", "en": "Energy held back at most"},
+    "np.s.median": {"sv": "Största storlek, medianår", "en": "Largest size, median year"},
+    "np.s.worst": {"sv": "Största storlek, 1 år av 10", "en": "Largest size, 1 year in 10"},
+    "np.s.note": {"sv": "* den storlek som söks. En mindre anslutning begränsas bara de timmar en större gör, och aldrig mer "
+                        "än nätets utrymme lämnar; därför läses varje storlek upp till {cap} ur samma kontrollerade timmar.",
+                  "en": "* the size asked. A smaller connection is held back only in the hours a larger one is, and never more "
+                        "than the grid's room leaves it; so every size up to {cap} is read from the same checked hours."},
+    "np.h.margin": {"sv": "Om nätbolaget håller en marginal", "en": "If the grid company keeps a margin"},
+    "np.mg.margin": {"sv": "Marginal på utrymmet", "en": "Margin on the room"},
+    "np.mg.share": {"sv": "Andel, median %", "en": "Share, median %"},
+    "np.mg.p90": {"sv": "Andel, 1 år av 10 %", "en": "Share, 1 year in 10 %"},
+    "np.mg.hours": {"sv": "Timmar, median", "en": "Hours, median"},
+    "np.mg.note": {"sv": "Siffrorna ovan förutsätter att varje timmes utrymme är känt i förväg. Ett nätbolag som sätter "
+                         "gränsen dagen före kan behöva hålla en del av utrymmet i reserv; tabellen visar storleken som söks "
+                         "när varje timmes utrymme minskas med den andelen.",
+                   "en": "The figures above assume each hour's room is known in advance. A grid company that sets the limit "
+                         "the day before may keep part of the room in reserve; the table shows the size asked with each "
+                         "hour's room cut by that share."},
+    "np.h.prices": {"sv": "Priserna i de begränsade timmarna", "en": "The prices of the hours held back"},
+    "np.p.solar": {"sv": "Till spotpris var den begränsade energin värd {v} kSEK per år i medel {years} (mellan {lo} och {hi} "
+                         "kSEK under väderåren med priser), {share} % av värdet av allt anslutningen skulle leverera. Den "
+                         "begränsade energin fick i medel {held} SEK/kWh mot {all} SEK/kWh för all energi.",
+                   "en": "At day-ahead prices the energy held back was worth {v} kSEK a year on average over {years} (between "
+                         "{lo} and {hi} kSEK in the weather years with prices), {share} % of the value of all the connection "
+                         "would deliver. The energy held back fetched {held} SEK/kWh on average against {all} SEK/kWh for all "
+                         "of it."},
+    "np.p.trade.import": {"sv": "{share} % av de begränsade timmarna ligger bland dygnets {k} billigaste timmar, de timmar ett "
+                                "batteri helst laddar (medel {years}). Den begränsade energin hade i medel priset {held} SEK/kWh "
+                                "mot {all} SEK/kWh för alla timmar.",
+                          "en": "{share} % of the hours held back are among the {k} cheapest hours of their day, the hours a "
+                                "battery would rather charge in (mean of {years}). The energy held back had a mean price of "
+                                "{held} SEK/kWh against {all} SEK/kWh over all hours."},
+    "np.p.trade.export": {"sv": "{share} % av de begränsade timmarna ligger bland dygnets {k} dyraste timmar, de timmar ett "
+                                "batteri helst laddar ur (medel {years}). Den begränsade energin hade i medel priset {held} "
+                                "SEK/kWh mot {all} SEK/kWh för alla timmar.",
+                          "en": "{share} % of the hours held back are among the {k} dearest hours of their day, the hours a "
+                                "battery would rather discharge in (mean of {years}). The energy held back had a mean price of "
+                                "{held} SEK/kWh against {all} SEK/kWh over all hours."},
+    "np.p.year": {"sv": "Prisår", "en": "Price year"},
+    "np.p.held": {"sv": "Begränsad energi", "en": "Energy held back"},
+    "np.p.value": {"sv": "Värde, kSEK", "en": "Value, kSEK"},
+    "np.p.priceHeld": {"sv": "Pris, begränsad, SEK/kWh", "en": "Price, held back, SEK/kWh"},
+    "np.p.priceAll": {"sv": "Pris, all, SEK/kWh", "en": "Price, all, SEK/kWh"},
+    "np.p.trade": {"sv": "I handelstimmarna", "en": "In the trading hours"},
+    "np.p.note.solar": {"sv": "Spotpris i elområde {zone}, utan skatter, avgifter eller stöd; varje väderår med samma års "
+                              "priser. Ett lägre pris i de begränsade timmarna betyder att begränsningen kostar mindre än "
+                              "energin antyder.",
+                        "en": "Day-ahead price of bidding zone {zone}, without taxes, fees or support; each weather year at the "
+                              "same year's prices. A lower price in the hours held back means the limits cost less than the "
+                              "energy suggests."},
+    "np.p.note.trade": {"sv": "Spotpris i elområde {zone}; varje väderår med samma års priser. Ett batteri handlar inte varje "
+                              "timme: det som spelar roll är om begränsningen träffar de {k} timmar om dygnet det helst skulle "
+                              "använda. Värdet i kSEK är energin gånger priset och är inte batteriets förlorade intäkt.",
+                        "en": "Day-ahead price of bidding zone {zone}; each weather year at the same year's prices. A battery "
+                              "does not trade in every hour: what matters is whether the limits fall in the {k} hours a day it "
+                              "would rather use. The value in kSEK is the energy times the price, not the battery's lost revenue."},
+    "np.c.otherEnd": {"sv": "I den andra änden av spänningsbandet ({v} pu) begränsas {share} % av energin under {h} timmar ett "
+                            "medianår; siffrorna ovan gäller {main} pu, den ände som ger minst fast utrymme.",
+                      "en": "At the other end of the voltage band ({v} pu), {share} % of the energy is held back in {h} hours of a "
+                            "median year; the figures above are at {main} pu, the end that leaves the least firm room."},
+
+    # assumptions
+    "np.h.assumptions": {"sv": "{k}. Antaganden och det som inte ingår", "en": "{k}. Assumptions, and what is left out"},
+    "np.a.1": {"sv": "Perfekt prognos: varje timmes utrymme är känt i förväg. I drift sätts gränsen efter en prognos, och en "
+                     "marginal kostar det som tabellen om marginal visar.",
+               "en": "Perfect foresight: each hour's room is known in advance. In operation the limit is set from a forecast, "
+                     "and a margin costs what the table on margins shows."},
+    "np.a.2": {"sv": "Nätet som det är i studien: inga nya kunder, ingen ny produktion och inga förstärkningar under åren. Det "
+                     "som ansluts senare kan ta av utrymmet.",
+               "en": "The grid as it stands in the study: no new customers, no new generation and no reinforcement over the "
+                     "years. What connects later can take some of the room."},
+    "np.a.3": {"sv": "Väder från verkliga år; lasten i nätet från lastprofiler som anges i tabellen om uppgifternas ursprung.",
+               "en": "Weather from real years; the grid's load from the load profiles named in the table of where the data "
+                     "come from."},
+    "np.a.4": {"sv": "En solanläggning följer vädret med de förluster som anges; ett batteri prövas med full effekt i varje "
+                     "timme, det svåraste fallet, och dess verkliga drift använder färre timmar.",
+               "en": "A solar plant follows the weather with the losses stated; a battery is tried at full power in every "
+                     "hour, the hardest case, and its real operation uses fewer hours."},
+    "np.a.5": {"sv": "Gränserna är planeringsgränserna i tabellen nedan; nätbolagets egna kan vara andra.",
+               "en": "The limits are the planning limits in the table below; the grid company's own may differ."},
+    "np.a.6": {"sv": "Ingår inte: avbrott och underhåll (N-1), nätet ovanför transformatorn, skydd och kortslutning, "
+                     "elkvalitet (flimmer, övertoner), krav på reaktiv effekt, dynamisk stabilitet och avtalets villkor.",
+               "en": "Left out: outages and maintenance (N-1), the grid above the transformer, protection and short circuit, "
+                     "power quality (flicker, harmonics), reactive power requirements, dynamic stability and the terms of "
+                     "the contract."},
+    "np.a.7": {"sv": "Studien visar nätets fysiska utrymme. Vad nätbolaget erbjuder och på vilka villkor bestämmer nätbolaget.",
+               "en": "The study shows the grid's physical room. What the grid company offers, and on what terms, is for it to "
+                     "decide."},
+    "np.h.criteria": {"sv": "Gränser och antaganden", "en": "Limits and assumptions"},
+    "np.cr.thermal": {"sv": "Högsta belastning på kablar och transformator", "en": "Highest loading of cables and transformer"},
+    "np.cr.loadpf": {"sv": "Lastens effektfaktor", "en": "Power factor of the load"},
+    "np.cr.note": {"sv": "Värdena gällde när studien beräknades och sparades med den.",
+                   "en": "The values held when the study was computed, and were kept with it."},
+
+    # method
+    "np.h.method": {"sv": "{k}. Metod och spårbarhet", "en": "{k}. Method and traceability"},
+    "np.m.1": {"sv": "Den nya punkten läggs in i nätmodellen i slutet av en ny kabel från den valda noden, med sin egen last "
+                     "och produktion timme för timme.",
+               "en": "The new point is added to the network model at the end of a new cable from the chosen bus, with its own "
+                     "load and generation hour by hour."},
+    "np.m.2": {"sv": "Varje timme av väderserien löses med fullständig lastflödesberäkning i båda ändarna av spänningsbandet; "
+                     "en timme räknas som bruten om anslutningen bryter en gräns som nätet utan den inte bryter, eller "
+                     "förvärrar en som det redan bryter.",
+               "en": "Every hour of the weather record is solved with a full power-flow calculation at both ends of the "
+                     "voltage band; an hour counts as broken if the connection breaks a limit the grid without it does not "
+                     "break, or deepens one it already breaks."},
+    "np.m.3": {"sv": "Den fasta storleken är den största som inte bryter någon timme; den söks och bekräftas på hela serien.",
+               "en": "The firm size is the largest that breaks no hour; it is searched for and confirmed on the whole record."},
+    "np.m.4": {"sv": "Med villkor: en linjär uppskattning av varje timmes utrymme prövas med lastflödet, sänks där den bryter "
+                     "en gräns och söks uppåt där den var för låg, tills det största utrymme som håller är funnet.",
+               "en": "With conditions: a linear estimate of each hour's room is tried with the power flow, lowered where it "
+                     "breaks a limit and searched upwards where it was too low, until the largest room that holds is found."},
+    "np.m.5": {"sv": "Lastflödesberäkningen är jämförd med pandapower, DIgSILENT PowerFactory och OpenDSS på referensnäten.",
+               "en": "The power-flow calculation has been compared with pandapower, DIgSILENT PowerFactory and OpenDSS on the "
+                     "reference networks."},
+    "np.o.grid": {"sv": "Nätet", "en": "The network"},
+    "np.o.grid.synthetic": {"sv": "Ett syntetiskt referensnät", "en": "A synthetic reference network"},
+    "np.o.grid.real": {"sv": "Projektets nät", "en": "The project's network"},
+    "np.o.load": {"sv": "Lasten i nätet", "en": "The grid's load"},
+    "np.o.load.source": {"sv": "Projektets lastprofiler, timme för timme", "en": "The project's load profiles, hour by hour"},
+    "np.o.point": {"sv": "Den nya anslutningen", "en": "The new connection"},
+    "np.o.point.solar": {"sv": "pvlib med anläggningens riktning och lutning", "en": "pvlib with the plant's orientation and tilt"},
+    "np.o.point.flat": {"sv": "Full effekt i varje timme", "en": "Full power in every hour"},
+    "np.o.prices": {"sv": "Spotpriser", "en": "Day-ahead prices"},
+    "np.o.prices.source": {"sv": "elområde {zone}: elprisetjustnu.se och ENTSO-E", "en": "bidding zone {zone}: elprisetjustnu.se and ENTSO-E"},
+    "np.t.record": {"sv": "Studiens id", "en": "Study id"},
+    "np.t.seal": {"sv": "Sigill", "en": "Seal"},
+    "np.t.seal.value": {"sv": "rad {seq} i beviskedjan, kontrollsumman börjar {digest}",
+                        "en": "line {seq} of the chain of evidence, its digest begins {digest}"},
+    "np.t.hours": {"sv": "Timfil", "en": "Hourly file"},
+    "np.t.note": {"sv": "Studien är sparad och förseglad som den beräknades; kontrollera med kapacitet seals verify. Timfilen "
+                        "listar varje begränsad timme med effekten som skulle användas, utrymmet och gränsen.",
+                  "en": "The study is kept and sealed as it was computed; verify with kapacitet seals verify. The hourly file "
+                        "lists every hour held back with the power it would use, the room and the limit."},
+    "np.t.unsealed": {"sv": "Studien är inte förseglad.", "en": "The study is not sealed."},
+})
+
+
 # The engine's codes a report may print, each to the key of its words: nothing of these reaches a
 # page as the code itself (finding U5 of the review of 8-12-2026: "voltage", "not_validated").
 CODES = {

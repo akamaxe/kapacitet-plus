@@ -237,3 +237,110 @@ def test_the_api_assesses_a_new_point_in_the_pool(tiny_band, monkeypatch):
     # a write is JSON (api/guard.py), a DELETE too
     assert client.request("DELETE", f"/api/v1/newpoint/{jid}", json={}).status_code == 409
     assert client.get("/api/v1/newpoint/abcdefabcdef").status_code == 404
+
+
+def _held_back(tiny_band):
+    """A load far larger than the far cabinet takes in every hour: a connection with conditions."""
+    from kapacitet.engine import newpoint
+
+    m = tiny_band["base"]
+    point = newpoint.NewPoint(at_bus=_far_cabinet(m), service_m=40.0, fuse_a=200, load_kw=200.0, annual_kwh=0.0)
+    out = newpoint.assess(point, tiny_band["hp"], tiny_band["ev"], newpoint.contexts_for("existing", [0.98], band=True))
+    return point, out
+
+
+def test_a_connection_with_conditions_gets_the_grids_own_room_in_every_hour_held_back(tiny_band):
+    """Each hour held back is given the room the grid has, verified: that much holds with the nonlinear
+    power flow, and a little more breaks a limit (the linear room alone held a solar farm back more
+    than the grid does, on the first medium-voltage case)."""
+    from kapacitet.engine import newpoint
+    from kapacitet.engine import request as rq
+
+    point, out = _held_back(tiny_band)
+    cons = out["consumption"]
+    cond = cons["conditional"]
+    assert cond["asked_kw"] == 200.0 and cond["cap_kw"] == pytest.approx(250.0)
+    assert cond["firm_kw"] == pytest.approx(cons["room_with_household_kw"])
+    base = rq.model_at(0.98)
+    ext = newpoint.extend(base, point)
+    ctx = rq.Context(rq.band_name("existing", 0.98))
+    held = 0
+    for yr in cond["series"]:
+        if not yr["hour"]:
+            continue
+        p0, q0 = ctx.pq(base, yr["year"], tiny_band["hp"], tiny_band["ev"])
+        idx = np.array(yr["hour"])
+        room = np.array(yr["room_kw"])
+        zero = np.zeros((1, len(idx)))
+        P0, Q0 = np.vstack([p0[:, idx], zero]), np.vstack([q0[:, idx], zero])
+
+        def worse(x):
+            load = np.maximum(x, 0.0)
+            P = np.vstack([p0[:, idx], -load[None, :]])
+            Q = np.vstack([q0[:, idx], newpoint._q_of(load, np.zeros_like(load))[None, :]])
+            return rq._worse(ext, "import", P, Q, P0, Q0)
+
+        assert not worse(room - 1e-3).any(), yr["year"]                     # what it is given holds
+        assert worse(room + 0.02 * cond["cap_kw"]).all(), yr["year"]          # and a little more does not
+        # the firm size is never held back
+        assert (room >= cond["firm_kw"] - 1e-6).all()
+        held += len(idx)
+    assert held == sum(r["hours"] for r in cond["years"]) > 0
+    # what the report reads: sizes from the firm one up, a smaller size held back less
+    curve = cond["sizes"]["curve"]
+    assert curve[0]["kw"] == pytest.approx(cond["firm_kw"]) and curve[0]["median_pct"] == 0.0
+    assert all(b["median_pct"] >= a["median_pct"] - 1e-12 for a, b in zip(curve, curve[1:]))
+    assert cond["causes"] and all(c.get("kind") for c in cond["causes"])
+
+
+def test_a_connection_study_is_kept_sealed_and_reported(tiny_band, monkeypatch):
+    """The routes of a connection study: kept with its context and sealed, listed, its report as PDF
+    and DOCX in both languages from what was kept, and its hours held back as a file."""
+    import gzip
+    import json
+
+    from fastapi.testclient import TestClient
+
+    from kapacitet import paths, seals
+    from kapacitet.api import main
+    from kapacitet.report import build, pdf
+    from kapacitet.report.docx import text_of
+
+    monkeypatch.setattr(main, "request_band", lambda: (0.98,))
+    main._ENGINE.clear()
+    client = TestClient(main.app)
+    at = _far_cabinet(tiny_band["base"])
+    r = client.post("/api/v1/newpoint", json={"at_bus": at, "load_kw": 200.0, "annual_kwh": 0, "fuse_a": 200,
+                                              "baseline": "existing"})
+    assert r.status_code == 200, r.text
+    jid = r.json()["id"]
+    job = main.POOL.wait(jid, 600)
+    assert job["status"] == "done", job.get("error")
+    kept = paths.DATA / "requests" / "newpoints" / f"{jid}.json.gz"
+    assert kept.is_file()
+    with gzip.open(kept, "rt", encoding="utf-8") as fh:
+        rec = json.load(fh)
+    assert rec["context"]["place"]["bus"] == at and rec["context"]["route"][0]["new"]
+    assert seals.verify("newpoint", jid, rec)["ok"]
+    listed = client.get("/api/v1/newpoint").json()["studies"]
+    assert listed[-1 if len(listed) == 1 else 0]["id"] == jid
+    # the answer without its hours, and from what was kept once the pool has let it go
+    light = client.get(f"/api/v1/newpoint/{jid}").json()
+    assert "series" not in light["consumption"]["conditional"] and light["saved"] and light["seal"]["digest"]
+    main.POOL.jobs.pop(jid, None)
+    again = client.get(f"/api/v1/newpoint/{jid}").json()
+    assert again["consumption"]["conditional"]["share_pct"] == light["consumption"]["conditional"]["share_pct"]
+    csv = client.get(f"/api/v1/newpoint/{jid}/hours.csv")
+    assert csv.status_code == 200 and csv.text.startswith("side,weather_year,hour_of_year")
+    assert len(csv.text.strip().splitlines()) - 1 == sum(r["hours"] for r in again["consumption"]["conditional"]["years"])
+    for lang in ("en", "sv"):
+        doc = client.get(f"/api/v1/newpoint/{jid}/report.docx?lang={lang}")
+        assert doc.status_code == 200
+        text = text_of(doc.content)
+        assert "{" not in text and "None" not in text and f"KAP-NP-{jid.upper()}" in text
+    if pdf.available():
+        first = client.get(f"/api/v1/newpoint/{jid}/report.pdf?lang=en")
+        assert first.status_code == 200 and first.content.startswith(b"%PDF")
+        # the same kept study gives the same file, byte for byte
+        assert build.point_pdf({**rec, "seal": light["seal"]}, "en") == first.content
+    assert client.get("/api/v1/newpoint/abcdefabcdef/report.pdf").status_code == 404

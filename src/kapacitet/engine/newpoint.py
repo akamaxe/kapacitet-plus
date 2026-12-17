@@ -20,7 +20,9 @@ equipment is on record, and the queue's approvals where asked), over the MV band
   with the nonlinear power flow, as an approval verifies a request. The closed-form room only gives
   each year's first estimate: it counts the point's active power alone, so it misses what the
   reactive power of a load does through a reactance, which on a medium-voltage feeder behind a
-  110/20 kV transformer is most of the voltage drop.
+  110/20 kV transformer is most of the voltage drop; and where it is too low, each hour held back is
+  searched upwards to the grid's own room (engine/curtailment.py, which also says when, how deep,
+  why and at what price the connection is held back: the connection study's report).
 
 The point is a new bus at the end of a new service cable from `at_bus`, in the network model's own
 terms (netmodel.NetModel on an extended net). Its household load is the member of the synthetic pool
@@ -476,50 +478,184 @@ def _static_grid(ext: NetModel, ctx: request.Context, hp: np.ndarray, ev: np.nda
 
 # ------------------------------------------------------------------------------ a connection with conditions
 
-def _conditional(ext: NetModel, side: str, years: dict[int, _Year], pq, asked: float, ref: int) -> dict:
-    """The hours and the energy a connection of `asked` kW would be held back in each weather year,
-    with the room of each hour known in advance: each year's closed-form room as the first estimate,
-    then verified with the nonlinear power flow on every hour the screens cannot clear, as an
-    approval verifies a request in every weather year (request._verify_export / _verify_import, the
-    point's household served first). Verifying only the reference year would leave the others on a
-    linear estimate that, for a load with reactive power behind a reactance, can be far too kind
-    (found on the first medium-voltage case, docs/mv-first-case.md). `ref` is still named in the
-    answer: it is the year the request screen speaks of."""
+def _conditional(ext: NetModel, side: str, years: dict[int, _Year], pq, asked: float, ref: int, firm: float = 0.0,
+                 check: Callable[[], None] | None = None, flat: bool = False) -> dict:
+    """What a connection of `asked` kW would be held back with conditions, from every hour of every
+    weather year (engine/curtailment.py): the room each hour leaves it, verified with the nonlinear
+    power flow and searched upwards where the linear room was too low, at a size a quarter above the
+    one asked (`CAP_FACTOR`, within the largest size searched), so that smaller sizes and a margin
+    kept by the grid company read from the same hours. Verifying only the reference year would leave
+    the others on a linear estimate that, for a load with reactive power behind a reactance, can be far
+    too kind (found on the first medium-voltage case, docs/mv-first-case.md); keeping the linear room
+    where it is too low held a solar farm back more than the grid does. `ref` is still named in the
+    answer: it is the year the request screen speaks of. `flat`: a battery's export, whose energy
+    takes none of the solar losses. The hours held back are in `series`, for the hourly file."""
     from ..profiles.pv import energy_factor
+    from . import curtailment, economics
 
-    j = ext.C - 1
-    ef = energy_factor() if side == "export" else 1.0
-    rows = []
+    check = check or (lambda: None)
+    cap = min(max(float(asked) * curtailment.CAP_FACTOR, float(asked)), max(_max(), float(asked)))
+    ef = energy_factor() if side == "export" and not flat else 1.0
+    causes: dict[tuple, int] = {}
+    rooms = []
     for y in years.values():
-        H = len(y.hh)
-        if side == "export":
-            d = {"pv": y.g * asked, "load": y.hh.copy(), "hp_s": np.zeros(H), "ev_s": np.zeros(H), "cap": asked}
-            d["env"] = np.clip(y.room_export, 0.0, asked)
-            d["desired"] = np.clip(request._net(d), 0.0, None)
-            p0, q0 = pq(y.year)
-            P0, Q0 = _with(p0, q0, np.zeros(H), np.zeros(H))
-            request._verify_export(ext, P0, Q0, j, d)
-            held = np.maximum(d["desired"] - d["env"], 0.0)
-            wanted = float(d["desired"].sum())
-        else:
-            head = y.room_import - y.hh
-            d = {"pv": np.zeros(H), "load": y.hh.copy(), "hp": np.full(H, asked), "hp_s": np.clip(np.minimum(asked, head), 0.0, None),
-                 "ev_want": np.zeros(H), "ev_s": np.zeros(H), "head": np.clip(head, 0.0, None)}
-            p0, q0 = pq(y.year)
-            P0, Q0 = _with(p0, q0, np.zeros(H), np.zeros(H))
-            request._verify_import(ext, P0, Q0, j, d)
-            held = np.maximum(asked - d["hp_s"], 0.0)
-            wanted = asked * H
-        rows.append({"year": int(y.year), "hours": int((held > 1e-3).sum()), "kwh": float(ef * held.sum()),
-                     "share_pct": float(100.0 * held.sum() / wanted) if wanted > 0 else 0.0, "verified": True})
+        check()
+        p0, q0 = pq(y.year)
+        rooms.append(curtailment.room_year(ext, side, y.year, y.g if side == "export" else None, y.hh,
+                                           y.room_export if side == "export" else y.room_import, p0, q0, cap, causes,
+                                           check))
+        curtailment.floor(rooms[-1], side, float(firm))
+    out = curtailment.summarise(rooms, side, float(asked), cap, float(firm), ef, causes, ref, flat=flat,
+                                price_of=_price_of, central=economics.central_years(),
+                                labels=lambda key: limit_label(ext, key))
+    out["series"] = curtailment.series(rooms, side, float(asked), ef)
+    return out
 
-    def spread(key: str) -> dict:
-        v = np.array([r[key] for r in rows], dtype=float)
-        return {"median": float(np.median(v)), "min": float(v.min()), "max": float(v.max()),
-                "p10": float(np.percentile(v, 10)), "p90": float(np.percentile(v, 90))}
 
-    return {"asked_kw": float(asked), "years": rows, "hours": spread("hours"), "kwh": spread("kwh"),
-            "share_pct": spread("share_pct"), "reference_year": int(ref), "foresight": "perfect"}
+def _price_of(year: int) -> np.ndarray | None:
+    """The day-ahead price of each hour of `year` (SEK/kWh), or None for a year without prices."""
+    from . import economics
+
+    p = economics.hourly(int(year))
+    return None if p is None else p["sek_kwh"].to_numpy(dtype=float)
+
+
+def limit_label(ext: NetModel, key: tuple) -> dict:
+    """A limit met by a new point (curtailment._cause's key) as the report names it: the element, its
+    rating and its limit, read from the extended network."""
+    side, kind, index = key
+    out: dict = {"kind": kind}
+    if kind == "trafo":
+        tr = ext.net.trafo.iloc[0]
+        out.update(name=str(tr.get("std_type") or tr.get("name") or "transformer"),
+                   rating_kva=float(ext.pf.trafo_sn_mva) * 1000.0, limit_pct=float(ext.thermal))
+    elif kind == "line":
+        row = ext.lines.iloc[int(index)]
+        names = ext.buses.set_index("bus")["name"] if "name" in ext.buses.columns else None
+
+        def name(b) -> str:
+            try:
+                return str(names.loc[int(b)]) if names is not None else str(int(b))
+            except (KeyError, ValueError):
+                return str(b)
+
+        fuse = row.get("fuse_a") if "fuse_a" in row.index else None
+        fused = bool(ext.line_fused[int(index)])
+        out.update(name=f"{name(row['from_bus'])} – {name(row['to_bus'])}", std_type=str(row.get("std_type") or ""),
+                   length_m=float(row.get("length_m") or 0.0), feeder=int(row.get("feeder", -1)),
+                   new=str(row.get("kind", "")) == "service" and int(index) == len(ext.lines) - 1,
+                   limit_pct=float(ext.line_limit_pct[int(index)]),
+                   rating_kw=float(ext.line_s_max_kw[int(index)]),
+                   fuse_a=float(fuse) if fused and fuse is not None and np.isfinite(float(fuse)) else None)
+    elif kind == "bus":
+        bus = int(ext.net.bus.index[int(index)])
+        b = ext.buses.set_index("bus")
+        pos = int(np.searchsorted(ext.check_rows, int(index)))
+        out.update(name=str(b.loc[bus, "name"]) if bus in b.index and "name" in b.columns else str(bus),
+                   new=bus == int(ext.cust["bus"].iloc[-1]),
+                   limit_pu=float(ext.v_max) if side == "export" else float(ext.v_low[pos]))
+    return out
+
+
+def study_context(model: NetModel, point: NewPoint, situation: str, ends: list[float]) -> dict:
+    """What a connection study's report says about where it was computed, read when it is computed and
+    kept with it: the project, the place and its route to the substation (each section's cable, length
+    and rating), the limits and assumptions in force, the weather and price years, and the fingerprint
+    of the network and assumptions. The report reads this, never the data folder of a later day."""
+    from .. import __version__, paths
+    from ..config import A, settings
+    from ..grid.design import cable_data
+    from ..paths import processed_ro
+    from ..report.model import fingerprint
+    from ..study.config import METHOD_VERSION
+    from . import economics
+
+    def read(*parts: str) -> dict:
+        import json
+
+        try:
+            return json.loads(processed_ro(*parts).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+
+    cfg = settings()
+    summary = read("grid", "summary.json")
+    site = read("site.json")
+    try:
+        import json
+
+        dataset = json.loads((paths.DATA / "dataset.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        dataset = {}
+    at = int(point.at_bus)
+    place = next((c for c in candidates(model) if c["bus"] == at), {"bus": at, "name": str(at), "kind": "", "feeder": -1,
+                                                                    "dist_m": 0.0})
+    names = model.buses.set_index("bus")["name"] if "name" in model.buses.columns else None
+
+    def name(b) -> str:
+        try:
+            return str(names.loc[int(b)]) if names is not None else str(int(b))
+        except (KeyError, ValueError):
+            return str(b)
+
+    # the route: the new service cable, then every section from its cabinet to the transformer
+    vn = float(model.net.bus.at[at, "vn_kv"])
+    service = cable_data(model.net, service_type(point))
+    thermal = float(model.thermal)
+    route = [{"from": name(at), "to": "New connection point", "std_type": service_type(point),
+              "length_m": float(point.service_m), "new": True,
+              "rating_kw": float(np.sqrt(3) * vn * float(service["max_i_ka"]) * 1000.0 * thermal / 100.0),
+              "limit_pct": thermal, "fuse_a": None, "line": len(model.lines)}]
+    parent = {int(r.to_bus): i for i, r in enumerate(model.lines.itertuples())}
+    x, seen = at, set()
+    while x in parent and x not in seen:
+        seen.add(x)
+        i = parent[x]
+        row = model.lines.iloc[i]
+        fuse = row.get("fuse_a") if "fuse_a" in row.index else None
+        fused = bool(model.line_fused[i])
+        route.append({"from": name(row["from_bus"]), "to": name(row["to_bus"]), "std_type": str(row.get("std_type") or ""),
+                      "length_m": float(row.get("length_m") or 0.0), "new": False, "line": i,
+                      "rating_kw": float(model.line_s_max_kw[i]), "limit_pct": float(model.line_limit_pct[i]),
+                      "fuse_a": float(fuse) if fused and fuse is not None and np.isfinite(float(fuse)) else None})
+        x = int(row["from_bus"])
+    tr = model.net.trafo.iloc[0]
+    zone = (site.get("prices") or {}).get("zone") or cfg.site.bidding_zone
+    try:
+        priced = economics.price_years()
+    except Exception:  # noqa: BLE001 - a study without prices says so; it is never refused for it
+        priced = []
+    keys = ("v_min_pu", "v_max_pu", "v_margin_pu", "voltage_resolution_margin", "thermal_limit_pct",
+            "static_max_loading_pct", "mv_voltage_band_pu", "conductor_temperature_c", "pv_power_factor",
+            "load_power_factor", "pv_dc_ac_ratio", "pv_peak_losses_pct", "pv_system_losses_pct", "static_pv_factor",
+            "static_load_rule", "household_load_factor")
+    limits = {}
+    for k in keys:
+        try:
+            v = A(k)
+        except KeyError:
+            continue
+        limits[k] = [float(x) for x in v] if isinstance(v, (list, tuple)) else v
+    return {
+        "project": {"name": dataset.get("name") or summary.get("site") or cfg.site.name, "id": dataset.get("id"),
+                    "site": summary.get("site") or cfg.site.name, "customers": int(model.C),
+                    "feeders": summary.get("feeders"), "trafo_type": summary.get("trafo_type") or str(tr.get("std_type") or ""),
+                    "trafo_kva": float(model.pf.trafo_sn_mva) * 1000.0, "vn_hv_kv": float(tr["vn_hv_kv"]),
+                    "vn_lv_kv": float(tr["vn_lv_kv"]), "medium_voltage": bool(summary.get("medium_voltage")),
+                    "synthetic": bool(summary.get("synthetic") or (dataset.get("origin") or {}).get("synthetic")
+                                      or not summary.get("imported")),
+                    "imported": bool(summary.get("imported")), "existing_pv_kw": summary.get("existing_pv_kw")},
+        "place": {**place, "vn_kv": vn},
+        "route": route,
+        "transformer": {"name": str(tr.get("std_type") or tr.get("name") or ""), "rating_kva": float(model.pf.trafo_sn_mva) * 1000.0,
+                        "limit_pct": thermal, "vn_hv_kv": float(tr["vn_hv_kv"]), "vn_lv_kv": float(tr["vn_lv_kv"])},
+        "situation": situation, "mv_band_pu": [float(e) for e in ends], "limits": limits,
+        "weather": {"years": [int(y) for y in cfg.weather_years], "reference_year": int(cfg.reference_year),
+                    "lat": site.get("lat", cfg.site.strang_point[0]), "lon": site.get("lon", cfg.site.strang_point[1]),
+                    "station": (site.get("station") or {}).get("name")},
+        "prices": {"zone": zone, "years": [int(y) for y in priced], "central_years": [int(y) for y in economics.central_years()]},
+        "fingerprint": fingerprint(paths.DATA), "method": METHOD_VERSION, "version": __version__,
+    }
 
 
 # ------------------------------------------------------------------------------ the assessment
@@ -637,10 +773,16 @@ def assess_(point: NewPoint, hp: np.ndarray, ev: np.ndarray, contexts: dict[floa
                                   "household_design_kw": own}
             emit("consumption", {"mv_pu": e, **end["consumption"]})
         # a connection with conditions, where what was asked is above what every hour takes
+        flat = point.export_profile == "flat"
         if "export" in sides and float(point.pv_kw_ac) > end["production"]["room_kw"] + 1e-6:
-            end["production"]["conditional"] = _conditional(ext, "export", years, pq, float(point.pv_kw_ac), ref)
+            emit("conditional", {"mv_pu": e, "side": "export"})
+            end["production"]["conditional"] = _conditional(ext, "export", years, pq, float(point.pv_kw_ac), ref,
+                                                            firm=end["production"]["room_kw"], check=check, flat=flat)
         if "import" in sides and float(point.load_kw) > end["consumption"]["room_with_household_kw"] + 1e-6:
-            end["consumption"]["conditional"] = _conditional(ext, "import", years, pq, float(point.load_kw), ref)
+            emit("conditional", {"mv_pu": e, "side": "import"})
+            end["consumption"]["conditional"] = _conditional(ext, "import", years, pq, float(point.load_kw), ref,
+                                                             firm=end["consumption"]["room_with_household_kw"],
+                                                             check=check)
         by_end[f"{e:.2f}"] = end
     out["by_end"] = by_end
 

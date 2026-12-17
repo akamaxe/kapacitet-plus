@@ -57,7 +57,15 @@ figure for it is given here until they have.
   connection point…*): the largest production and the largest load every hour of the record takes,
   at both ends of the MV band, what the static study says, and, above what every hour takes, the
   hours and the energy a connection with conditions would be held back in each weather year. That
-  is the figure whoever connects needs before an agreement is signed.
+  is the figure whoever connects needs before an agreement is signed, and the lender who finances it.
+  Each assessment is kept and sealed as a **connection study** (`data/requests/newpoints/`) with its
+  own report, as PDF in English or Swedish and as DOCX: the firm size and the static one, the energy
+  held back in the median year and in the worst year in ten, when in the year and the day, how deep
+  and how long, the limit that holds it back and the way from the substation to the point, how much
+  a smaller connection or a margin kept by the grid company changes it, and what the energy held back
+  was worth at the day-ahead prices; and every hour held back as a CSV file
+  (`GET /api/v1/newpoint/{id}/report.pdf`, `report.docx`, `hours.csv`). Each hour held back is given
+  the grid's own room, searched with the nonlinear power flow (`engine/curtailment.py`).
 - **The DSO's own criteria, and a run from the app.** The static method a DSO already trusts (its
   solar factor, its summer load, its limits on loading and voltage rise) is stated in *Study
   criteria…*; *Study > Run* computes the project again with it, in a process of its own with its

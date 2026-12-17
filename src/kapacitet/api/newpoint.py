@@ -3,27 +3,41 @@
     GET    /newpoint/places        the buses a new point can be connected at, the cable types and the defaults
     POST   /newpoint               start an assessment in the evaluations' pool (api/jobs.py), against the
                                    situation a request meets; follow it with GET /newpoint/{id}/events (SSE)
-    GET    /newpoint/{id}          the answer, while the pool keeps it (15 minutes)
+    GET    /newpoint               the connection studies kept, newest first
+    GET    /newpoint/{id}          the answer: from the pool while it keeps it, then as it was kept
+    GET    /newpoint/{id}/report.pdf, report.docx   the connection study's report (report/model.point_study)
+    GET    /newpoint/{id}/hours.csv                 every hour a connection with conditions is held back
     DELETE /newpoint/{id}          stop a waiting or running one
 
 An assessment solves every hour of the weather record at each end of the MV band with the new service
 cable in the network, so it takes longer than a request: it has its own time allowed
-(KAPACITET_NEWPOINT_TIMEOUT_S, 600 s by default) and takes one of the pool's slots. It writes nothing:
-the answer lives in the pool's memory, as the synchronous /evaluate's does.
+(KAPACITET_NEWPOINT_TIMEOUT_S, 600 s by default) and takes one of the pool's slots. A finished one is
+kept as a connection study: `data/requests/newpoints/<id>.json.gz`, with what it was computed against
+(engine/newpoint.study_context: the project, the place's route, the limits, the years and the
+fingerprint), a line of `index.jsonl`, and a seal in the chain of evidence (kind "newpoint"). It holds
+no address and no person: a cabinet's name and the sizes asked. Its report and its hourly file are
+read from what was kept, so a later computation of the project does not change them.
 """
 
 from __future__ import annotations
 
+import json
+import logging
 import os
+import re
 import time
 import uuid
+from datetime import datetime, timezone
 
-from fastapi import APIRouter, HTTPException
-from fastapi.responses import JSONResponse
+from fastapi import APIRouter, HTTPException, Query
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
 router = APIRouter(prefix="/api/v1", tags=["newpoint"])
 TIMEOUT_S = float(os.environ.get("KAPACITET_NEWPOINT_TIMEOUT_S", "600"))
+FOLDER = "newpoints"
+_ID = re.compile(r"[0-9a-f]{12}")
+log = logging.getLogger("kapacitet.newpoint")
 
 
 class NewPointIn(BaseModel):
@@ -169,6 +183,13 @@ def start(body: NewPointIn) -> dict:
             raise
         check()
         job["result"] = {**result, "situation": name}
+        try:
+            context = newpoint.study_context(eng["model"], point, name, sorted(ctxs))
+            job["record"] = make_record(job["id"], job.get("created") or time.time(), body.model_dump(),
+                                        job["result"], context)
+            save(job["record"])
+        except Exception as exc:  # noqa: BLE001 - an answer is never lost because it could not be kept
+            log.warning("connection study %s not kept: %s", job["id"], exc)
         return held
 
     try:
@@ -199,23 +220,210 @@ async def events(job_id: str):
     return main._stream(main.POOL.jobs, job["id"], float(job.get("timeout_s") or main.JOB_TIMEOUT_S))
 
 
-@router.get("/newpoint/{job_id}")
-def result(job_id: str) -> JSONResponse:
-    import json
+@router.get("/newpoint")
+def listing(limit: int = Query(30, ge=1, le=200)) -> dict:
+    """The connection studies kept, newest first: what each asked, where, and what it found."""
+    rows = []
+    for line in reversed(_index()):
+        if _path(line["id"]).is_file():
+            rows.append(line)
+        if len(rows) >= limit:
+            break
+    return {"studies": rows}
 
+
+@router.get("/newpoint/{job_id}")
+def result(job_id: str, series: bool = Query(False)) -> JSONResponse:
+    """The answer, from the pool while it holds it and as it was kept afterwards; the hours held back
+    (`series`, thousands of rows) only when asked for: the hourly file is their own route."""
     from . import main
 
-    job = _job(job_id)
-    if job["status"] in ("queued", "running"):
-        raise HTTPException(202, job["status"])
-    if job["status"] == "cancelled":
-        raise main.api_error(409, "cancelled")
-    if job["status"] == "error":
-        if job.get("refusal"):
-            raise HTTPException(422, job["refusal"])
-        raise HTTPException(500, job.get("error", "failed"))
-    out = {"id": job["id"], "request": job.get("request"), **job["result"]}
+    job = main.POOL.jobs.get(main._job_id(job_id)) if _ID.fullmatch(job_id) else None
+    if job is not None and job.get("kind") == "newpoint":
+        if job["status"] in ("queued", "running"):
+            raise HTTPException(202, job["status"])
+        if job["status"] == "cancelled":
+            raise main.api_error(409, "cancelled")
+        if job["status"] == "error":
+            if job.get("refusal"):
+                raise HTTPException(422, job["refusal"])
+            raise HTTPException(500, job.get("error", "failed"))
+        rec = job.get("record") or {"id": job["id"], "request": job.get("request"), "result": job["result"]}
+    else:
+        rec = load(job_id)
+        if rec is None:
+            raise HTTPException(404, "unknown assessment")
+    res = rec["result"] if series else _without_series(rec["result"])
+    out = {"id": rec["id"], "request": rec.get("request"), **res, "saved": _path(rec["id"]).is_file(),
+           **({"created": rec["created"], "context": rec.get("context")} if rec.get("created") else {})}
+    entry = _seal_of(rec["id"])
+    if entry:
+        out["seal"] = entry
     return JSONResponse(json.loads(json.dumps(out, default=main._json_default)))
+
+
+@router.get("/newpoint/{job_id}/report.pdf")
+def report_pdf(job_id: str, lang: str = Query("en", pattern="^(sv|en)$")) -> Response:
+    """The connection study as a PDF report (report/model.point_study), from what was kept."""
+    from ..report import build, pdf
+    from . import main
+
+    rec = _kept(job_id)
+    if not pdf.available():
+        raise main.api_error(501, "report_pdf_unavailable")
+    data = build.point_pdf(rec, lang)
+    return Response(data, media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="{_file_name(rec, lang)}.pdf"'})
+
+
+@router.get("/newpoint/{job_id}/report.docx")
+def report_docx(job_id: str, lang: str = Query("en", pattern="^(sv|en)$")) -> Response:
+    """The same report as a DOCX document, its figures left as their captions beside the tables."""
+    from ..report import build
+
+    rec = _kept(job_id)
+    return Response(build.point_docx(rec, lang).to_bytes(),
+                    media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                    headers={"Content-Disposition": f'attachment; filename="{_file_name(rec, lang)}.docx"'})
+
+
+@router.get("/newpoint/{job_id}/hours.csv")
+def hours_csv(job_id: str) -> Response:
+    """Every hour of every weather year a connection with conditions is held back, at the size asked:
+    what it would use, what the grid leaves it, what it is held back and the limit; an hour that is not
+    listed holds it back in nothing. The study's clock is UTC+1 all year (no summer time)."""
+    from ..report.model import point_hours_csv
+
+    rec = _kept(job_id)
+    text = point_hours_csv(rec)
+    if text is None:
+        raise HTTPException(404, {"code": "newpoint_no_conditions", "message": "this study holds nothing back",
+                                  "params": {}})
+    return Response(text, media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="{_file_name(rec, "hours")}.csv"'})
+
+
+# ------------------------------------------------------------------------------ what is kept
+
+def _folder():
+    from .. import paths
+
+    return paths.DATA / "requests" / FOLDER
+
+
+def _path(job_id: str):
+    from .. import paths
+
+    if not _ID.fullmatch(str(job_id)):
+        return _folder() / "-"
+    return paths.inside(_folder(), f"{job_id}.json.gz")
+
+
+def _without_series(result: dict) -> dict:
+    """The answer without the hours held back, at every end and on both sides."""
+    def strip(part):
+        if isinstance(part, dict) and isinstance(part.get("conditional"), dict):
+            return {**part, "conditional": {k: v for k, v in part["conditional"].items() if k != "series"}}
+        return part
+
+    out = {k: strip(v) for k, v in result.items()}
+    if isinstance(result.get("by_end"), dict):
+        out["by_end"] = {e: {k: strip(v) for k, v in end.items()} for e, end in result["by_end"].items()}
+    return out
+
+
+def make_record(job_id: str, created: float, request: dict, result: dict, context: dict) -> dict:
+    """What is kept of a connection study: the question, the full answer, what it was computed against."""
+    from .. import __version__
+    from .records import json_default
+
+    return {"id": job_id, "kind": "newpoint", "created": datetime.fromtimestamp(created, timezone.utc).isoformat(),
+            "request": request, "result": json.loads(json.dumps(result, default=json_default)),
+            "context": json.loads(json.dumps(context, default=json_default)), "version": __version__}
+
+
+def _summary(rec: dict) -> dict:
+    """A kept study in one line of the index."""
+    res, ctx = rec.get("result") or {}, rec.get("context") or {}
+    p, c = res.get("production") or {}, res.get("consumption") or {}
+
+    def held(part: dict) -> float | None:
+        cond = part.get("conditional") or {}
+        return (cond.get("share_pct") or {}).get("median") if cond else None
+
+    return {"id": rec["id"], "created": rec["created"], "place": (ctx.get("place") or {}).get("name"),
+            "project": (ctx.get("project") or {}).get("name"), "situation": res.get("situation"),
+            "pv_kw_ac": (rec.get("request") or {}).get("pv_kw_ac"), "load_kw": (rec.get("request") or {}).get("load_kw"),
+            "export_profile": (rec.get("request") or {}).get("export_profile"),
+            "export_firm_kw": p.get("room_kw"), "import_firm_kw": c.get("room_with_household_kw"),
+            "export_held_pct": held(p), "import_held_pct": held(c)}
+
+
+def save(rec: dict) -> None:
+    """Keep a finished study (gzipped JSON, the same bytes for the same record), index it and seal it."""
+    from .. import seals
+    from ..atomic import append_line, gzip_json_atomic
+
+    _folder().mkdir(parents=True, exist_ok=True)
+    gzip_json_atomic(_path(rec["id"]), rec)
+    append_line(_folder() / "index.jsonl", json.dumps(_summary(rec), ensure_ascii=False))
+    seals.seal("newpoint", rec["id"], rec)
+
+
+def load(job_id: str) -> dict | None:
+    import gzip
+
+    path = _path(job_id)
+    if not path.is_file():
+        return None
+    with gzip.open(path, "rt", encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def _index() -> list[dict]:
+    path = _folder() / "index.jsonl"
+    out = []
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
+    except OSError:
+        return []
+    for line in lines:
+        try:
+            item = json.loads(line)
+        except ValueError:
+            continue                      # a line cut short by a crash
+        if isinstance(item, dict) and _ID.fullmatch(str(item.get("id", ""))):
+            out.append(item)
+    return out
+
+
+def _seal_of(job_id: str) -> dict | None:
+    from .. import seals
+
+    entry = seals.entry_for("newpoint", job_id)
+    return {k: entry[k] for k in ("digest", "at", "seq") if k in entry} if entry else None
+
+
+def _kept(job_id: str) -> dict:
+    """A finished study as kept, with its seal; from the pool where it could not be kept."""
+    from . import main
+
+    rec = load(job_id) if _ID.fullmatch(job_id) else None
+    if rec is None:
+        job = main.POOL.jobs.get(main._job_id(job_id)) if _ID.fullmatch(job_id) else None
+        if job is None or job.get("kind") != "newpoint":
+            raise HTTPException(404, "unknown assessment")
+        if job["status"] in ("queued", "running"):
+            raise HTTPException(409, "still running")
+        if not job.get("record"):
+            raise HTTPException(404, "unknown assessment")
+        rec = job["record"]
+    seal = _seal_of(rec["id"])
+    return {**rec, **({"seal": seal} if seal else {})}
+
+
+def _file_name(rec: dict, what: str) -> str:
+    return f"KAP-NP-{str(rec['id']).upper()}_{what}"
 
 
 @router.delete("/newpoint/{job_id}")

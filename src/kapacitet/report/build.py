@@ -149,3 +149,20 @@ def request_pdf(record: dict, lang: str = "sv") -> bytes:
     from . import pdf
 
     return pdf.render(model.request_record(record, lang))
+
+
+# ------------------------------------------------------------------------------ a connection study
+
+def point_pdf(record: dict, lang: str = "en") -> bytes:
+    """A kept connection study (api/newpoint.make_record) as a PDF report (report/point.py; the
+    `report` extra)."""
+    from . import pdf, point
+
+    return pdf.render(point.point_study(record, lang))
+
+
+def point_docx(record: dict, lang: str = "en") -> Document:
+    """The same connection study as DOCX: its headings, paragraphs and tables, a figure left as its caption."""
+    from . import point
+
+    return to_docx(point.point_study(record, lang))

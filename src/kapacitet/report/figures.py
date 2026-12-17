@@ -294,4 +294,151 @@ def tornado(data: dict, width: float, height: float) -> Drawing:
     return d
 
 
-DRAW = {"bars": bars, "orders": orders, "heat": heat, "duration": duration, "plan": plan, "tornado": tornado}
+# ------------------------------------------------------------------------------ a connection study
+
+def held_colour(pct: float, top: float) -> Color:
+    """The colour of a share of hours held back: the ground through amber, darker as it grows."""
+    if pct <= 0:
+        return GROUND
+    f = max(0.0, min(1.0, pct / top if top > 0 else 0.0)) ** 0.7
+    a, b = (0.99, 0.93, 0.80), (0.55, 0.30, 0.0)
+    return Color(*(a[i] + (b[i] - a[i]) * f for i in range(3)))
+
+
+def yearbars(data: dict, width: float, height: float) -> Drawing:
+    """One column per weather year (the share of the energy held back), the median and the worst
+    year in ten as lines across."""
+    d = Drawing(width, height)
+    rows = data["rows"]
+    left, right, bottom, top_pad = 30.0, 78.0, 16.0, 12.0
+    top = max(max(r["value"] for r in rows), data.get("p90") or 0.0) or 1.0
+    marks = _ticks(top * 1.1)
+    sy = (height - bottom - top_pad) / marks[-1]
+    slot = (width - left - right) / max(len(rows), 1)
+    for v in marks:
+        y = bottom + v * sy
+        d.add(Line(left, y, width - right, y, strokeColor=RULE, strokeWidth=0.4))
+        _text(d, left - 4, y - 2.3, _fmt(v), anchor="end")
+    for i, r in enumerate(rows):
+        x = left + i * slot + slot * 0.18
+        d.add(Rect(x, bottom, slot * 0.64, r["value"] * sy, fillColor=AMBER, strokeColor=None))
+        _text(d, x + slot * 0.32, bottom - 9.5, str(r["label"]), 6.2, anchor="middle")
+    placed = []
+    for key, colour, dash in (("median", INK, [3, 2]), ("p90", RED, [1.5, 1.5])):
+        v = data.get(key)
+        if v is None:
+            continue
+        y = bottom + v * sy
+        d.add(Line(left, y, width - right + 4, y, strokeColor=colour, strokeWidth=0.8, strokeDashArray=dash))
+        ty = y - 2.3
+        for other in placed:                 # two lines close together: their labels one above the other
+            if abs(ty - other) < 8.0:
+                ty = other + 8.0
+        placed.append(ty)
+        _text(d, width - right + 7, ty, data["labels"][key], 6.6, colour, bold=True)
+    d.add(Line(left, bottom, width - right, bottom, strokeColor=GREY, strokeWidth=0.5))
+    _text(d, left - 4, height - 5, data.get("unit", ""), 6.2, anchor="end")
+    return d
+
+
+def monthhour(data: dict, width: float, height: float) -> Drawing:
+    """The share of the hours held back by month (rows) and hour of the day (columns)."""
+    d = Drawing(width, height)
+    grid = data["grid"]                         # 12 rows of 24 values, %
+    top = max(max(r) for r in grid) or 1.0
+    left, right, bottom, top_pad = 26.0, 58.0, 14.0, 2.0
+    cw = (width - left - right) / 24.0
+    ch = (height - bottom - top_pad) / 12.0
+    for m, row in enumerate(grid):
+        y = height - top_pad - (m + 1) * ch
+        for h, v in enumerate(row):
+            d.add(Rect(left + h * cw, y, cw - 0.6, ch - 0.6, fillColor=held_colour(v, top), strokeColor=None))
+        _text(d, left - 4, y + ch / 2 - 2.3, data["months"][m], 6.2, anchor="end")
+    for h in range(0, 24, 3):
+        _text(d, left + h * cw + cw / 2, bottom - 9.5, f"{h:02d}", 6.2, anchor="middle")
+    x0 = width - right + 10
+    steps = 24
+    sh = (height - bottom - top_pad) / steps
+    for i in range(steps):
+        d.add(Rect(x0, bottom + i * sh, 7, sh + 0.2, fillColor=held_colour(top * (i + 0.5) / steps, top), strokeColor=None))
+    for v in (0.0, 0.5, 1.0):
+        _text(d, x0 + 10, bottom + v * (height - bottom - top_pad) - 2.3, f"{_fmt(round(top * v, 1))} %", 6.2)
+    return d
+
+
+def sizecurve(data: dict, width: float, height: float) -> Drawing:
+    """The share of the energy held back against the connection's size: the median year and the
+    worst year in ten, with the firm size and the size asked marked."""
+    d = Drawing(width, height)
+    pts = data["curve"]
+    left, right, bottom, top_pad = 32.0, 12.0, 30.0, 14.0
+    xmax = max(p["kw"] for p in pts) or 1.0
+    xs = _ticks(xmax)
+    ymarks = _ticks(max(max(p["p90_pct"] for p in pts), 1.0) * 1.05)
+    sx = (width - left - right) / xs[-1]
+    sy = (height - bottom - top_pad) / ymarks[-1]
+    for v in ymarks:
+        y = bottom + v * sy
+        d.add(Line(left, y, width - right, y, strokeColor=RULE, strokeWidth=0.4))
+        _text(d, left - 4, y - 2.3, _fmt(v), anchor="end")
+    for v in xs:
+        x = left + v * sx
+        d.add(Line(x, bottom, x, bottom - 2.5, strokeColor=GREY, strokeWidth=0.5))
+        _text(d, x, bottom - 9.5, _fmt(round(v * data.get("scale", 1.0), 3)), anchor="middle")
+    for key, colour, dash in (("p90_pct", RED, [2, 1.5]), ("median_pct", ACCENT, None)):
+        flat = []
+        for p in pts:
+            flat += [left + p["kw"] * sx, bottom + p[key] * sy]
+        d.add(PolyLine(flat, strokeColor=colour, strokeWidth=1.3 if dash is None else 0.9,
+                       **({"strokeDashArray": dash} if dash else {})))
+    for key, colour in (("firm", GREEN), ("asked", INK)):
+        v = data.get(key)
+        if v is None:
+            continue
+        x = left + v * sx
+        d.add(Line(x, bottom, x, height - top_pad, strokeColor=colour, strokeWidth=0.7, strokeDashArray=[3, 2]))
+        _text(d, x + 2, height - top_pad + 3, data["labels"][key], 6.2, colour, bold=True)
+    d.add(Line(left, bottom, width - right, bottom, strokeColor=GREY, strokeWidth=0.5))
+    _text(d, left + (width - left - right) / 2, 10.5, data["x"], anchor="middle")
+    _text(d, left + 3, height - top_pad - 7, data["y"], 6.2)
+    x = width - right - 200
+    for key, colour in (("median_pct", ACCENT), ("p90_pct", RED)):       # the key under the axis, clear of the curves
+        d.add(Line(x, 3.2, x + 10, 3.2, strokeColor=colour, strokeWidth=1.2))
+        _text(d, x + 13, 1.0, data["labels"][key], 6.2, INK)
+        x += 100
+    return d
+
+
+def route(data: dict, width: float, height: float) -> Drawing:
+    """The way from the substation to the new point: each section a line with its cable and length,
+    a section that limits the connection drawn thick in amber."""
+    d = Drawing(width, height)
+    nodes, sections = data["nodes"], data["sections"]
+    n = len(nodes)
+    left, right = 22.0, 22.0
+    step = (width - left - right) / max(n - 1, 1)
+    y = height / 2 + 4
+    for i, s in enumerate(sections):
+        x0, x1 = left + i * step, left + (i + 1) * step
+        colour = AMBER if s.get("limits") else (ACCENT if s.get("new") else BLUE)
+        d.add(Line(x0, y, x1, y, strokeColor=colour, strokeWidth=3.2 if s.get("limits") else 1.6,
+                   **({"strokeDashArray": [4, 2]} if s.get("new") else {})))
+        _text(d, (x0 + x1) / 2, y + 6, s["label"], 5.6 if n > 7 else 6.2, INK, "middle")
+        if s.get("sub"):
+            _text(d, (x0 + x1) / 2, y + 13.5, s["sub"], 5.4 if n > 7 else 5.8, MUTED, "middle")
+    for i, name in enumerate(nodes):
+        x = left + i * step
+        last = i == n - 1
+        if i == 0:
+            d.add(Circle(x, y, 5.0, fillColor=WHITE, strokeColor=ACCENT, strokeWidth=1.8))
+        else:
+            d.add(Circle(x, y, 2.8 if not last else 4.0, fillColor=AMBER if last else INK, strokeColor=WHITE,
+                         strokeWidth=0.6))
+        _text(d, x, y - 12, name, 5.6 if n > 7 else 6.2, INK if last or i == 0 else MUTED, "middle", bold=last or i == 0)
+    if data.get("trafo"):
+        _text(d, left, y - 20, data["trafo"], 5.8, MUTED, "start")
+    return d
+
+
+DRAW = {"bars": bars, "orders": orders, "heat": heat, "duration": duration, "plan": plan, "tornado": tornado,
+        "yearbars": yearbars, "monthhour": monthhour, "sizecurve": sizecurve, "route": route}
