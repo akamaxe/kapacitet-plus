@@ -644,7 +644,11 @@ def study_context(model: NetModel, point: NewPoint, situation: str, ends: list[f
                     "vn_lv_kv": float(tr["vn_lv_kv"]), "medium_voltage": bool(summary.get("medium_voltage")),
                     "synthetic": bool(summary.get("synthetic") or (dataset.get("origin") or {}).get("synthetic")
                                       or not summary.get("imported")),
-                    "imported": bool(summary.get("imported")), "existing_pv_kw": summary.get("existing_pv_kw")},
+                    "imported": bool(summary.get("imported")), "existing_pv_kw": summary.get("existing_pv_kw"),
+                    # reference: real buildings, designed cables and synthetic households; synthetic: a benchmark
+                    # network; imported: a grid company's own export
+                    "kind": ("synthetic" if summary.get("synthetic") or (dataset.get("origin") or {}).get("synthetic")
+                             else "imported" if summary.get("imported") else "reference")},
         "place": {**place, "vn_kv": vn},
         "route": route,
         "transformer": {"name": str(tr.get("std_type") or tr.get("name") or ""), "rating_kva": float(model.pf.trafo_sn_mva) * 1000.0,

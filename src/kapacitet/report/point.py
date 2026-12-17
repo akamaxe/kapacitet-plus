@@ -159,6 +159,7 @@ def point_study(rec: dict, lang: str = "en") -> Report:
     situation = str(res.get("situation") or ctx.get("situation") or "")
     sit_words = code(lang, "base", re.sub(r"_mv\d{3}$", "", situation)) if situation else "–"
     synthetic = bool(proj.get("synthetic"))
+    kind = proj.get("kind") or ("synthetic" if synthetic else "imported")
     out = Report(
         lang=lang, name=w("np.name", what=asked_text, place=place_name), number=num, kicker=w("np.kicker"),
         kind=w("np.kind"),
@@ -167,7 +168,8 @@ def point_study(rec: dict, lang: str = "en") -> Report:
         method=str(ctx.get("method") or ""), version=str(rec.get("version") or __version__),
         fingerprint=str(seal.get("digest") or ctx.get("fingerprint") or ""),
         footer=w("np.footer", number=num, place=place_name, version=str(rec.get("version") or __version__)),
-        note=" ".join(x for x in (w("np.synthetic") if synthetic else "", NOT_REVIEWED_SV if lang == "sv" else "") if x),
+        note=" ".join(x for x in ((w("doc.synthetic") if kind == "reference" else w("np.synthetic")) if synthetic else "",
+                                   NOT_REVIEWED_SV if lang == "sv" else "") if x),
         note_short=" · ".join(x for x in (w("doc.synthetic.short") if synthetic else "",
                                           w("doc.notReviewed.short") if lang == "sv" else "") if x),
         heading=w("np.title", place=place_name), brand=_brand())
@@ -315,7 +317,7 @@ def point_study(rec: dict, lang: str = "en") -> Report:
         [w("np.g.site"), str(proj.get("site") or "–")],
         [w("np.g.customers"), n(proj.get("customers"))],
         [w("np.g.trafo"), f"{proj.get('trafo_type') or '–'} ({n(proj.get('vn_hv_kv'))}/{n(proj.get('vn_lv_kv'), 1 if (proj.get('vn_lv_kv') or 0) < 1 else 0)} kV)"],
-        [w("np.g.data"), w("np.g.synthetic") if synthetic else (w("np.g.imported") if proj.get("imported") else w("np.g.reference"))],
+        [w("np.g.data"), w({"synthetic": "np.g.synthetic", "reference": "np.g.reference"}.get(kind, "np.g.imported"))],
         [w("np.g.weather"), w("np.g.weather.value", span=_span(years), n=len(years), lat=n((ctx.get("weather") or {}).get("lat"), 3),
                                  lon=n((ctx.get("weather") or {}).get("lon"), 3))],
         [w("np.g.prices"), w("np.g.prices.value", zone=(ctx.get("prices") or {}).get("zone") or "–",
@@ -505,7 +507,8 @@ def point_study(rec: dict, lang: str = "en") -> Report:
         b.append(P(w(f"np.m.{i}")))
     b.append(H(w("h.origin")))
     b.append(T([w("o.datum"), w("o.source"), w("o.kind")], [
-        [w("np.o.grid"), w("np.o.grid.synthetic") if synthetic else w("np.o.grid.real"), w("o.synthetic") if synthetic else w("o.real")],
+        [w("np.o.grid"), w({"synthetic": "np.o.grid.synthetic", "reference": "np.g.reference"}.get(kind, "np.o.grid.real")),
+         w("o.synthetic") if synthetic else w("o.real")],
         [w("o.weather"), w("o.weather.source", first=min(years), last=max(years)) if years else "–", w("o.real")],
         [w("np.o.load"), w("np.o.load.source"), w("o.synthetic") if synthetic else w("o.model")],
         [w("np.o.point"), w("np.o.point.flat") if pt.get("export_profile") == "flat" else w("np.o.point.solar"), w("o.model")],
