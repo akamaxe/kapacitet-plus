@@ -526,6 +526,10 @@ W.update({
                           "året av tio), och en på högst {five} högst 5 %.",
                     "en": "A connection of up to {one} would lose no more than 1 % of its energy in a median year ({p90} in "
                           "the worst year in ten), and one of up to {five} no more than 5 %."},
+    "np.ans.size.beyond": {"sv": "En anslutning på högst {one} skulle förlora högst 1 % av energin ett medianår ({p90} det sämsta "
+                                 "året av tio), och även {five}, den största storlek som prövas, förlorar högst 5 %.",
+                           "en": "A connection of up to {one} would lose no more than 1 % of its energy in a median year ({p90} in "
+                                 "the worst year in ten), and even {five}, the largest size tried, loses no more than 5 %."},
     "np.s.atMost": {"sv": "högst {v} %", "en": "at most {v} %"},
     "np.s.orMore": {"sv": "{kw} eller mer", "en": "{kw} or more"},
     "np.ans.static.less": {"sv": "En statisk studie av den svåraste timmen skulle tillåta {static}; timstudien ger {more} % mindre, "

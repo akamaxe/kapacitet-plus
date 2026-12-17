@@ -205,7 +205,8 @@ def point_study(rec: dict, lang: str = "en") -> Report:
                          p90=n(c["share_pct"]["p90"], 1), cause=limit_words(top) if top else "–")))
             loss = {r["loss_pct"]: r for r in (c.get("sizes") or {}).get("for_loss") or []}
             if 1.0 in loss and 5.0 in loss:
-                b.append(P(w("np.ans.size", one=_size_words(loss[1.0], pwu, w), five=_size_words(loss[5.0], pwu, w),
+                b.append(P(w("np.ans.size.beyond" if loss[5.0].get("beyond") else "np.ans.size",
+                             one=_size_words(loss[1.0], pwu, w), five=pwu(loss[5.0]["median_kw"]),
                              p90=pwu(loss[1.0]["p90_kw"]))))
         else:
             b.append(P(w("np.ans.fits", asked=pwu(s["asked"]), firm=pwu(s["firm"]), n=len(years))))
