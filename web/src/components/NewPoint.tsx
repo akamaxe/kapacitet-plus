@@ -77,6 +77,7 @@ export function NewPoint({ onClose, standalone = false }: {
   const [result, setResult] = useState<any>(null);
   const [error, setError] = useState<string | null>(null);
   const following = useRef<Following | null>(null);
+  const began = useRef(0);
 
   useEffect(() => {
     const d = doc.data;
@@ -107,6 +108,7 @@ export function NewPoint({ onClose, standalone = false }: {
     setResult(null);
     setError(null);
     setStage("queued");
+    began.current = performance.now();
     try {
       const others = beside && (beside.pv_kw_ac > 0 || beside.load_kw > 0)
         ? [{ ...beside, label: beside.label.trim() || t("np.beside.default"), service_m: form.service_m,
@@ -126,7 +128,8 @@ export function NewPoint({ onClose, standalone = false }: {
         done: (res) => {
           setResult(res);
           setStage("done");
-          log.ok(t("np.log.done", { s: f(res.seconds, 0) }));
+          // the whole of it as the person waited: the study, and the comparison where one was asked for
+          log.ok(t("np.log.done", { s: f((performance.now() - began.current) / 1000, 0) }));
         },
         fail: (why) => {
           setStage(null);

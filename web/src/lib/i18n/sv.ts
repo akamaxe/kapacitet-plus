@@ -568,7 +568,7 @@ const sv: Dict = {
   "np.beside.same": "Den får samma kabel, längd och skydd som anslutningen ovan.",
   "np.progress.sharing": "Jämför vem som begränsas först, med varje regel…",
   "np.share.title": "Vem begränsas först",
-  "np.share.lead": "Med {other} som vill ha samma utrymme, efter nätbolagets regel. Varje anslutning med full effekt i varje timme.",
+  "np.share.lead": "Bredvid en annan anslutning som vill ha samma utrymme ({other}): vad var och en begränsas, efter nätbolagets regel. Varje anslutning med full effekt i varje timme.",
   "np.share.side.export": "Export",
   "np.share.side.import": "Ny last",
   "np.share.none": "{side}: varje anslutning ryms i varje timme med båda reglerna.",

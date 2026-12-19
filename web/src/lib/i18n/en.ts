@@ -567,7 +567,7 @@ const en: Dict = {
   "np.beside.same": "It takes the cable, its length and the protection of the connection above.",
   "np.progress.sharing": "Comparing who is held back first, under each rule…",
   "np.share.title": "Who is held back first",
-  "np.share.lead": "With {other} wanting the same room, by the grid company's rule. Every connection at full use in every hour.",
+  "np.share.lead": "Beside another connection that wants the same room ({other}): what each is held back, by the grid company's rule. Every connection at full use in every hour.",
   "np.share.side.export": "Export",
   "np.share.side.import": "New load",
   "np.share.none": "{side}: every connection fits in every hour under either rule.",
