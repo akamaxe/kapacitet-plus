@@ -1,8 +1,8 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { afterEach, describe, expect, it } from "vitest";
-import { NewPointAnswer } from "./NewPoint";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { Kept, NewPointAnswer } from "./NewPoint";
 
 // A new connection point's answer (POST /api/v1/newpoint) shows the figures it was given and none of
 // its own: what the point takes by each study, the fuse against it, what limits it, and the hours a
@@ -54,6 +54,37 @@ afterEach(() => {
   host?.remove();
   root = null;
   host = null;
+  vi.unstubAllGlobals();
+});
+
+describe("the connection studies kept", () => {
+  it("lists each with what it asked and what was set beside it, and opens the one picked", async () => {
+    const studies = [
+      { id: "9ba7a22e1c0d", created: "2026-12-19T20:30:08+00:00", place: "Bus 1", pv_kw_ac: 10000, load_kw: 10000,
+        export_profile: "flat", beside: ["Second battery, 5 MW"] },
+      { id: "0123456789ab", created: "2026-12-18T09:00:00+00:00", place: "Bus 6", pv_kw_ac: 5000, load_kw: 0, export_profile: "solar" },
+    ];
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ studies }), { status: 200,
+      headers: { "Content-Type": "application/json" } })));
+    const opened: string[] = [];
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    await act(async () => {
+      root = createRoot(host as HTMLElement);
+      root.render(<QueryClientProvider client={client}><Kept current="0123456789ab" disabled={false} onOpen={(id) => opened.push(id)} /></QueryClientProvider>);
+    });
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    const el = host.querySelector("[data-kept]") as HTMLElement;
+    expect(el.querySelector("summary")?.textContent).toBe("Connection studies kept (2)");
+    const rows = [...el.querySelectorAll("button.history-item")] as HTMLButtonElement[];
+    expect(rows).toHaveLength(2);
+    expect(rows[0].textContent).toMatch(/Bus 1.*10\s000\skW of export in any hour and 10\s000\skW of load; beside Second battery, 5\sMW/);
+    expect(rows[1].textContent).toMatch(/Bus 6.*5\s000\skW of solar/);
+    expect(rows[1].getAttribute("aria-current")).toBe("true");
+    act(() => rows[0].click());
+    expect(opened).toEqual(["9ba7a22e1c0d"]);
+  });
 });
 
 describe("a new connection point's answer", () => {

@@ -342,6 +342,8 @@ def test_a_study_with_another_connection_beside_it_is_kept_and_reported_with_the
     solo = rec["result"]["consumption"]
     assert side["range"]["studied"]["first"]["kwh"]["median"] == pytest.approx(solo["conditional"]["kwh"]["median"], rel=0.01)
     main.POOL.jobs.pop(jid, None)
+    # the list of kept studies says what it was compared with
+    assert next(s for s in client.get("/api/v1/newpoint").json()["studies"] if s["id"] == jid)["beside"] == ["Load B"]
     light = client.get(f"/api/v1/newpoint/{jid}").json()
     got = light["sharing"]["result"]["sides"]["import"]
     assert "series" not in got["equal"]["members"]["studied"]["held"] and got["range"] == side["range"]

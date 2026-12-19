@@ -423,7 +423,9 @@ def _summary(rec: dict) -> dict:
             "pv_kw_ac": (rec.get("request") or {}).get("pv_kw_ac"), "load_kw": (rec.get("request") or {}).get("load_kw"),
             "export_profile": (rec.get("request") or {}).get("export_profile"),
             "export_firm_kw": p.get("room_kw"), "import_firm_kw": c.get("room_with_household_kw"),
-            "export_held_pct": held(p), "import_held_pct": held(c)}
+            "export_held_pct": held(p), "import_held_pct": held(c),
+            # the other connections it was compared with (who is held back first), by the names they were given
+            "beside": [str(o.get("label") or "") for o in (rec.get("sharing") or {}).get("others") or []]}
 
 
 def save(rec: dict) -> None:

@@ -13,11 +13,12 @@ import { Status } from "./bits";
 import { Icon } from "./Icon";
 import { RoleNote } from "./RoleNote";
 import { Term } from "./Term";
-import { API, apiWrite, useApi } from "../lib/api";
+import { useQueryClient } from "@tanstack/react-query";
+import { API, apiWrite, getJSON, useApi } from "../lib/api";
 import { useCan } from "../lib/auth";
 import { refusalOf, refusalText } from "../lib/errors";
 import { follow, type Following } from "../lib/evaluate";
-import { hourLabel, useFmt } from "../lib/format";
+import { dateTime, hourLabel, useFmt } from "../lib/format";
 import { useT } from "../lib/i18n";
 import { log } from "../lib/log";
 import { useStore } from "../lib/store";
@@ -78,6 +79,7 @@ export function NewPoint({ onClose, standalone = false }: {
   const [error, setError] = useState<string | null>(null);
   const following = useRef<Following | null>(null);
   const began = useRef(0);
+  const client = useQueryClient();
 
   useEffect(() => {
     const d = doc.data;
@@ -128,6 +130,7 @@ export function NewPoint({ onClose, standalone = false }: {
         done: (res) => {
           setResult(res);
           setStage("done");
+          void client.invalidateQueries({ queryKey: [KEPT] });
           // the whole of it as the person waited: the study, and the comparison where one was asked for
           log.ok(t("np.log.done", { s: f((performance.now() - began.current) / 1000, 0) }));
         },
@@ -149,6 +152,16 @@ export function NewPoint({ onClose, standalone = false }: {
         <button type="button" className="btn ghost" onClick={() => { following.current?.cancel(); onClose(); }}>{t(mv ? "np.back.mv" : "np.back")}</button>
       </div>
       <p className="caption">{t(mv ? "np.lead.mv" : "np.lead")}</p>
+      <Kept current={result?.id ?? null} disabled={running} onOpen={async (id) => {
+        following.current?.cancel();
+        setError(null);
+        try {
+          setResult(await getJSON(`/newpoint/${id}`));
+          setStage("done");
+        } catch {
+          setError(t("np.kept.gone"));
+        }
+      }} />
 
       <fieldset className="stack form-group" disabled={running}>
         <legend>{t("np.sec.where")}</legend>
@@ -471,6 +484,43 @@ function StudyFiles({ id, held, seal }: { id: string; held: boolean; seal?: { se
       <p className="caption-muted">{seal ? t("np.files.sealed", { n: `KAP-NP-${id.toUpperCase()}`, seq: seal.seq })
         : t("np.files.kept", { n: `KAP-NP-${id.toUpperCase()}` })}</p>
     </div>
+  );
+}
+
+const KEPT = "/newpoint?limit=12";
+
+/** The connection studies kept on the server, newest first: each opens again exactly as it was
+ *  answered, with its report and its hours, without computing anything. */
+export function Kept({ current, disabled, onOpen }: { current: string | null; disabled: boolean; onOpen: (id: string) => void }) {
+  const t = useT();
+  const f = useFmt();
+  const lang = useStore((s) => s.lang);
+  const list = useApi<{ studies: any[] }>(KEPT);
+  const items = list.data?.studies ?? [];
+  if (!items.length) return null;
+  const asked = (it: any) => {
+    const parts: string[] = [];
+    if (it.pv_kw_ac > 0) parts.push(t(it.export_profile === "flat" ? "np.kept.flat" : "np.kept.solar", { kw: f(it.pv_kw_ac) }));
+    if (it.load_kw > 0) parts.push(t("np.kept.load", { kw: f(it.load_kw) }));
+    const what = parts.join(t("np.kept.and")) || t("np.kept.nothing");
+    return it.beside?.length ? t("np.kept.beside", { what, names: it.beside.join(", ") }) : what;
+  };
+  return (
+    <details className="history" data-kept>
+      <summary>{t("np.kept", { n: items.length })}</summary>
+      <ul>
+        {items.map((it) => (
+          <li key={it.id}>
+            <button className="history-item" disabled={disabled} aria-current={it.id === current ? "true" : undefined}
+              onClick={() => onOpen(it.id)}>
+              <span className="history-house">{it.place ?? "–"}</span>
+              <span className="history-asked">{asked(it)}</span>
+              <span className="history-when">{dateTime(lang, it.created)}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }
 
