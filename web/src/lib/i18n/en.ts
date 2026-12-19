@@ -2360,7 +2360,7 @@ const en: Dict = {
   "start.go": "Start window",
   "start.side": "Start",
   "start.projects": "Projects",
-  "start.lead": "A project is one low-voltage network with its studies. Open one, or make a new one from a network export, an example network or a project file.",
+  "start.lead": "A project is one network with its studies. Open one, or make a new one from a network export, an example network or a project file.",
   "start.caption": "The {n} projects on this server, with their size and when they were computed.",
   "start.search": "Search projects",
   "start.col.name": "Project",

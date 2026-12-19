@@ -21,6 +21,9 @@ Changes before 12 November 2026 are only in that history.
   ([docs/mv-first-case.md](docs/mv-first-case.md)): beside a second battery at the same busbar the rule
   decides who is held back and not how much; beside a charging hub at the far end of the feeder it also
   decides how much.
+- **The connection studies kept are listed** on the new connection point's screen (*Connection studies
+  kept*), newest first, each with what it asked and what was set beside it. One opens again as it was
+  answered, with its report and its hours, without computing anything.
 - **A connection study's report.** A new connection point is kept as a connection study, sealed in the
   chain of evidence, with its report as PDF (English or Swedish, PDF/A-2b) and DOCX, and the hours a
   connection with conditions is held back as a CSV file (*Report (PDF)*, *Report (Word)* and *Hours held
@@ -589,6 +592,10 @@ Changes before 12 November 2026 are only in that history.
 
 ### Fixed
 
+- **The reference network kept the open project's name in the project list.** With a project that has a
+  site of its own in use (a medium-voltage example, or one placed at its own coordinates), the start window
+  listed the reference network under that project's name. It is read from the reference network's own grid
+  now (`datasets.reference_name`).
 - **What the report PDFs showed when opened.** Opened in Chrome 158 and Edge 158, a request's record
   named the grid it met by its code ("existing"); it is now named as the screen names it ("As connected
   today", the queue with what it holds), and a name there is no word for is an en dash. The project's

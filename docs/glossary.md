@@ -95,7 +95,7 @@ Excel as it is.
 | market alternatives (consulted) | marknadsbaserade alternativ (som undersökts) | flexibility markets, bilateral flexibility, tariffs |
 | non-market-based redispatch | icke-marknadsbaserad omdirigering | EU 2019/943, art. 13; here, curtailed solar |
 | imported network | importerat nät | a network built from an operator's export |
-| project | projekt | one low-voltage network with its studies: what the start window lists and opens |
+| project | projekt | one network with its studies (a low-voltage network, or a medium-voltage feeder): what the start window lists and opens |
 | start window | startfönster | what one sees on entering: the projects, and the way to make one |
 | example network | exempelnät | one of pandapower's low-voltage benchmark networks; synthetic, and says so |
 | project file | projektfil | a project's tables and what it is, as one .zip; results are computed again where it is opened |

@@ -2361,7 +2361,7 @@ const sv: Dict = {
   "start.go": "Startfönster",
   "start.side": "Start",
   "start.projects": "Projekt",
-  "start.lead": "Ett projekt är ett lågspänningsnät med sina studier. Öppna ett, eller skapa ett nytt från en nätexport, ett exempelnät eller en projektfil.",
+  "start.lead": "Ett projekt är ett nät med sina studier. Öppna ett, eller skapa ett nytt från en nätexport, ett exempelnät eller en projektfil.",
   "start.caption": "De {n} projekten på den här servern, med storlek och när de beräknades.",
   "start.search": "Sök projekt",
   "start.col.name": "Projekt",

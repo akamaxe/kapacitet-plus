@@ -424,6 +424,24 @@ def test_the_listing_says_what_each_network_is(api, tmp_path):
     assert c.get("/api/v1/datasets").json()["items"][0]["summary"]["computed_at"] is None
 
 
+def test_the_reference_network_keeps_its_name_whichever_project_is_open(api, tmp_path, monkeypatch):
+    """A project with a site of its own names the server's settings after itself (its study.toml):
+    the list still calls the reference network by its own site, read from its own grid, and by
+    config/site.toml's before it has one."""
+    from types import SimpleNamespace
+
+    from kapacitet import config
+
+    c, ds, _ = api
+    base = config._read_toml("site.toml")["site"]["name"]
+    monkeypatch.setattr(config, "settings", lambda *a, **k: SimpleNamespace(site=SimpleNamespace(name="Another project")))
+    assert c.get("/api/v1/datasets").json()["reference"]["name"] == base
+    (tmp_path / "processed" / "grid").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "processed" / "grid" / "summary.json").write_text(json.dumps({"site": "Reference street", "customers": 120}),
+                                                                  encoding="utf-8")
+    assert c.get("/api/v1/datasets").json()["reference"]["name"] == "Reference street"
+
+
 def test_where_a_network_came_from_is_kept_and_a_templates_facts_are_the_catalogues(api):
     from kapacitet.importer import templates
 

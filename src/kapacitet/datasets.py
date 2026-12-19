@@ -260,6 +260,17 @@ def _mv_facts(base: Path) -> dict | None:
             "load_kw_max": max(float(r["load_kw"]) for r in rows), "trafo_kva": doc.get("trafo_kva")}
 
 
+def reference_name() -> str:
+    """What the reference network is called, whichever project the server is on: the site its own
+    grid was built for, else config/site.toml's. Never settings().site.name: on a project with a site
+    of its own (its study.toml), that is the project's name, and the project list showed the reference
+    network under it."""
+    from .config import _read_toml
+
+    name = _read(HOME / "processed" / "grid" / "summary.json").get("site")
+    return str(name) if name else str(_read_toml("site.toml")["site"]["name"])
+
+
 def summary(root: Path | None = None) -> dict:
     """What a project list shows of the network in `root` (the reference network's folder by
     default): its size, its transformer, when and how it was computed, the capacity of the static

@@ -97,11 +97,9 @@ def _reap() -> None:
 @router.get("/datasets")
 def list_datasets() -> dict:
     """The reference network and every imported one, which one is in use, and whether it can switch."""
-    from ..config import settings
-
     _reap()
     return {"current": ds.current(), "active": ds.active(), "supervised": os.environ.get("KAPACITET_SUPERVISED") == "1",
-            "reference": {"id": ds.REFERENCE, "name": settings().site.name, "summary": ds.summary()},
+            "reference": {"id": ds.REFERENCE, "name": ds.reference_name(), "summary": ds.summary()},
             "items": ds.listing()}
 
 
@@ -160,12 +158,10 @@ def get_dataset(ds_id: str) -> dict:
 def project_file(ds_id: str) -> Response:
     """A network as a project file: its tables as the contract's CSV files, what it is, and the
     contract. For the reference network, the same tables as /contract/example."""
-    from ..config import settings
-
     if ds_id == ds.REFERENCE:
         from . import main
 
-        name, files = settings().site.name, main._example()
+        name, files = ds.reference_name(), main._example()
         origin = {"kind": "reference", "synthetic_parts": ["the cable network and the transformer: generated "
                                                            "along the streets OpenStreetMap maps"]}
         customers = ds.summary().get("customers")

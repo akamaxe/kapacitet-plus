@@ -42,7 +42,7 @@ Utan inloggning (en demo eller en lokal kopia) får alla göra allt. Hur inloggn
 
 Starta servern med `kapacitet serve` och öppna adressen den skriver ut. Först visas
 **startfönstret**: projekten på servern i en tabell, det valda projektets uppgifter och knappen
-*Öppna projekt*. Ett projekt är ett lågspänningsnät med sina studier. Det projekt som servern
+*Öppna projekt*. Ett projekt är ett nät med sina studier. Det projekt som servern
 redan står på öppnas direkt. Ett annat projekt kräver att servern startar om i projektets mapp:
 fönstret frågar först och går in i projektet när servern är tillbaka. Bedömningar, kö och
 ansökningar hör till varje projekt och stannar där.
