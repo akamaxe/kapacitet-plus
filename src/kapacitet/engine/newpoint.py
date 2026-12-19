@@ -53,6 +53,7 @@ from .netmodel import NetModel, conductor_factor
 log = logging.getLogger(__name__)
 
 MAX_KW = 250.0            # the largest size a search goes to on a low-voltage network, kW
+NEW_POINT = "New connection point"   # what the point's bus and customer are called in the extended network
 # the largest size of the assessment in hand (assess's `max_kw`): a medium-voltage connection is sized in MW
 _MAX = contextvars.ContextVar("newpoint_max_kw", default=MAX_KW)
 
@@ -169,10 +170,11 @@ def validate(model: NetModel, point: NewPoint) -> None:
         raise NewPointError("cable_unknown", name=service_type(point)) from None
 
 
-def extend(model: NetModel, point: NewPoint) -> NetModel:
+def extend(model: NetModel, point: NewPoint, name: str = NEW_POINT) -> NetModel:
     """`model`'s network with the new point: a bus at the end of a new service cable from
     `at_bus`, its resistance at the study's conductor temperature, and a customer there (the last
-    one, index C), at the same MV voltage."""
+    one, index C), at the same MV voltage. `name` is what the bus and the customer are called: a
+    study of several connections (engine/sharing.py) names each."""
     import pandapower as pp
 
     from ..grid.design import cable_data
@@ -180,14 +182,14 @@ def extend(model: NetModel, point: NewPoint) -> NetModel:
     validate(model, point)
     net = copy.deepcopy(model.net)
     at = int(point.at_bus)
-    name = service_type(point)
-    data = cable_data(net, name)
-    nb = int(pp.create_bus(net, vn_kv=float(net.bus.at[at, "vn_kv"]), name="New connection point"))
+    cable = service_type(point)
+    data = cable_data(net, cable)
+    nb = int(pp.create_bus(net, vn_kv=float(net.bus.at[at, "vn_kv"]), name=name))
     nl = int(pp.create_line_from_parameters(
         net, at, nb, length_km=float(point.service_m) / 1000.0, r_ohm_per_km=float(data["r_ohm_per_km"]) * conductor_factor(),
         x_ohm_per_km=float(data["x_ohm_per_km"]), c_nf_per_km=float(data["c_nf_per_km"]),
         max_i_ka=1e6 if point.bus_itself else float(data["max_i_ka"]), name="New service cable"))
-    net.line.loc[nl, "std_type"] = name
+    net.line.loc[nl, "std_type"] = cable
     for col, ratio in (("r0_ohm_per_km", "cable_r0_r1_ratio"), ("x0_ohm_per_km", "cable_x0_x1_ratio")):
         if col in net.line.columns:
             net.line.loc[nl, col] = float(net.line.loc[nl, col.replace("0_", "_")]) * float(A(ratio))
@@ -199,14 +201,14 @@ def extend(model: NetModel, point: NewPoint) -> NetModel:
     dist = float(at_row.get("dist_m", 0.0) or 0.0) + float(point.service_m)
     lon, lat = _num(at_row.get("lon")), _num(at_row.get("lat"))
     buses = pd.concat([model.buses, pd.DataFrame([{
-        "bus": nb, "name": "New connection point", "kind": "new_point", "lon": lon, "lat": lat,
+        "bus": nb, "name": name, "kind": "new_point", "lon": lon, "lat": lat,
         "feeder": feeder, "dist_m": dist, "parent_bus": at}])], ignore_index=True)
     lines = pd.concat([model.lines, pd.DataFrame([{
-        "line": nl, "from_bus": at, "to_bus": nb, "kind": "service", "std_type": name,
+        "line": nl, "from_bus": at, "to_bus": nb, "kind": "service", "std_type": cable,
         "length_m": float(point.service_m), "parallel": 1, "feeder": feeder, "downstream": 1}])], ignore_index=True)
     C = model.C
     cust = pd.concat([model.cust, pd.DataFrame([{
-        "cid": C, "bus": nb, "address": "New connection point", "fuse_a": float(point.fuse_a),
+        "cid": C, "bus": nb, "address": name, "fuse_a": float(point.fuse_a),
         "fuse_kva": round(fuse_kva(point, float(net.bus.at[at, "vn_kv"])), 2), "feeder": feeder, "dist_m": dist,
         "lon": lon, "lat": lat}])], ignore_index=True)
     return NetModel(vm_slack=float(model.vm_slack), net=net, tables=(buses, lines, cust))
@@ -478,6 +480,40 @@ def _static_grid(ext: NetModel, ctx: request.Context, hp: np.ndarray, ev: np.nda
 
 # ------------------------------------------------------------------------------ a connection with conditions
 
+def _year_states(ext: NetModel, point: NewPoint, years_all, pq, sides, check: Callable[[], None]) -> tuple[dict, dict]:
+    """What each weather year holds for the searches of the point (the last customer of `ext`) against
+    the grid `pq(year)` gives without it: its household and solar, the closed-form room of each side
+    and the hours to look at first. Also the hours the grid already breaks a limit in before the point
+    (each side's): there, any production (or any load) of the point deepens it, so nothing fits, and
+    the answer says why."""
+    years: dict[int, _Year] = {}
+    already: dict = {"export": {}, "import": {}}
+    for y in years_all:
+        check()
+        p0, q0 = pq(y)
+        H = p0.shape[1]
+        P0, Q0 = _with(p0, q0, np.zeros(H), np.zeros(H))
+        st = request.build_state(ext, P0, Q0)
+        if "export" in sides:
+            already["export"][int(y)] = int(len(ext.export_critical_hours(P0, Q0)))
+        if "import" in sides:
+            already["import"][int(y)] = int(len(ext.import_critical_hours(P0, Q0)))
+        yr = _Year(year=y, hh=household(point, y))
+        if "export" in sides:
+            yr.g = pv_per_kw(point, y)
+            yr.room_export = request.export_headroom(ext, st, ext.C - 1)
+            ratio = np.where(yr.g > 1e-3, (yr.room_export + yr.hh) / np.maximum(yr.g, 1e-3), np.inf)
+            yr.focus["export"] = np.argsort(ratio)[:FOCUS].astype(int)
+        if "import" in sides:
+            yr.room_import = request.import_headroom(ext, st, ext.C - 1)
+            yr.focus["import"] = np.argsort(yr.room_import - yr.hh)[:FOCUS].astype(int)
+            yr.focus["import_alone"] = np.argsort(yr.room_import)[:FOCUS].astype(int)
+        for key, idx in yr.focus.items():
+            yr.cols[key] = (p0[:, idx], q0[:, idx])
+        years[y] = yr
+    return years, already
+
+
 def _conditional(ext: NetModel, side: str, years: dict[int, _Year], pq, asked: float, ref: int, firm: float = 0.0,
                  check: Callable[[], None] | None = None, flat: bool = False) -> dict:
     """What a connection of `asked` kW would be held back with conditions, from every hour of every
@@ -490,8 +526,24 @@ def _conditional(ext: NetModel, side: str, years: dict[int, _Year], pq, asked: f
     where it is too low held a solar farm back more than the grid does. `ref` is still named in the
     answer: it is the year the request screen speaks of. `flat`: a battery's export, whose energy
     takes none of the solar losses. The hours held back are in `series`, for the hourly file."""
-    from ..profiles.pv import energy_factor
     from . import curtailment, economics
+
+    rooms, cap, ef, causes = _rooms(ext, side, years, pq, asked, firm, check, flat)
+    out = curtailment.summarise(rooms, side, float(asked), cap, float(firm), ef, causes, ref, flat=flat,
+                                price_of=_price_of, central=economics.central_years(),
+                                labels=lambda key: limit_label(ext, key))
+    out["series"] = curtailment.series(rooms, side, float(asked), ef)
+    return out
+
+
+def _rooms(ext: NetModel, side: str, years: dict[int, _Year], pq, asked: float, firm: float = 0.0,
+           check: Callable[[], None] | None = None, flat: bool = False) -> tuple[list, float, float, dict]:
+    """The verified room of every hour of every weather year for a connection of `asked` kW at the
+    point (the last customer of `ext`), searched at `cap`: (rooms, cap, the energy factor, the limits
+    met). `_conditional` says them; a study of several connections also reads what each is left to
+    use, hour by hour (engine/sharing.py)."""
+    from ..profiles.pv import energy_factor
+    from . import curtailment
 
     check = check or (lambda: None)
     cap = min(max(float(asked) * curtailment.CAP_FACTOR, float(asked)), max(_max(), float(asked)))
@@ -505,11 +557,7 @@ def _conditional(ext: NetModel, side: str, years: dict[int, _Year], pq, asked: f
                                            y.room_export if side == "export" else y.room_import, p0, q0, cap, causes,
                                            check))
         curtailment.floor(rooms[-1], side, float(firm))
-    out = curtailment.summarise(rooms, side, float(asked), cap, float(firm), ef, causes, ref, flat=flat,
-                                price_of=_price_of, central=economics.central_years(),
-                                labels=lambda key: limit_label(ext, key))
-    out["series"] = curtailment.series(rooms, side, float(asked), ef)
-    return out
+    return rooms, cap, ef, causes
 
 
 def _price_of(year: int) -> np.ndarray | None:
@@ -720,33 +768,7 @@ def assess_(point: NewPoint, hp: np.ndarray, ev: np.ndarray, contexts: dict[floa
                 pq_cache[y] = ctx.pq(base, y, hp, ev)
             return pq_cache[y]
 
-        years: dict[int, _Year] = {}
-        # the hours the grid already breaks a limit in before the point (each side's): there, any
-        # production (or any load) of the point deepens it, so nothing fits, and the answer says why
-        already = {"export": {}, "import": {}}
-        for y in years_all:
-            check()
-            p0, q0 = pq(y)
-            H = p0.shape[1]
-            P0, Q0 = _with(p0, q0, np.zeros(H), np.zeros(H))
-            st = request.build_state(ext, P0, Q0)
-            if "export" in sides:
-                already["export"][int(y)] = int(len(ext.export_critical_hours(P0, Q0)))
-            if "import" in sides:
-                already["import"][int(y)] = int(len(ext.import_critical_hours(P0, Q0)))
-            yr = _Year(year=y, hh=household(point, y))
-            if "export" in sides:
-                yr.g = pv_per_kw(point, y)
-                yr.room_export = request.export_headroom(ext, st, ext.C - 1)
-                ratio = np.where(yr.g > 1e-3, (yr.room_export + yr.hh) / np.maximum(yr.g, 1e-3), np.inf)
-                yr.focus["export"] = np.argsort(ratio)[:FOCUS].astype(int)
-            if "import" in sides:
-                yr.room_import = request.import_headroom(ext, st, ext.C - 1)
-                yr.focus["import"] = np.argsort(yr.room_import - yr.hh)[:FOCUS].astype(int)
-                yr.focus["import_alone"] = np.argsort(yr.room_import)[:FOCUS].astype(int)
-            for key, idx in yr.focus.items():
-                yr.cols[key] = (p0[:, idx], q0[:, idx])
-            years[y] = yr
+        years, already = _year_states(ext, point, years_all, pq, sides, check)
         end: dict = {"mv_pu": e, "years": years_all, "seconds_states": time.perf_counter() - t0}
         if "export" in sides:
             check()

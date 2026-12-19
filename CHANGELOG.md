@@ -8,6 +8,19 @@ Changes before 12 November 2026 are only in that history.
 
 ### Added
 
+- **Who is held back first.** A connection study can be asked with another connection with conditions
+  beside it (*Compare with another connection that wants the same room* in the new connection point's
+  form; `beside` in `POST /api/v1/newpoint`, up to two). It then says what the studied connection is held
+  back under the two rules agreements use: the newest first, in each order of arrival (first in line is
+  its own study, the last gets what is left), and equal shares (in an hour without room for all, each
+  keeps the same share of what it would use). The answer and the report give the range per connection,
+  firm size included, what they are held back together under each rule, and a check of each rule's outcome
+  as a whole against the grid without the connections (`engine/sharing.py`; section *Who is held back
+  first* of the report). Each connection is at full use in every hour, so the figures are upper bounds.
+  The first medium-voltage case carries two comparisons for its 10 MW battery
+  ([docs/mv-first-case.md](docs/mv-first-case.md)): beside a second battery at the same busbar the rule
+  decides who is held back and not how much; beside a charging hub at the far end of the feeder it also
+  decides how much.
 - **A connection study's report.** A new connection point is kept as a connection study, sealed in the
   chain of evidence, with its report as PDF (English or Swedish, PDF/A-2b) and DOCX, and the hours a
   connection with conditions is held back as a CSV file (*Report (PDF)*, *Report (Word)* and *Hours held

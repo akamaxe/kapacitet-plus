@@ -53,7 +53,10 @@ Two products on one engine:
   point, a small solar farm) and the DSO that offers the agreement: the hours and the energy held back each
   weather year, before signing. On a low-voltage network it is the new connection point (*Study > New
   connection point…*); on medium voltage there is a first synthetic case (`tools/mv_case.py`,
-  `docs/mv-first-case.md`) and no project in the app yet.
+  `docs/mv-first-case.md`) and an example project in the app (*New project…*). A study holds back only the
+  connection it studies; asked with another connection beside it, it also says who is held back first under
+  each rule (the newest first, or equal shares), as a developer rarely knows the grid company's rule or its
+  place in the queue when it signs. Each connection is taken at full use in every hour: upper bounds.
 
 Results only this kind of study gives cheaply are shown as such: what a setting the DSO decides alone gives on
 its network (the power factor it requires of new inverters, brief overloads its criteria admit, timers that

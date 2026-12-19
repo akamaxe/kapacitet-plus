@@ -898,6 +898,114 @@ W.update({
 })
 
 
+# A connection study's comparison of rules: who is held back first (engine/sharing.py, report/point.py)
+W.update({
+    "np.h.sharing": {"sv": "{k}. Vem begränsas först", "en": "{k}. Who is held back first"},
+    "np.ans.shared": {
+        "sv": "Siffrorna gäller när bara den här anslutningen begränsas, som först i kön. Bredvid en annan anslutning som "
+              "vill ha samma utrymme ({others}) blir det {equal} % av energin med lika andelar och {last} % sist i kön "
+              "(avsnitt {k}).",
+        "en": "These figures hold back this connection alone, as first in line. Beside another connection that wants the "
+              "same room ({others}) it would be {equal} % of its energy with equal shares and {last} % last in line "
+              "(section {k})."},
+    "np.sh.lead": {
+        "sv": "Siffrorna hittills begränsar bara den här anslutningen: alla som anslutits före den behåller sitt. En annan "
+              "villkorad anslutning som vill ha samma utrymme ändrar dem, och hur beror på nätbolagets regel. Här ställs en "
+              "annan anslutning bredvid den ({others}), och de två regler som avtalen använder jämförs. Varje anslutning "
+              "räknas med full effekt i varje timme, det svåraste fallet.",
+        "en": "The figures so far hold back this connection alone: everyone connected before it keeps what they have. Another "
+              "connection with conditions that wants the same room changes them, and how depends on the grid company's rule. "
+              "Here another connection is set beside it ({others}), and the two rules that agreements use are compared. "
+              "Every connection is taken at full use in every hour, its hardest case."},
+    "np.sh.other": {"sv": "{label}, vid {place}", "en": "{label}, at {place}"},
+    "np.sh.this": {"sv": "Den här anslutningen", "en": "This connection"},
+    "np.sh.side": {"sv": "{side}, vid {mv} pu", "en": "{side}, at {mv} pu"},
+    "np.sh.side.export": {"sv": "Export", "en": "Export"},
+    "np.sh.side.import": {"sv": "Ny last (import)", "en": "New load (import)"},
+    "np.sh.rule.first": {"sv": "Först i kön", "en": "First in line"},
+    "np.sh.rule.equal": {"sv": "Lika andelar", "en": "Equal shares"},
+    "np.sh.rule.last": {"sv": "Sist i kön", "en": "Last in line"},
+    "np.sh.t.connection": {"sv": "Anslutning", "en": "Connection"},
+    "np.sh.t.rule": {"sv": "Regel", "en": "Rule"},
+    "np.sh.t.firm": {"sv": "Fast, varje timme", "en": "Firm, every hour"},
+    "np.sh.t.hours": {"sv": "Timmar per år", "en": "Hours a year"},
+    "np.sh.t.energy": {"sv": "Begränsad energi", "en": "Energy held back"},
+    "np.sh.t.share": {"sv": "Av energin", "en": "Of its energy"},
+    "np.sh.t.p90": {"sv": "Sämsta året av tio", "en": "Worst year in ten"},
+    "np.sh.fig.caption": {"sv": "Andel av energin som varje anslutning begränsas ett medianår, efter regel.",
+                          "en": "Share of its energy each connection is held back in a median year, by the rule."},
+    "np.sh.range": {
+        "sv": "Den här anslutningen begränsas {first} % av energin ett medianår om den är först i kön, {equal} % med lika "
+              "andelar och {last} % om den är sist. Fast i varje timme är {ffirst}, {fequal} respektive {flast}.",
+        "en": "This connection is held back {first} % of its energy in a median year if it is first in line, {equal} % with "
+              "equal shares and {last} % if it is last. What is firm in every hour is {ffirst}, {fequal} and {flast}."},
+    "np.sh.h.together": {"sv": "Tillsammans", "en": "Together"},
+    "np.sh.tot.rule": {"sv": "Regel och ordning", "en": "Rule and order"},
+    "np.sh.tot.energy": {"sv": "Begränsat tillsammans, medianår", "en": "Held back together, median year"},
+    "np.sh.tot.share": {"sv": "Av det de skulle använda", "en": "Of what they would use"},
+    "np.sh.order": {"sv": "Ankomstordning: {order}", "en": "Order of arrival: {order}"},
+    "np.sh.then": {"sv": ", sedan ", "en": ", then "},
+    "np.sh.total.same": {
+        "sv": "Tillsammans begränsas anslutningarna ungefär lika mycket med varje regel: här avgör regeln vem som begränsas, "
+              "inte hur mycket.",
+        "en": "Together the connections are held back about the same under every rule: here the rule decides who is held "
+              "back, not how much."},
+    "np.sh.total.differs": {
+        "sv": "Tillsammans begränsas de mellan {lo} och {hi} ett medianår, beroende på regel och ordning: en kilowatt som "
+              "begränsas hos en anslutning frigör mer utrymme än hos en annan, så här avgör regeln också hur mycket som "
+              "begränsas.",
+        "en": "Together they are held back between {lo} and {hi} in a median year, by the rule and the order: a kilowatt held "
+              "back at one connection frees more room than at another, so here the rule also decides how much is held back."},
+    "np.sh.ver": {"sv": "{rule}: timmar sämre än nätet utan anslutningarna",
+                  "en": "{rule}: hours worse than the grid without the connections"},
+    "np.sh.ver.value": {"sv": "{bad} h av {n} kontrollerade", "en": "{bad} h of {n} checked"},
+    "np.sh.note.order": {
+        "sv": "Nyast först: varje anslutning får det utrymme nätet lämnar när de tidigare använder sitt. Först i kön är "
+              "anslutningens egen studie på nätet med de andras kablar på plats, och kan därför skilja sig något från avsnitt 1. "
+              "Sist i kön får det som blir över: ingenting, de timmar en tidigare redan begränsas av samma gräns.",
+        "en": "Newest first: each connection takes the room the grid leaves it with the earlier ones using theirs. First in "
+              "line is the connection's own study on the network with the others' cables in place, which is why it can differ "
+              "a little from section 1. Last in line gets what is left: nothing, in an hour an earlier one is already held "
+              "back by the same limit."},
+    "np.sh.note.equal": {
+        "sv": "Lika andelar: en timme utan utrymme för alla behåller varje anslutning samma andel av det den skulle använda, "
+              "den största andel som inte bryter någon gräns. Det är inte samma antal {unit}, och det är inte den regel som "
+              "begränsar minst energi: den begränsar också en anslutning som knappt påverkar gränsen.",
+        "en": "Equal shares: in an hour without room for all, each connection keeps the same share of what it would use, the "
+              "largest share that breaks no limit. It is not the same number of {unit}, and it is not the rule that holds back "
+              "the least energy: it also cuts a connection that hardly moves the limit."},
+    "np.sh.note.firm": {
+        "sv": "Fast i varje timme är det en regel lämnar i väderseriens svåraste timme. Med lika andelar är det en andel av "
+              "hela storleken, och därför lägre än anslutningens fasta storlek på egen hand.",
+        "en": "Firm in every hour is what a rule leaves in the hardest hour of the weather record. With equal shares that is "
+              "a share of the whole size, so it is below the firm size of the connection alone."},
+    "np.sh.note.full": {
+        "sv": "Även den andra anslutningen räknas med full effekt i varje timme. En som bara går vissa timmar, eller under sin "
+              "storlek, lämnar mer utrymme än så. Vilken regel nätbolaget har, och vem som står före i kön, avgör nätbolaget.",
+        "en": "The other connection is at full use in every hour too. One that runs only some hours, or below its size, "
+              "leaves more room than this. Which rule the grid company has, and who is ahead in its queue, is for the grid "
+              "company to say."},
+    "np.sh.none": {
+        "sv": "{side}: varje anslutnings sökta storlek ryms i varje timme av väderserien med båda reglerna. Inget begränsas.",
+        "en": "{side}: every connection's size asked fits in every hour of the weather record under either rule. Nothing "
+              "is held back."},
+    "np.sh.smaller": {
+        "sv": "{label} begränsas inte någon timme vid den sökta storleken, men en mindre storlek kan begränsas: här är mer "
+              "inte alltid sämre för nätet.",
+        "en": "{label} is held back in no hour at the size asked, but a smaller size may be: here more is not always worse "
+              "for the grid."},
+    "np.m.share": {
+        "sv": "Vem som begränsas först: nätet har varje anslutnings kabel byggd. En plats i kön är en anslutningsstudie på det "
+              "nät de tidigare har lämnat. Den lika andelen är ett tal per timme, sökt genom halvering från noll, där varje "
+              "steg kontrolleras med lastflödet. Varje regels utfall löses sedan en gång till i sin helhet mot nätet utan "
+              "anslutningarna.",
+        "en": "Who is held back first: the network has every connection's cable built. A place in the queue is a connection "
+              "study on the grid the earlier ones have left. The equal share is one number an hour, searched by halving from "
+              "nothing used, each step checked with the power flow. Each rule's outcome is then solved once more as a whole "
+              "against the grid without the connections."},
+})
+
+
 # The engine's codes a report may print, each to the key of its words: nothing of these reaches a
 # page as the code itself (finding U5 of the review of 8-12-2026: "voltage", "not_validated").
 CODES = {

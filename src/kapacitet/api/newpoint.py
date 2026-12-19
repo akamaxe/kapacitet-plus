@@ -2,7 +2,9 @@
 
     GET    /newpoint/places        the buses a new point can be connected at, the cable types and the defaults
     POST   /newpoint               start an assessment in the evaluations' pool (api/jobs.py), against the
-                                   situation a request meets; follow it with GET /newpoint/{id}/events (SSE)
+                                   situation a request meets; follow it with GET /newpoint/{id}/events (SSE).
+                                   With `beside` (up to two other connections that want the same room) it also
+                                   compares who is held back first under each rule (engine/sharing.py)
     GET    /newpoint               the connection studies kept, newest first
     GET    /newpoint/{id}          the answer: from the pool while it keeps it, then as it was kept
     GET    /newpoint/{id}/report.pdf, report.docx   the connection study's report (report/model.point_study)
@@ -40,6 +42,25 @@ _ID = re.compile(r"[0-9a-f]{12}")
 log = logging.getLogger("kapacitet.newpoint")
 
 
+class BesideIn(BaseModel):
+    """Another connection with conditions that wants the same room as the one studied."""
+    label: str = Field(..., min_length=1, max_length=60, description="what the comparison calls it")
+    at_bus: int = Field(..., ge=0, description="the bus its service cable starts at")
+    service_m: float = Field(20.0, gt=0, le=20_000, description="its service cable's length, m")
+    service_type: str = Field("", max_length=60, description="its cable type; empty for the network's service cable")
+    fuse_a: float = Field(25.0, ge=1, le=4000, description="its main fuse, A")
+    pv_kw_ac: float = Field(0.0, ge=0, le=100_000, description="what it exports at most, kW AC (0: none)")
+    load_kw: float = Field(0.0, ge=0, le=100_000, description="its new load at full power, kW (0: none)")
+    export_profile: str = Field("solar", pattern="^(solar|flat)$", description="solar, or flat (a battery)")
+    azimuth: float = Field(180.0, ge=0, lt=360)
+    tilt: float = Field(35.0, ge=0, le=90)
+
+    def engine_point(self):
+        from ..engine.newpoint import NewPoint
+
+        return NewPoint(annual_kwh=0.0, **self.model_dump(exclude={"label"}))
+
+
 class NewPointIn(BaseModel):
     at_bus: int = Field(..., ge=0, description="the bus the new service cable starts at: a cabinet, a junction or the busbar")
     service_m: float = Field(20.0, gt=0, le=20_000, description="the new service cable's length, m")
@@ -60,11 +81,14 @@ class NewPointIn(BaseModel):
                           description="the grid it meets: static (the planning situation), existing (today's grid, "
                                       "where the equipment is on record), queue (with the approvals); empty for the "
                                       "one an application meets")
+    beside: list[BesideIn] = Field(default_factory=list, max_length=2,
+                                   description="other connections with conditions that want the same room: who is held "
+                                               "back first is compared under each rule (newest first, equal shares)")
 
     def engine_point(self):
         from ..engine.newpoint import NewPoint
 
-        return NewPoint(**self.model_dump(exclude={"baseline"}))
+        return NewPoint(**self.model_dump(exclude={"baseline", "beside"}))
 
 
 def _situation(body: NewPointIn) -> str:
@@ -139,6 +163,7 @@ def places() -> dict:
 
 
 MV_SERVICE = "NA2XS2Y 1x240 RM/25 12/20 kV"
+STUDIED = "This connection"      # the studied connection's name in a comparison; a report says it in its own language
 
 
 def max_kw(model) -> float:
@@ -157,14 +182,21 @@ def start(body: NewPointIn) -> dict:
     from ..engine import newpoint
     from . import jobs, main
 
+    from ..engine import sharing
+
     eng = main._engine()
     point = body.engine_point()
     biggest = max_kw(eng["model"])
+    others = [(f"other{i + 1}", o.label.strip(), o.engine_point()) for i, o in enumerate(body.beside)]
     try:
-        newpoint.validate(eng["model"], point)
-        if max(point.pv_kw_ac, point.load_kw) > biggest + 1e-9:
-            raise newpoint.NewPointError("size", max=round(biggest))
-    except newpoint.NewPointError as exc:
+        for p in [point] + [o[2] for o in others]:
+            newpoint.validate(eng["model"], p)
+            if max(p.pv_kw_ac, p.load_kw) > biggest + 1e-9:
+                raise newpoint.NewPointError("size", max=round(biggest))
+        labels = [STUDIED] + [o[1] for o in others]
+        if len(set(labels)) < len(labels):
+            raise sharing.SharingError("keys", what=next(v for v in labels if labels.count(v) > 1))
+    except (newpoint.NewPointError, sharing.SharingError) as exc:
         raise HTTPException(422, {"code": exc.code, "message": str(exc), "params": exc.params}) from exc
     ctxs, models, name = _contexts(body)
 
@@ -183,10 +215,28 @@ def start(body: NewPointIn) -> dict:
             raise
         check()
         job["result"] = {**result, "situation": name}
+        beside = None
+        if others:
+            # who is held back first, with the other connections beside it: after the study, which is kept
+            # with it or without it
+            try:
+                members = [sharing.Member("studied", STUDIED, point)] + [sharing.Member(k, lab, p) for k, lab, p in others]
+                places = {c["bus"]: c for c in newpoint.candidates(eng["model"])}
+                cmp = sharing.compare(members, eng["hp"], eng["ev"], ctxs, models=models,
+                                      emit=lambda stage, payload: stage == "sharing" and emit(stage, payload),
+                                      check=check, max_kw=biggest)
+                beside = {"studied": "studied",
+                          "others": [{"key": k, "label": lab, "place": places.get(int(p.at_bus), {"bus": int(p.at_bus)})}
+                                     for k, lab, p in others], "result": cmp}
+                job["sharing"] = without_hours(beside)
+            except (newpoint.NewPointError, sharing.SharingError) as exc:
+                job["refusal"] = {"code": exc.code, "message": str(exc), "params": exc.params}
+                raise
+            check()
         try:
             context = newpoint.study_context(eng["model"], point, name, sorted(ctxs))
             job["record"] = make_record(job["id"], job.get("created") or time.time(), body.model_dump(),
-                                        job["result"], context)
+                                        job["result"], context, sharing=beside)
             save(job["record"])
         except Exception as exc:  # noqa: BLE001 - an answer is never lost because it could not be kept
             log.warning("connection study %s not kept: %s", job["id"], exc)
@@ -248,14 +298,16 @@ def result(job_id: str, series: bool = Query(False)) -> JSONResponse:
             if job.get("refusal"):
                 raise HTTPException(422, job["refusal"])
             raise HTTPException(500, job.get("error", "failed"))
-        rec = job.get("record") or {"id": job["id"], "request": job.get("request"), "result": job["result"]}
+        rec = job.get("record") or {"id": job["id"], "request": job.get("request"), "result": job["result"],
+                                    **({"sharing": job["sharing"]} if job.get("sharing") else {})}
     else:
         rec = load(job_id)
         if rec is None:
             raise HTTPException(404, "unknown assessment")
     res = rec["result"] if series else _without_series(rec["result"])
     out = {"id": rec["id"], "request": rec.get("request"), **res, "saved": _path(rec["id"]).is_file(),
-           **({"created": rec["created"], "context": rec.get("context")} if rec.get("created") else {})}
+           **({"created": rec["created"], "context": rec.get("context")} if rec.get("created") else {}),
+           **({"sharing": rec["sharing"] if series else without_hours(rec["sharing"])} if rec.get("sharing") else {})}
     entry = _seal_of(rec["id"])
     if entry:
         out["seal"] = entry
@@ -332,14 +384,29 @@ def _without_series(result: dict) -> dict:
     return out
 
 
-def make_record(job_id: str, created: float, request: dict, result: dict, context: dict) -> dict:
-    """What is kept of a connection study: the question, the full answer, what it was computed against."""
+def make_record(job_id: str, created: float, request: dict, result: dict, context: dict,
+                sharing: dict | None = None) -> dict:
+    """What is kept of a connection study: the question, the full answer, what it was computed against;
+    and, where other connections were set beside it, who is held back first (`sharing`:
+    {"studied": its key, "others": [{"key", "label", "place"}], "result": engine/sharing.compare's})."""
     from .. import __version__
     from .records import json_default
 
-    return {"id": job_id, "kind": "newpoint", "created": datetime.fromtimestamp(created, timezone.utc).isoformat(),
-            "request": request, "result": json.loads(json.dumps(result, default=json_default)),
-            "context": json.loads(json.dumps(context, default=json_default)), "version": __version__}
+    rec = {"id": job_id, "kind": "newpoint", "created": datetime.fromtimestamp(created, timezone.utc).isoformat(),
+           "request": request, "result": json.loads(json.dumps(result, default=json_default)),
+           "context": json.loads(json.dumps(context, default=json_default)), "version": __version__}
+    if sharing:
+        rec["sharing"] = json.loads(json.dumps(sharing, default=json_default))
+    return rec
+
+
+def without_hours(part):
+    """A comparison (or any part of a study) without the hours held back, however deep they lie."""
+    if isinstance(part, dict):
+        return {k: without_hours(v) for k, v in part.items() if k != "series"}
+    if isinstance(part, list):
+        return [without_hours(v) for v in part]
+    return part
 
 
 def _summary(rec: dict) -> dict:

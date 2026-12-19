@@ -341,6 +341,38 @@ def yearbars(data: dict, width: float, height: float) -> Drawing:
     return d
 
 
+def rulebars(data: dict, width: float, height: float) -> Drawing:
+    """The share of the energy a connection is held back under each rule: a group of bars per
+    connection (first in line, equal shares, last in line), each with its figure at its end."""
+    d = Drawing(width, height)
+    groups = data["groups"]
+    left, right, bottom, top_pad = 96.0, 44.0, 14.0, 4.0
+    top = max((r["value"] for g in groups for r in g["rows"]), default=0.0) or 1.0
+    marks = _ticks(top * 1.05)
+    sx = (width - left - right) / marks[-1]
+    rows = sum(len(g["rows"]) for g in groups)
+    gap, head = 5.0, 10.0
+    slot = (height - bottom - top_pad - head * len(groups) - gap * max(len(groups) - 1, 0)) / max(rows, 1)
+    for v in marks:
+        x = left + v * sx
+        d.add(Line(x, bottom, x, height - top_pad, strokeColor=RULE, strokeWidth=0.4))
+        _text(d, x, bottom - 9.5, _fmt(v), 6.2, anchor="middle")
+    y = height - top_pad
+    for g in groups:
+        _text(d, 0, y - 7.6, str(g["label"]), 6.8, INK, bold=True)
+        y -= head
+        for r in g["rows"]:
+            y -= slot
+            h = min(slot * 0.62, 9.0)
+            d.add(Rect(left, y + (slot - h) / 2, max(r["value"] * sx, 0.6), h, fillColor=AMBER, strokeColor=None))
+            _text(d, left - 5, y + slot / 2 - 2.3, str(r["label"]), 6.4, anchor="end")
+            _text(d, left + r["value"] * sx + 4, y + slot / 2 - 2.3, str(r["text"]), 6.6, INK, bold=True)
+        y -= gap
+    d.add(Line(left, bottom, left, height - top_pad, strokeColor=GREY, strokeWidth=0.5))
+    _text(d, width - right + 6, bottom - 9.5, data.get("unit", ""), 6.2)
+    return d
+
+
 def monthhour(data: dict, width: float, height: float) -> Drawing:
     """The share of the hours held back by month (rows) and hour of the day (columns)."""
     d = Drawing(width, height)
@@ -441,4 +473,4 @@ def route(data: dict, width: float, height: float) -> Drawing:
 
 
 DRAW = {"bars": bars, "orders": orders, "heat": heat, "duration": duration, "plan": plan, "tornado": tornado,
-        "yearbars": yearbars, "monthhour": monthhour, "sizecurve": sizecurve, "route": route}
+        "yearbars": yearbars, "monthhour": monthhour, "sizecurve": sizecurve, "route": route, "rulebars": rulebars}

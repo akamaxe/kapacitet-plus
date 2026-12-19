@@ -66,6 +66,10 @@ figure for it is given here until they have.
   was worth at the day-ahead prices; and every hour held back as a CSV file
   (`GET /api/v1/newpoint/{id}/report.pdf`, `report.docx`, `hours.csv`). Each hour held back is given
   the grid's own room, searched with the nonlinear power flow (`engine/curtailment.py`).
+  A study holds back only the connection it studies. Asked with **another connection beside it**, it
+  also says who is held back first under the two rules agreements use (`engine/sharing.py`): the
+  newest first, in each order of arrival, and equal shares, with the connection's range from first in
+  line to last, and each rule's outcome checked as a whole against the grid without the connections.
 - **The DSO's own criteria, and a run from the app.** The static method a DSO already trusts (its
   solar factor, its summer load, its limits on loading and voltage rise) is stated in *Study
   criteria…*; *Study > Run* computes the project again with it, in a process of its own with its

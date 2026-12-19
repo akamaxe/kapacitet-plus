@@ -142,6 +142,24 @@ def point_study(rec: dict, lang: str = "en") -> Report:
             else w("np.binding.none")
         return w("np.binding", what=what, when=study_hour(b["year"], b["hour"]) if "hour" in b and "year" in b else "–")
 
+    # who is held back first (engine/sharing.py), where the study was made with other connections beside it
+    share = rec.get("sharing") or {}
+    sres = share.get("result") or {}
+    me = str(share.get("studied") or "")
+    shared = {k: v for k, v in (sres.get("sides") or {}).items() if me in (v.get("range") or {})}
+    # a side nobody is held back on under any rule is said in a line, and page 1 says nothing of it
+    busy = {k for k, v in shared.items() if any(b[r]["hours"]["max"] > 0 for b in v["range"].values()
+                                                for r in ("first", "equal", "last"))}
+    mlabel = {m["key"]: str(m["label"]) for m in sres.get("members") or []}
+    if me in mlabel:
+        mlabel[me] = w("np.sh.this")
+    mplace = {o["key"]: str((o.get("place") or {}).get("name") or "") for o in share.get("others") or []}
+    share_sec = 4 + sum(1 for s in sides if s["cond"])
+
+    def others_words(keys) -> str:
+        return w("np.ask.and").join(w("np.sh.other", label=mlabel.get(k, k), place=mplace[k]) if mplace.get(k)
+                                    else mlabel.get(k, k) for k in keys if k != me)
+
     # ---------------------------------------------------------------- the frame
     jid = str(rec.get("id", ""))[:12]
     num = f"KAP-NP-{jid.upper()}"
@@ -208,6 +226,11 @@ def point_study(rec: dict, lang: str = "en") -> Report:
                 b.append(P(w("np.ans.size.beyond" if loss[5.0].get("beyond") else "np.ans.size",
                              one=_size_words(loss[1.0], pwu, w), five=pwu(loss[5.0]["median_kw"]),
                              p90=pwu(loss[1.0]["p90_kw"]))))
+            if s["side"] in busy:
+                rng = shared[s["side"]]["range"][me]
+                b.append(P(w("np.ans.shared", others=others_words(shared[s["side"]]["members"]),
+                             equal=n(rng["equal"]["share_pct"]["median"], 1), last=n(rng["last"]["share_pct"]["median"], 1),
+                             k=share_sec)))
         else:
             b.append(P(w("np.ans.fits", asked=pwu(s["asked"]), firm=pwu(s["firm"]), n=len(years))))
         if s["static"]:
@@ -481,6 +504,65 @@ def point_study(rec: dict, lang: str = "en") -> Report:
                     b.append(P(w("np.c.otherEnd", v=n(float(e), 2), share=n(other["share_pct"]["median"], 2),
                                  h=n(other["hours"]["median"]), main=n(float(s["mv"]), 2)), "note"))
 
+    # ---------------------------------------------------------------- who is held back first
+    if shared:
+        b.append(H(w("np.h.sharing", k=sec), 1))
+        sec += 1
+        b.append(P(w("np.sh.lead", others=others_words(mlabel)), "lead"))
+        rules = ("first", "equal", "last")
+        for side, sd in shared.items():
+            keys = [me] + [k for k in sd["members"] if k != me]
+            rng = sd["range"]
+            if not any(rng[k][r]["hours"]["median"] > 0 or rng[k][r]["hours"]["max"] > 0 for k in keys for r in rules):
+                b.append(P(w("np.sh.none", side=w("np.sh.side." + side))))
+                continue
+            b.append(H(w("np.sh.side", side=w("np.sh.side." + side), mv=n(sd.get("mv_pu"), 2))))
+            b.append(F("rulebars", {"groups": [{"label": mlabel.get(k, k), "rows": [
+                {"label": w("np.sh.rule." + r), "value": float(rng[k][r]["share_pct"]["median"]),
+                 "text": f"{n(rng[k][r]['share_pct']['median'], 1)} %"} for r in rules]} for k in keys], "unit": "%"},
+                w("np.sh.fig.caption"), 15.0 + 14.0 * len(keys)))
+            ee = en_in([rng[k][r]["kwh"]["median"] for k in keys for r in rules])
+            b.append(T([w("np.sh.t.connection"), w("np.sh.t.rule"), w("np.sh.t.firm"), w("np.sh.t.hours"), w("np.sh.t.energy"),
+                        w("np.sh.t.share"), w("np.sh.t.p90")],
+                       [[mlabel.get(k, k) if r == "first" else "",
+                         w("np.sh.rule." + r), pwu(rng[k][r]["firm_kw"]), n(rng[k][r]["hours"]["median"]),
+                         ee(rng[k][r]["kwh"]["median"]), f"{n(rng[k][r]['share_pct']['median'], 1)} %",
+                         f"{n(rng[k][r]['share_pct']['p90'], 1)} %"] for k in keys for r in rules],
+                       widths=[0.23, 0.13, 0.14, 0.11, 0.15, 0.11, 0.13], align=["l", "l"] + ["r"] * 5, small=True))
+            mine = rng[me]
+            b.append(P(w("np.sh.range", first=n(mine["first"]["share_pct"]["median"], 1),
+                         equal=n(mine["equal"]["share_pct"]["median"], 1), last=n(mine["last"]["share_pct"]["median"], 1),
+                         ffirst=pwu(mine["first"]["firm_kw"]), fequal=pwu(mine["equal"]["firm_kw"]),
+                         flast=pwu(mine["last"]["firm_kw"]))))
+            quiet = {k for o in sd.get("orders") or [] for k, blk in o["members"].items() if blk.get("smaller_may_not")}
+            for k in keys:
+                if k in quiet:
+                    b.append(P(w("np.sh.smaller", label=mlabel.get(k, k)), "note"))
+            # together, and each rule's outcome checked as a whole
+            outcomes = [(w("np.sh.order", order=w("np.sh.then").join(mlabel.get(k, k) for k in o["order"])), o)
+                        for o in sd.get("orders") or []] + [(w("np.sh.rule.equal"), sd["equal"])]
+            et = en_in([o["total"]["kwh"]["median"] for _, o in outcomes])
+            b.append(H(w("np.sh.h.together"), 3))
+            b.append(T([w("np.sh.tot.rule"), w("np.sh.tot.energy"), w("np.sh.tot.share")],
+                       [[name, et(o["total"]["kwh"]["median"]), f"{n(o['total']['share_pct']['median'], 1)} %"]
+                        for name, o in outcomes], widths=[0.56, 0.24, 0.2], align=["l", "r", "r"], small=True))
+            totals = [float(o["total"]["kwh"]["median"]) for _, o in outcomes]
+            if max(totals) <= 1.02 * min(totals) + 1.0:
+                b.append(P(w("np.sh.total.same"), "note"))
+            else:
+                b.append(P(w("np.sh.total.differs", lo=en(min(totals)), hi=en(max(totals))), "note"))
+            checked = [o.get("verified") or {} for _, o in outcomes]
+            b.append(T([w("ver.check"), w("ver.result"), w("ver.limit"), w("ver.verdict")],
+                       [[w("np.sh.ver", rule=name), w("np.sh.ver.value", bad=n(v.get("violations")), n=n(v.get("hours_checked"))),
+                         "0 h", w("ver.pass") if v.get("violations") == 0 else w("ver.fail")]
+                        for (name, _), v in zip(outcomes, checked)],
+                       widths=[0.56, 0.22, 0.1, 0.12], align=["l", "r", "r", "r"], verdict=3,
+                       passed=[v.get("violations") == 0 for v in checked], small=True))
+        b.append(P(w("np.sh.note.order"), "note"))
+        b.append(P(w("np.sh.note.equal", unit=unit), "note"))
+        b.append(P(w("np.sh.note.firm"), "note"))
+        b.append(P(w("np.sh.note.full"), "note"))
+
     # ---------------------------------------------------------------- assumptions and limits
     b.append(H(w("np.h.assumptions", k=sec), 1))
     for i in range(1, 8):
@@ -506,6 +588,8 @@ def point_study(rec: dict, lang: str = "en") -> Report:
     b.append(H(w("np.h.method", k=sec + 1), 1))
     for i in range(1, 6):
         b.append(P(w(f"np.m.{i}")))
+    if shared:
+        b.append(P(w("np.m.share")))
     b.append(H(w("h.origin")))
     b.append(T([w("o.datum"), w("o.source"), w("o.kind")], [
         [w("np.o.grid"), w({"synthetic": "np.o.grid.synthetic", "reference": "np.g.reference"}.get(kind, "np.o.grid.real")),

@@ -82,6 +82,37 @@ describe("a new connection point's answer", () => {
     expect(text).toContain("KAP-NP-A1B2C3D4E5F6");
   });
 
+  it("says who is held back first where another connection was set beside it", async () => {
+    const spread = (v: number) => ({ median: v, min: v, max: v, p90: v });
+    const rule = (firm: number, hours: number, pct: number) => ({ firm_kw: firm, hours: spread(hours), kwh: spread(hours * 10),
+      share_pct: { ...spread(pct), p90: pct + 0.2 } });
+    const quiet = rule(60, 0, 0);
+    const res = { ...answer(true), sharing: { studied: "studied", others: [{ key: "other1", label: "Load B" }], result: {
+      members: [{ key: "studied", label: "This connection" }, { key: "other1", label: "Load B" }],
+      sides: {
+        export: { mv_pu: 1.06, members: ["studied", "other1"],
+          range: { studied: { first: quiet, equal: quiet, last: quiet }, other1: { first: quiet, equal: quiet, last: quiet } } },
+        import: { mv_pu: 0.98, members: ["studied", "other1"],
+          orders: [{ order: ["studied", "other1"], verified: { violations: 0 } }, { order: ["other1", "studied"], verified: { violations: 0 } }],
+          equal: { verified: { violations: 0 } },
+          range: { studied: { first: rule(26.4, 69, 1.1), equal: rule(18.2, 240, 4.3), last: rule(0, 240, 7.9) },
+            other1: { first: rule(26.4, 12, 0.3), equal: rule(13.7, 240, 4.3), last: rule(0, 240, 11.6) } } },
+      } } } };
+    const el = await render(res);
+    const text = el.querySelector("[data-sharing]")?.textContent ?? "";
+    expect(text).toContain("Who is held back first");
+    expect(text).toContain("Load B");
+    // a side nobody is held back on is one line; the other is a row per connection and rule
+    expect(text).toMatch(/Export: every connection fits in every hour under either rule/);
+    const rows = [...el.querySelectorAll("[data-sharing-side='import'] tbody tr")].map((r) => r.textContent ?? "");
+    expect(rows).toHaveLength(6);
+    expect(rows[0]).toMatch(/This connection.*First in line.*26\.4.*69.*1\.1\s%.*1\.3\s%/);
+    expect(rows[2]).toMatch(/Last in line.*240.*7\.9\s%/);
+    expect(rows[3]).toMatch(/Load B.*First in line/);
+    expect(text).toMatch(/1\.1\s% of its energy held back first in line, 4\.3\s% with equal shares and 7\.9\s% last in line/);
+    expect(text).toMatch(/0 hours worse than the grid without the connections/);
+  });
+
   it("says when the household alone does not fit", async () => {
     const el = await render(answer(false));
     expect(el.textContent).toMatch(/household alone breaks a limit/);

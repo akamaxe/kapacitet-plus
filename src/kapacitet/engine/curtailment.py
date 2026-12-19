@@ -54,6 +54,7 @@ class YearRoom:
     g: np.ndarray | None        # (H,) export: output per kW of size (solar 0..1, a battery 1); None on import
     hh: np.ndarray              # (H,) the point's household, kW
     checks: dict                # what the verification did
+    q: np.ndarray | None = None  # (H,) export: the reactive power of the states the room was verified in
 
 
 def _key(side: str, kind: str, index: int = -1) -> tuple:
@@ -169,7 +170,7 @@ def room_year(ext, side: str, year: int, g: np.ndarray | None, hh: np.ndarray, r
     cause[~held] = -1
     return YearRoom(year=int(year), want=want, room=room, cause=cause, g=g, hh=hh,
                     checks={**{k: int(v) for k, v in checks.items()}, "hours_searched": int(len(idx)),
-                            "hours_freed": refined})
+                            "hours_freed": refined}, q=q_fixed if side == "export" else None)
 
 
 def floor(yr: YearRoom, side: str, firm: float) -> None:
@@ -334,10 +335,13 @@ def _prices(years: list[YearRoom], side: str, asked: float, ef: float, flat: boo
 
 
 def summarise(years: list[YearRoom], side: str, asked: float, cap: float, firm: float, ef: float,
-              causes: dict, ref: int, flat: bool = False, price_of=None, central=(), labels: Callable | None = None) -> dict:
+              causes: dict, ref: int, flat: bool = False, price_of=None, central=(), labels: Callable | None = None,
+              detail: bool = True) -> dict:
     """The connection with conditions at the size asked, from the verified hours of every weather year
     (`room_year`): what newpoint's answer has said since V4 of the review of 8-12-2026 (`years`,
-    `hours`, `kwh`, `share_pct`), and what the connection study adds."""
+    `hours`, `kwh`, `share_pct`), and what the connection study adds. `detail` False leaves out what a
+    smaller connection or a margin would change: where several connections share the room
+    (engine/sharing.py) those hours do not say it, as another size changes what the others get."""
     rows = [year_row(yr, side, asked, ef) for yr in years]
     n = len(years)
     # when in the year and the day: the share of each month's hours of each hour of the day held back
@@ -369,8 +373,8 @@ def summarise(years: list[YearRoom], side: str, asked: float, cap: float, firm: 
                        "kwh": float(np.mean([r["by_month"][mo]["kwh"] for r in rows])),
                        "max_hours": int(max(r["by_month"][mo]["hours"] for r in rows))} for mo in range(12)],
            "month_hour_pct": (100.0 * cells / np.maximum(counts, 1)).round(2).tolist(),
-           "causes": cause_rows, "sizes": _sizes(years, side, firm, cap, asked, ef),
-           "margins": _margins(years, side, asked, cap, ef),
+           "causes": cause_rows, "sizes": _sizes(years, side, firm, cap, asked, ef) if detail else None,
+           "margins": _margins(years, side, asked, cap, ef) if detail else None,
            "prices": _prices(years, side, asked, ef, flat, price_of, central) if price_of else None,
            "reference_year": int(ref), "foresight": "perfect", "refine_halvings": REFINE}
     for r in rows:

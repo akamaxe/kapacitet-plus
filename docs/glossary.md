@@ -39,6 +39,9 @@ Excel as it is.
 | planner, approver, admin, auditor | planerare, beslutsfattare, administratör, granskare | the four roles sign-in grants |
 | case handler | handläggare | whoever decides an application in the DSO; the role that may do it is approver |
 | queue (of approvals) | kö | |
+| first in line, last in line | först i kön, sist i kön | of connections with conditions that want the same room, where the newest is held back first |
+| equal shares | lika andelar | each connection keeps the same share of what it would use, in an hour without room for all |
+| who is held back first | vem begränsas först | the comparison of those two rules in a connection study |
 | neighbourhood | området | |
 | secondary substation | nätstation | |
 | transformer | transformator | |

@@ -21,6 +21,47 @@ network, with large connections assessed as the application assesses a new conne
 | A 2 MW charging hub at the far end of the feeder (import) | 2.00 MW | 0.14 MW | 0.14 MW | 4833 h (4828–4844), 3 494 MWh, 19.9 % of its energy; 19.9 % | under_v (2015) |
 | A 5 MW solar farm halfway along the feeder (export) | 5.00 MW | 2.28 MW | 2.18 MW | 743 h (556–895), 590 MWh, 10.1 % of its energy; 10.6 % | over_v (2020) |
 
+## Who is held back first
+
+A connection study holds back only the connection it studies: everyone connected before it keeps what they
+have. With another connection with conditions wanting the same room, what each is held back depends on the
+grid company's rule (engine/sharing.py). Two rules, for the battery's charging beside another connection:
+the newest first (each takes the room the earlier ones leave; both orders are computed) and equal shares (in
+an hour without room for all, each keeps the same share of what it would use). Every connection at full use
+in every hour, so these are upper bounds; each rule's outcome is solved again as a whole against the grid
+without the connections.
+
+**A 10 MW battery at the substation's 20 kV busbar beside a second battery of 5 MW at the same busbar (discharging, at 1.02 pu).**
+Every connection's size fits in every hour of the weather record under either rule: nothing is held back.
+
+**A 10 MW battery at the substation's 20 kV busbar beside a second battery of 5 MW at the same busbar (charging, at 1.02 pu).**
+
+| Connection | Rule | Firm, every hour | Hours a year | Of its energy (median year; 1 year in 10) |
+|---|---|---|---|---|
+| Battery, 10 MW | first in line | 1.92 MW | 645 | 1.4 %; 1.4 % |
+| Battery, 10 MW | equal shares | 1.28 MW | 2100 | 6.1 %; 6.1 % |
+| Battery, 10 MW | last in line | 0.00 MW | 2100 | 9.1 %; 9.1 % |
+| Second battery, 5 MW | first in line | 1.92 MW | 26 | 0.1 %; 0.1 % |
+| Second battery, 5 MW | equal shares | 0.64 MW | 2100 | 6.1 %; 6.1 % |
+| Second battery, 5 MW | last in line | 0.00 MW | 2100 | 15.6 %; 15.6 % |
+
+Held back together in a median year: 8 022 MWh (Battery, 10 MW then Second battery, 5 MW); 8 019 MWh (Second battery, 5 MW then Battery, 10 MW); 8 023 MWh (equal shares). Here the rule decides who is held back, not how much: a kilowatt held back at either frees the same room. Each outcome solved again as a whole: 0 h worse of 38 267 checked, 0 h worse of 38 267 checked, 0 h worse of 38 267 checked.
+
+**A 10 MW battery at the substation's 20 kV busbar beside a 1 MW charging hub at the far end of the feeder (charging, at 1.02 pu).**
+
+| Connection | Rule | Firm, every hour | Hours a year | Of its energy (median year; 1 year in 10) |
+|---|---|---|---|---|
+| Battery, 10 MW | first in line | 2.03 MW | 625 | 1.3 %; 1.3 % |
+| Battery, 10 MW | equal shares | 0.82 MW | 3491 | 15.3 %; 15.3 % |
+| Battery, 10 MW | last in line | 0.00 MW | 3491 | 30.5 %; 30.6 % |
+| Charging hub, 1 MW | first in line | 0.14 MW | 1631 | 4.5 %; 4.6 % |
+| Charging hub, 1 MW | equal shares | 0.08 MW | 3491 | 15.3 %; 15.3 % |
+| Charging hub, 1 MW | last in line | 0.00 MW | 3491 | 25.8 %; 25.8 % |
+
+Held back together in a median year: 3 385 MWh (Battery, 10 MW then Charging hub, 1 MW); 27 164 MWh (Charging hub, 1 MW then Battery, 10 MW); 14 724 MWh (equal shares). Here the rule also decides how much: a kilowatt held back at one connection frees more room than at the other, and equal shares is not the rule that holds back the least. Each outcome solved again as a whole: 0 h worse of 66 491 checked, 0 h worse of 66 491 checked, 0 h worse of 66 491 checked.
+
+First in line is the connection's own study on the network with the other's cable in place. Idle, that cable still moves the voltage at the limit a little: firm is 2.03 MW here, against 1.92 MW in the study alone.
+
 Every weather year of a connection with conditions is verified with the nonlinear power flow. The
 closed-form room alone counts the point's active power, and here the reactive power of a load through the
 110/20 kV transformer's reactance is most of the voltage drop: left to it, the battery's charging was held

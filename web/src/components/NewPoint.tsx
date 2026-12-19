@@ -48,6 +48,16 @@ interface Form {
   export_profile: "solar" | "flat";
 }
 
+/** Another connection with conditions that wants the same room: who is held back first is compared
+ *  (engine/sharing.py). It takes the cable, its length and the protection of the connection studied. */
+interface Beside {
+  label: string;
+  at_bus: number;
+  pv_kw_ac: number;
+  load_kw: number;
+  export_profile: "solar" | "flat";
+}
+
 const FUSES = [16, 20, 25, 35, 50, 63, 80, 100, 125, 160, 200];
 type Fmt = (x: number | null | undefined, d?: number) => string;
 type T = (k: string, v?: Record<string, string | number>) => string;
@@ -62,6 +72,7 @@ export function NewPoint({ onClose, standalone = false }: {
   const can = useCan("evaluate");
   const doc = useApi<Places>("/newpoint/places");
   const [form, setForm] = useState<Form | null>(null);
+  const [beside, setBeside] = useState<Beside | null>(null);
   const [stage, setStage] = useState<string | null>(null);
   const [result, setResult] = useState<any>(null);
   const [error, setError] = useState<string | null>(null);
@@ -97,7 +108,11 @@ export function NewPoint({ onClose, standalone = false }: {
     setError(null);
     setStage("queued");
     try {
-      const r = await apiWrite("/newpoint", form);
+      const others = beside && (beside.pv_kw_ac > 0 || beside.load_kw > 0)
+        ? [{ ...beside, label: beside.label.trim() || t("np.beside.default"), service_m: form.service_m,
+          service_type: form.service_type, fuse_a: form.fuse_a, azimuth: form.azimuth, tilt: form.tilt }]
+        : [];
+      const r = await apiWrite("/newpoint", { ...form, beside: others });
       if (!r.ok) {
         setStage(null);
         setError(refusalText(t, await refusalOf(r)));
@@ -105,7 +120,7 @@ export function NewPoint({ onClose, standalone = false }: {
       }
       const job = await r.json();
       log.info(t("np.log.started", { name: placeName(t, f, places, form.at_bus) }));
-      following.current = follow(job.events, job.result, ["states", "production", "consumption", "conditional"], {
+      following.current = follow(job.events, job.result, ["states", "production", "consumption", "conditional", "sharing"], {
         stage: (name, data) => setStage(name === "states" ? `states:${data?.mv_pu ?? ""}:${data?.years ?? ""}` : name),
         queued: (n) => setStage(`queued:${n}`),
         done: (res) => {
@@ -242,6 +257,64 @@ export function NewPoint({ onClose, standalone = false }: {
       </fieldset>
 
       <fieldset className="stack form-group" disabled={running}>
+        <legend>{t("np.sec.beside")}</legend>
+        <label className="new-assume">
+          <input type="checkbox" checked={beside !== null}
+            onChange={(e) => setBeside(e.target.checked ? { label: t("np.beside.default"), at_bus: form.at_bus, pv_kw_ac: 0,
+              load_kw: 0, export_profile: form.export_profile } : null)} />
+          <span>{t("np.beside.on")}</span>
+        </label>
+        <p className="caption-muted">{t("np.beside.note")}</p>
+        {beside && (
+          <>
+            <label className="req-row">
+              <span>{t("np.beside.name")}</span>
+              <input type="text" maxLength={60} value={beside.label} onChange={(e) => setBeside({ ...beside, label: e.target.value })} />
+            </label>
+            <label className="req-row">
+              <span>{t("np.place")}</span>
+              <select value={beside.at_bus} onChange={(e) => setBeside({ ...beside, at_bus: Number(e.target.value) })}>
+                {feeders.map((fd) => (
+                  <optgroup key={fd} label={fd >= 0 ? t("np.feeder", { n: fd + 1 }) : t("np.busbar")}>
+                    {places.filter((p) => p.feeder === fd).map((p) => (
+                      <option key={p.bus} value={p.bus}>{placeLabel(t, f, p)}</option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+            </label>
+            <div className="seg" role="group" aria-label={t("np.profile")}>
+              {(["solar", "flat"] as const).map((k) => (
+                <button key={k} type="button" aria-pressed={beside.export_profile === k}
+                  onClick={() => setBeside({ ...beside, export_profile: k })}>
+                  {t(`np.profile.${k}`)}
+                </button>
+              ))}
+            </div>
+            <div className="req-grid">
+              <label>
+                <span>{t(beside.export_profile === "flat" ? "np.pv.flat" : "np.pv")}</span>
+                <span className="unit-input">
+                  <input type="number" inputMode="decimal" min={0} max={biggest} step={sizeStep} value={beside.pv_kw_ac}
+                    onChange={(e) => setBeside({ ...beside, pv_kw_ac: num(e.target.value, 0, biggest) })} />
+                  <span>kW</span>
+                </span>
+              </label>
+              <label>
+                <span>{t("np.load")}</span>
+                <span className="unit-input">
+                  <input type="number" inputMode="decimal" min={0} max={biggest} step={sizeStep} value={beside.load_kw}
+                    onChange={(e) => setBeside({ ...beside, load_kw: num(e.target.value, 0, biggest) })} />
+                  <span>kW</span>
+                </span>
+              </label>
+            </div>
+            <p className="caption-muted">{t("np.beside.same")}</p>
+          </>
+        )}
+      </fieldset>
+
+      <fieldset className="stack form-group" disabled={running}>
         <legend>{t("req.baseline")}</legend>
         <div className="seg" role="group" aria-label={t("req.baseline")}>
           {/* a medium-voltage project meets its grid as it is: it has no planning situation and no queue */}
@@ -366,6 +439,7 @@ export function NewPointAnswer({ res, mv = false }: { res: any; mv?: boolean }) 
         {res.mv_band_pu?.length > 1 && <p className="caption-muted">{t("np.band.cons", { at: f(c.mv_pu, 2) })}</p>}
         {c.conditional && <Conditional c={c.conditional} side="import" firm={c.room_with_household_kw} />}
       </section>
+      {res.sharing?.result && <Sharing sh={res.sharing} />}
       <p className="caption-muted">{t(res.point?.export_profile === "flat" ? "np.basis.flat" : "np.basis", { type: res.service_type, m: f(res.point.service_m), az: f(res.point.azimuth), tilt: f(res.point.tilt) })}</p>
       {res.id && <StudyFiles id={res.id} held={!!(p?.conditional || c.conditional)} seal={res.seal} />}
     </div>
@@ -394,6 +468,62 @@ function StudyFiles({ id, held, seal }: { id: string; held: boolean; seal?: { se
       <p className="caption-muted">{seal ? t("np.files.sealed", { n: `KAP-NP-${id.toUpperCase()}`, seq: seal.seq })
         : t("np.files.kept", { n: `KAP-NP-${id.toUpperCase()}` })}</p>
     </div>
+  );
+}
+
+const RULES = ["first", "equal", "last"] as const;
+
+/** Who is held back first with another connection beside this one (engine/sharing.py): each
+ *  connection first in line, with equal shares and last in line, on the side they both ask for. */
+function Sharing({ sh }: { sh: any }) {
+  const t = useT();
+  const f = useFmt();
+  const me: string = sh.studied;
+  const name = (k: string) => (k === me ? t("np.share.this")
+    : String(sh.result.members?.find((m: any) => m.key === k)?.label ?? k));
+  const sides = Object.entries(sh.result.sides ?? {}).filter(([, s]: [string, any]) => s.range?.[me]) as [string, any][];
+  if (!sides.length) return null;
+  const others = (sh.result.members ?? []).filter((m: any) => m.key !== me).map((m: any) => String(m.label)).join(", ");
+  return (
+    <section className="stack" aria-labelledby="np-share" data-sharing>
+      <h3 id="np-share">{t("np.share.title")}</h3>
+      <p className="caption">{t("np.share.lead", { other: others })}</p>
+      {sides.map(([side, s]) => {
+        const keys = [me, ...s.members.filter((k: string) => k !== me)];
+        const held = keys.some((k) => RULES.some((r) => s.range[k][r].hours.max > 0));
+        if (!held) return <p key={side} className="caption">{t("np.share.none", { side: t(`np.share.side.${side}`) })}</p>;
+        const mine = s.range[me];
+        const bad = [...(s.orders ?? []), s.equal].reduce((n: number, o: any) => n + (o?.verified?.violations ?? 0), 0);
+        return (
+          <div key={side} className="stack" data-sharing-side={side}>
+            <h4>{t(`np.share.side.${side}`)}</h4>
+            <table className="data">
+              <thead><tr><th scope="col">{t("np.share.connection")}</th><th scope="col">{t("np.share.rule")}</th>
+                <th scope="col" className="r">{t("np.share.firm")}</th><th scope="col" className="r">{t("np.share.hours")}</th>
+                <th scope="col" className="r">{t("np.share.pct")}</th><th scope="col" className="r">{t("np.share.p90")}</th></tr></thead>
+              <tbody>
+                {keys.flatMap((k) => RULES.map((r) => {
+                  const b = s.range[k][r];
+                  return (
+                    <tr key={`${k}-${r}`}>
+                      <td>{r === "first" ? name(k) : ""}</td>
+                      <td>{t(`np.share.rule.${r}`)}</td>
+                      <td className="r">{f(b.firm_kw, 1)}</td>
+                      <td className="r">{f(b.hours.median)}</td>
+                      <td className="r">{f(b.share_pct.median, 1)} %</td>
+                      <td className="r">{f(b.share_pct.p90, 1)} %</td>
+                    </tr>
+                  );
+                }))}
+              </tbody>
+            </table>
+            <p className="caption">{t("np.share.range", { first: f(mine.first.share_pct.median, 1),
+              equal: f(mine.equal.share_pct.median, 1), last: f(mine.last.share_pct.median, 1) })}</p>
+            <p className="caption-muted">{t("np.share.note", { bad: f(bad) })}</p>
+          </div>
+        );
+      })}
+    </section>
   );
 }
 

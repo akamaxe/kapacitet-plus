@@ -42,6 +42,19 @@ CASES = [
      "pv_kw_ac": 5000.0, "export_profile": "solar", "load_kw": 0.0, "fuse_a": 150.0, "service_m": 500.0},
 ]
 SERVICE = "NA2XS2Y 1x240 RM/25 12/20 kV"
+# who is held back first: the battery beside another connection that wants the same room, under each rule
+# (engine/sharing.py). The first is the one its report carries.
+SHARED = [
+    {"key": "second-battery", "studied": "battery",
+     "what": "a second battery of 5 MW at the same busbar",
+     "others": [{"key": "second", "label": "Second battery, 5 MW", "bus_name": "Bus 1", "pv_kw_ac": 5000.0,
+                 "export_profile": "flat", "load_kw": 5000.0, "fuse_a": 150.0, "service_m": 50.0}]},
+    {"key": "charging-hub", "studied": "battery",
+     "what": "a 1 MW charging hub at the far end of the feeder",
+     "others": [{"key": "hub", "label": "Charging hub, 1 MW", "bus_name": "Bus 11", "pv_kw_ac": 0.0,
+                 "export_profile": "flat", "load_kw": 1000.0, "fuse_a": 63.0, "service_m": 200.0}]},
+]
+STUDIED_LABEL = {"battery": "Battery, 10 MW"}
 
 
 def main(argv=None) -> int:
@@ -50,6 +63,7 @@ def main(argv=None) -> int:
     ap.add_argument("--out", default=str(HERE.parent / "tmp" / "mv-case"), help="the case's data folder (a working copy)")
     ap.add_argument("--quick", action="store_true", help="the reference year alone")
     ap.add_argument("--reports", default=None, help="a folder for each case's connection study (PDF, DOCX, CSV)")
+    ap.add_argument("--no-sharing", action="store_true", help="leave out who is held back first (a few minutes)")
     args = ap.parse_args(argv)
     out = Path(args.out).resolve()
     # the engine reads its data folder when it is imported: the case's, before anything is imported; the
@@ -89,20 +103,42 @@ def main(argv=None) -> int:
     hp, ev = background_masks(base.C)
     by_name = {str(base.net.bus.at[b, "name"]): int(b) for b in base.net.bus.index}
     trafo_kva = float(base.pf.trafo_sn_mva) * 1000.0
+    from kapacitet.engine import sharing
+
+    def point_of(case: dict):
+        return newpoint.NewPoint(at_bus=by_name[case["bus_name"]], service_m=case["service_m"], service_type=SERVICE,
+                                 fuse_a=case["fuse_a"], pv_kw_ac=case["pv_kw_ac"], load_kw=case["load_kw"],
+                                 annual_kwh=0.0, export_profile=case["export_profile"])
+
+    # who is held back first, for the cases that have another connection set beside them
+    shared = []
+    places = {c["bus"]: c for c in newpoint.candidates(base)}
+    by_key = {c["key"]: c for c in CASES}
+    for sh in ([] if args.no_sharing else SHARED):
+        members = [sharing.Member(sh["studied"], STUDIED_LABEL[sh["studied"]], point_of(by_key[sh["studied"]]))]
+        members += [sharing.Member(o["key"], o["label"], point_of(o)) for o in sh["others"]]
+        t1 = time.perf_counter()
+        out = sharing.compare(members, hp, ev, newpoint.contexts_for("existing", ends, band=True), max_kw=trafo_kva)
+        shared.append({"key": sh["key"], "what": sh["what"], "studied": sh["studied"],
+                       "others": [{"key": o["key"], "label": o["label"], "bus_name": o["bus_name"],
+                                   "place": {**places.get(by_name[o["bus_name"]], {}), "name": o["bus_name"]}}
+                                  for o in sh["others"]], "result": out})
+        print(f"who is held back first, {sh['key']}: done in {time.perf_counter() - t1:.0f} s")
     results = []
     for i, case in enumerate(CASES):
-        point = newpoint.NewPoint(at_bus=by_name[case["bus_name"]], service_m=case["service_m"], service_type=SERVICE,
-                                  fuse_a=case["fuse_a"], pv_kw_ac=case["pv_kw_ac"], load_kw=case["load_kw"],
-                                  annual_kwh=0.0, export_profile=case["export_profile"])
+        point = point_of(case)
         res = newpoint.assess(point, hp, ev, newpoint.contexts_for("existing", ends, band=True), max_kw=trafo_kva)
         if args.reports:
+            beside = next(({k: s[k] for k in ("studied", "others", "result")} for s in shared if s["studied"] == case["key"]),
+                          None)
             write_reports(Path(args.reports).resolve(), case, i, point, {**res, "situation": "existing"},
-                          newpoint.study_context(base, point, "existing", ends))
+                          newpoint.study_context(base, point, "existing", ends), beside)
         light = _without_series(res)          # the hours held back go to the reports' files, not to the docs
         results.append({**case, "result": json.loads(json.dumps(light, default=float))})
         print(f"{case['key']}: done in {res['seconds']:.0f} s")
     doc = {"what": "a first medium-voltage case, synthetic: pandapower's CIGRE MV benchmark, feeder 1",
            "network": summary, "limits": MV_LIMITS, "years": years, "trafo_kva": trafo_kva, "cases": results,
+           "sharing": [json.loads(json.dumps({**s, "result": _brief(s["result"])}, default=float)) for s in shared],
            "seconds": time.perf_counter() - t0}
     (HERE / "docs" / "mv-first-case.json").write_text(json.dumps(doc, indent=1, default=float), encoding="utf-8")
     (HERE / "docs" / "mv-first-case.md").write_text(markdown(doc), encoding="utf-8")
@@ -128,9 +164,36 @@ def _without_series(res: dict) -> dict:
     return out
 
 
-def write_reports(folder: Path, case: dict, i: int, point, res: dict, context: dict) -> None:
+def _brief(result: dict) -> dict:
+    """A comparison as the docs keep it: each connection under each rule in a few figures (firm size,
+    hours, energy and its share over the weather years), what they are held back together and each
+    outcome's check. The year-by-year tables, the months, the causes and the hours are the reports'."""
+    def block(b: dict) -> dict:
+        h = b["held"]
+        return {"asked_kw": b["asked_kw"], "firm_kw": b["firm_kw"], "room_kw": b["room_kw"], "fits": b["fits"],
+                **({"place": b["place"]} if "place" in b else {}),
+                "held": {k: h[k] for k in ("hours", "kwh", "share_pct", "longest_h", "days")}}
+
+    def side(sd: dict) -> dict:
+        out = {"mv_pu": sd["mv_pu"], "years": sd["years"], "members": sd["members"],
+               "alone": {k: block(b) for k, b in sd["alone"].items()}}
+        if "range" in sd:
+            out["orders"] = [{"order": o["order"], "total": o["total"], "verified": o["verified"],
+                              "members": {k: block(b) for k, b in o["members"].items()}} for o in sd["orders"]]
+            out["equal"] = {"total": sd["equal"]["total"], "verified": sd["equal"]["verified"],
+                            "share_steps": sd["equal"]["share_steps"],
+                            "members": {k: block(b) for k, b in sd["equal"]["members"].items()}}
+            out["range"] = sd["range"]
+        return out
+
+    return {"members": result["members"], "mv_band_pu": result["mv_band_pu"], "reference_year": result["reference_year"],
+            "sides": {k: side(v) for k, v in result["sides"].items()}, "seconds": result["seconds"]}
+
+
+def write_reports(folder: Path, case: dict, i: int, point, res: dict, context: dict, beside: dict | None = None) -> None:
     """A case's connection study as the application keeps and reports it: the PDF in English and in
-    Swedish, the DOCX in English and the hours held back as CSV, named after the case."""
+    Swedish, the DOCX in English and the hours held back as CSV, named after the case. `beside`: who is
+    held back first with another connection set beside it, which the report then carries."""
     import dataclasses
     from datetime import datetime, timezone
 
@@ -141,7 +204,7 @@ def write_reports(folder: Path, case: dict, i: int, point, res: dict, context: d
     folder.mkdir(parents=True, exist_ok=True)
     # a fixed id and time per case, so the same computation writes the same files
     rec = make_record(f"{i + 1:02d}cafe0c{i + 1:04d}"[:12], datetime(2026, 12, 17, tzinfo=timezone.utc).timestamp(),
-                      {**dataclasses.asdict(point), "baseline": "existing"}, res, context)
+                      {**dataclasses.asdict(point), "baseline": "existing"}, res, context, sharing=beside)
     stem = f"connection-study_{case['key']}"
     for lang in ("en", "sv"):
         (folder / f"{stem}_{lang}.pdf").write_bytes(build.point_pdf(rec, lang))
@@ -196,6 +259,7 @@ def markdown(doc: dict) -> str:
             stop = f"{b.get('reason_code', '–')} ({b.get('year', '–')})" if b else "–"
             what = "export" if side == "export" else "import"
             lines.append(f"| {c['label']} ({what}) | {_kw(asked)} | {_kw(room)} | {_kw(static)} | {held} | {stop} |")
+    lines += _sharing_words(doc)
     lines += ["", "Every weather year of a connection with conditions is verified with the nonlinear power flow. The",
               "closed-form room alone counts the point's active power, and here the reactive power of a load through the",
               "110/20 kV transformer's reactance is most of the voltage drop: left to it, the battery's charging was held",
@@ -218,6 +282,67 @@ def markdown(doc: dict) -> str:
               "  and validation against a DSO's network.",
               "  Each figure here is from a synthetic network and stays one until it is run on a DSO's."]
     return "\n".join(lines) + "\n"
+
+
+def _sharing_words(doc: dict) -> list[str]:
+    """Who is held back first, in words and a table per comparison, every figure from the results."""
+    shared = doc.get("sharing") or []
+    if not shared:
+        return []
+    labels = {c["key"]: c["label"] for c in doc["cases"]}
+    solo = {c["key"]: c["result"] for c in doc["cases"]}
+
+    def thousands(v: float) -> str:
+        return f"{v:,.0f}".replace(",", " ")
+    lines = ["", "## Who is held back first", "",
+             "A connection study holds back only the connection it studies: everyone connected before it keeps what they",
+             "have. With another connection with conditions wanting the same room, what each is held back depends on the",
+             "grid company's rule (engine/sharing.py). Two rules, for the battery's charging beside another connection:",
+             "the newest first (each takes the room the earlier ones leave; both orders are computed) and equal shares (in",
+             "an hour without room for all, each keeps the same share of what it would use). Every connection at full use",
+             "in every hour, so these are upper bounds; each rule's outcome is solved again as a whole against the grid",
+             "without the connections."]
+    for s in shared:
+        res = s["result"]
+        names = {m["key"]: m["label"] for m in res["members"]}
+        for side, sd in res["sides"].items():
+            rng = sd.get("range")
+            if not rng:
+                continue
+            what = "charging" if side == "import" else "discharging"
+            held = any(rng[k][r]["hours"]["median"] > 0 for k in rng for r in ("first", "equal", "last"))
+            lines += ["", f"**{labels.get(s['studied'], s['studied'])} beside {s['what']} ({what}, at {sd['mv_pu']} pu).**"]
+            if not held:
+                lines += ["Every connection's size fits in every hour of the weather record under either rule: nothing is held back."]
+                continue
+            lines += ["", "| Connection | Rule | Firm, every hour | Hours a year | Of its energy (median year; 1 year in 10) |",
+                      "|---|---|---|---|---|"]
+            for k in [s["studied"]] + [m for m in sd["members"] if m != s["studied"]]:
+                for r, word in (("first", "first in line"), ("equal", "equal shares"), ("last", "last in line")):
+                    b = rng[k][r]
+                    lines.append(f"| {names[k]} | {word} | {_kw(b['firm_kw'])} | {b['hours']['median']:.0f} | "
+                                 f"{b['share_pct']['median']:.1f} %; {b['share_pct']['p90']:.1f} % |")
+            totals = [(" then ".join(names[k] for k in o["order"]), o) for o in sd["orders"]] + [("equal shares", sd["equal"])]
+            mwh = [o["total"]["kwh"]["median"] / 1000.0 for _, o in totals]
+            same = max(mwh) <= 1.02 * min(mwh) + 0.001
+            lines += ["", "Held back together in a median year: " + "; ".join(
+                f"{thousands(v)} MWh ({name})" for (name, _), v in zip(totals, mwh)) + ". "
+                + ("Here the rule decides who is held back, not how much: a kilowatt held back at either frees the same room. "
+                   if same else
+                   "Here the rule also decides how much: a kilowatt held back at one connection frees more room than at the "
+                   "other, and equal shares is not the rule that holds back the least. ")
+                + "Each outcome solved again as a whole: " + ", ".join(
+                    f"{o['verified']['violations']} h worse of {thousands(o['verified']['hours_checked'])} checked"
+                    for _, o in totals) + "."]
+            # first in line is on the network with the other's cable built: said where it moves the figure
+            part = (solo.get(s["studied"]) or {}).get("consumption" if side == "import" else "production") or {}
+            alone = part.get("room_with_household_kw" if side == "import" else "room_kw")
+            first = rng[s["studied"]]["first"]["firm_kw"]
+            if alone and abs(first - alone) > 0.01 * alone and first < float(sd["alone"][s["studied"]]["asked_kw"]):
+                lines += ["", f"First in line is the connection's own study on the network with the other's cable in place. "
+                              f"Idle, that cable still moves the voltage at the limit a little: firm is {_kw(first)} here, "
+                              f"against {_kw(alone)} in the study alone."]
+    return lines
 
 
 if __name__ == "__main__":

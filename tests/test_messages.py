@@ -48,13 +48,18 @@ def _codes() -> list[tuple[str, str]]:
     from kapacitet.api.setup import ERRORS as SETUP
     from kapacitet.api.studies import STUDY_ERRORS as STUDIES
     from kapacitet.engine.delivery import ERRORS as DELIVERY
+    from kapacitet.engine.newpoint import MESSAGES as NEWPOINT
     from kapacitet.engine.rules import REASONS as RULE_REASONS
     from kapacitet.engine.queue import ERRORS
     from kapacitet.engine.request import _REASONS
+    from kapacitet.engine.sharing import MESSAGES as SHARING
     from kapacitet.importer.validate import MESSAGES
     from kapacitet.market import ERRORS as MARKET
 
     pairs = [(f"chk.msg.{c}", t) for c, t in MESSAGES.items()]
+    # a new connection point's refusals and a comparison's reach the browser as newpoint_<code>, sharing_<code>
+    pairs += [(f"err.newpoint_{c}", t) for c, t in NEWPOINT.items()]
+    pairs += [(f"err.sharing_{c}", t) for c, t in SHARING.items()]
     pairs += [(f"err.{c}", t) for c, t in {**API_ERRORS, **ERRORS, **DELIVERY, **INBOX, **DATASETS, **SETUP,
                                             **MARKET, **STUDIES, **_unpack_errors()}.items()]
     pairs += [(f"req.reason.{c}", t) for c, t in _REASONS.items()]
